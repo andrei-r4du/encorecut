@@ -3,6 +3,12 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import {
+  GoogleGenAI,
+  Type,
+  createPartFromUri,
+  createUserContent,
+} from "@google/genai";
 import { resolveFfmpegBinaries } from "@/lib/ffmpeg/binaries";
 import type { MatchMethod } from "@/lib/schema";
 import {
@@ -43,6 +49,7 @@ export interface AudioMatchResult {
     audio:
       | "acrcloud_live"
       | "audd_live"
+      | "gemini_live_song_id"
       | "deepgram_live"
       | "metadata_deezer_match"
       | "filename_deezer_match"
@@ -237,8 +244,21 @@ const GENERIC_MEDIA_WORDS = new Set([
   "iphone",
   "android",
   "whatsapp",
+  "telegram",
+  "signal",
+  "snapchat",
   "tiktok",
   "instagram",
+  "screen",
+  "recording",
+  "at",
+  "am",
+  "pm",
+  "wa",
+  "wa0",
+  "copy",
+  "trim",
+  "trimmed",
   "story",
   "stories",
   "hd",
@@ -280,9 +300,12 @@ export function parseFilenameTrackHint(
     .trim();
   if (!base) return null;
 
-  // Reject purely generic camera/test filenames like IMG_4821, MOV_0042, PXL_20270708_211022, clip_9f2a1, short-silent
+  // Reject purely generic camera/phone/WhatsApp/test filenames like IMG_4821, MOV_0042, PXL_20270708_211022, WhatsApp Video 2026-12-12 at 11.44.10 PM, Screen Recording ...
   if (
     /^(img|vid|mov|pxl|dcim|clip|video|concert|custom|test|upload|raw|short|silent)[-_.\s\da-f]*$/i.test(
+      base
+    ) ||
+    /^(whatsapp\s+(video|audio|image)|screen\s+recording|received_|messenger_)/i.test(
       base
     )
   ) {
@@ -315,13 +338,14 @@ export function parseFilenameTrackHint(
     }
   }
 
-  const normalized = cleanPart(base.replace(/[-_]+/g, " "));
+  const normalized = cleanPart(base.replace(/[-_.:]+/g, " "));
   const meaningfulTokens = normalized
     .split(/\s+/)
     .filter(
       (t) =>
         t.length >= 2 &&
         !/^\d+$/.test(t) &&
+        !/^wa\d+$/i.test(t) &&
         !GENERIC_MEDIA_WORDS.has(t.toLowerCase())
     );
 
@@ -592,6 +616,102 @@ async function tryAudDIdentify(
     };
   } catch {
     return null;
+  }
+}
+
+async function tryGeminiLiveSongIdentify(
+  rawVideoPath: string
+): Promise<{
+  artist: string;
+  track_title: string;
+  confidence: number;
+} | null> {
+  const apiKey = process.env.GEMINI_API_KEY?.trim();
+  if (!apiKey || !fs.existsSync(rawVideoPath)) return null;
+
+  const ai = new GoogleGenAI({});
+  let uploadedName: string | null = null;
+
+  try {
+    const uploaded = await ai.files.upload({
+      file: rawVideoPath,
+      config: { mimeType: "video/mp4" },
+    });
+    uploadedName = uploaded.name ?? null;
+    if (!uploadedName || !uploaded.uri) return null;
+
+    let current = uploaded;
+    const deadline = Date.now() + 20_000;
+    while (current.state === "PROCESSING" && Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 1500));
+      current = await ai.files.get({ name: uploadedName });
+    }
+    if (current.state !== "ACTIVE" || !current.uri) return null;
+
+    const preferredModel = process.env.GEMINI_MODEL?.trim() || "gemini-3.8-flash";
+    const prompt =
+      "Listen carefully to the music/singing and inspect any stage visuals in this concert video. Identify the artist and song title being performed or played. Only provide an artist and track_title if you are genuinely confident; otherwise return empty strings and confidence 0.";
+
+    const callModel = async (model: string) =>
+      ai.models.generateContent({
+        model,
+        contents: createUserContent([
+          createPartFromUri(current.uri!, current.mimeType || "video/mp4"),
+          prompt,
+        ]),
+        config: {
+          responseMimeType: "application/json",
+          responseJsonSchema: {
+            type: Type.OBJECT,
+            properties: {
+              artist: { type: Type.STRING },
+              track_title: { type: Type.STRING },
+              confidence: { type: Type.NUMBER },
+            },
+            required: ["artist", "track_title", "confidence"],
+          },
+        },
+      });
+
+    let response;
+    try {
+      response = await callModel(preferredModel);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (
+        preferredModel !== "gemini-2.5-flash" &&
+        /not found|unsupported|404/i.test(msg)
+      ) {
+        response = await callModel("gemini-2.5-flash");
+      } else {
+        throw err;
+      }
+    }
+
+    const parsed = JSON.parse(response.text || "{}") as {
+      artist?: string;
+      track_title?: string;
+      confidence?: number;
+    };
+    const artist = parsed.artist?.trim();
+    const trackTitle = parsed.track_title?.trim();
+    const confidence = Number(parsed.confidence ?? 0);
+
+    if (!artist || !trackTitle || !Number.isFinite(confidence) || confidence < 0.7) {
+      return null;
+    }
+
+    return {
+      artist,
+      track_title: trackTitle,
+      confidence: Number(Math.min(0.95, Math.max(0.7, confidence)).toFixed(2)),
+    };
+  } catch {
+    return null;
+  } finally {
+    if (uploadedName) {
+      ai.files.delete({ name: uploadedName }).catch(() => {});
+    }
   }
 }
 
@@ -902,15 +1022,24 @@ export async function searchDeezerCatalog(
   return { tracks: matched, source: "local_fallback" };
 }
 
+function stripDiacritics(input: string): string {
+  return input.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+}
+
 async function queryDeezerTrack(
   artist: string,
   trackTitle: string
 ): Promise<DeezerTrackHit | null> {
+  const asciiArtist = stripDiacritics(artist);
+  const asciiTrack = stripDiacritics(trackTitle);
   const urls = [
     artist && trackTitle
       ? `https://api.deezer.com/search/track?q=${encodeURIComponent(`artist:"${artist}" track:"${trackTitle}"`)}&limit=5`
       : null,
     `https://api.deezer.com/search?q=${encodeURIComponent(`${artist} ${trackTitle}`.trim())}&limit=8`,
+    asciiArtist !== artist || asciiTrack !== trackTitle
+      ? `https://api.deezer.com/search?q=${encodeURIComponent(`${asciiArtist} ${asciiTrack}`.trim())}&limit=8`
+      : null,
   ].filter(Boolean) as string[];
 
   for (const url of urls) {
@@ -1302,6 +1431,40 @@ export async function runAudioMatch(params: {
               hint.source === "container_metadata"
                 ? "metadata_deezer_match"
                 : "filename_deezer_match",
+            preview: preview.adapter,
+          },
+        };
+      }
+    }
+
+    // 2b. Gemini Multimodal Live-Concert Song Recognition Fallback (when acoustic fingerprinting misses live vocals/reverb)
+    if (!sampleSlotId) {
+      const geminiHit = await tryGeminiLiveSongIdentify(rawVideoPath);
+      if (geminiHit) {
+        const matchedSlot = getSlotByArtist(geminiHit.artist) ?? fallbackSlot;
+        const preview = await resolveStudioPreview(
+          geminiHit.artist,
+          geminiHit.track_title,
+          matchedSlot
+        );
+        const offsetSec = samplePath
+          ? (await estimateAcousticOffsetAndLevel(samplePath, 2.0)).offsetSec
+          : 2.0;
+        return {
+          artist: geminiHit.artist,
+          track_title: geminiHit.track_title,
+          match_method: "deepgram_timetable_fallback",
+          confidence: geminiHit.confidence,
+          sync_offset_sec: offsetSec,
+          studio_preview_url: preview.url,
+          studio_preview_path: preview.filePath,
+          album_cover_xl: preview.albumCoverXl,
+          album_cover_medium: preview.albumCoverMedium,
+          stream_url: preview.streamUrl,
+          detection_source: "gemini_live_performance_id",
+          slot: matchedSlot,
+          adapters: {
+            audio: "gemini_live_song_id",
             preview: preview.adapter,
           },
         };
