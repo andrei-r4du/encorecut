@@ -8,15 +8,21 @@ EncoreCut turns clipped, distorted smartphone concert footage into studio-master
 
 ## 20-Second Launch Film & Storyboard (`tools/reveal-studio`)
 
+[![EncoreCut 20-Second Launch Film — Autoplay Preview (Click for Full 1080p 60fps with 144 BPM Sound)](tools/reveal-studio/out/encorecut-reveal-preview.gif)](tools/reveal-studio/out/encorecut-reveal-16x9.mp4)
+
+> **▶ Autoplaying inline preview above.** Click the preview (or use the links below) to watch the full **60fps HD launch film with 144 BPM audio**:
+> - **16:9 Landscape (`1920×1080`, `60fps`, `20.00s`, H.264 + AAC):** [encorecut-reveal-16x9.mp4](tools/reveal-studio/out/encorecut-reveal-16x9.mp4)
+> - **9:16 Vertical (`1080×1920`, `60fps`, `20.00s`, H.264 + AAC):** [encorecut-reveal-9x16.mp4](tools/reveal-studio/out/encorecut-reveal-9x16.mp4)
+> - **8-Frame Contact Sheet:** [storyboard.png](tools/reveal-studio/out/storyboard.png)
+
+<details>
+<summary><strong>View 8-Frame Beat-Synced Storyboard</strong></summary>
+
 ![EncoreCut 20-Second Launch Reveal — 8-Frame Storyboard](tools/reveal-studio/out/storyboard.png)
 
-Watch the beat-locked **144 BPM · 60fps** launch promos rendered by EncoreCut's standalone motion-graphic studio ([`tools/reveal-studio/`](tools/reveal-studio/README.md)):
+</details>
 
-- **16:9 Landscape Reveal (`1920×1080`, `60fps`, `20.00s`, H.264 + AAC):** [encorecut-reveal-16x9.mp4](tools/reveal-studio/out/encorecut-reveal-16x9.mp4)
-- **9:16 Vertical Reveal (`1080×1920`, `60fps`, `20.00s`, H.264 + AAC):** [encorecut-reveal-9x16.mp4](tools/reveal-studio/out/encorecut-reveal-9x16.mp4)
-- **8-Frame Contact Sheet:** [storyboard.png](tools/reveal-studio/out/storyboard.png)
-
-Re-render both videos with the built-in 144 BPM stereo DSP soundtrack, or drop in any custom MP3/WAV/M4A song and lock every visual cut to its tempo:
+Re-render both videos with the built-in 144 BPM stereo DSP soundtrack, or drop in any custom MP3/WAV/M4A song and lock every visual cut to its tempo ([`tools/reveal-studio/`](tools/reveal-studio/README.md)):
 
 ```bash
 cd tools/reveal-studio && npm install && npm run render
