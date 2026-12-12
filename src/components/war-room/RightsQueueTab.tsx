@@ -195,21 +195,29 @@ export function RightsQueueTab({
                     </div>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
                       disabled={busyId === job.job_id}
                       onClick={() => handleAction(job.job_id, "approve")}
-                      className="liquid-cta inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3.5 py-2.5 text-xs font-bold uppercase whitespace-nowrap cursor-pointer disabled:opacity-50"
+                      className={`liquid-cta inline-flex flex-1 items-center justify-center gap-1.5 rounded-full font-bold uppercase whitespace-nowrap cursor-pointer disabled:opacity-50 ${
+                        compact
+                          ? "px-3 py-2 text-[11px]"
+                          : "px-3.5 py-2.5 text-xs"
+                      }`}
                     >
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                      Approve &amp; Publish
+                      {compact ? "Approve" : "Approve & Publish"}
                     </button>
                     <button
                       type="button"
                       disabled={busyId === job.job_id}
                       onClick={() => handleAction(job.job_id, "reject")}
-                      className="inline-flex items-center justify-center gap-1.5 rounded-full border border-[#FB7185]/45 px-3.5 py-2.5 text-xs font-semibold text-[#FB7185] hover:bg-[#FB7185] hover:text-[#090B10] cursor-pointer disabled:opacity-50 transition-colors"
+                      className={`inline-flex items-center justify-center gap-1 rounded-full border border-[#FB7185]/45 font-semibold text-[#FB7185] hover:bg-[#FB7185] hover:text-[#090B10] whitespace-nowrap cursor-pointer disabled:opacity-50 transition-colors ${
+                        compact
+                          ? "px-2.5 py-2 text-[11px]"
+                          : "px-3.5 py-2.5 text-xs"
+                      }`}
                     >
                       <XCircle className="h-3.5 w-3.5 shrink-0" />
                       Reject
@@ -217,7 +225,11 @@ export function RightsQueueTab({
                     <button
                       type="button"
                       onClick={() => onInspect(job)}
-                      className="glass-pill rounded-full px-3.5 py-2.5 text-xs font-medium text-[#9AA3B2] hover:text-[#F5F7FB] cursor-pointer"
+                      className={`glass-pill rounded-full font-medium text-[#9AA3B2] hover:text-[#F5F7FB] whitespace-nowrap cursor-pointer ${
+                        compact
+                          ? "px-2.5 py-2 text-[11px]"
+                          : "px-3.5 py-2.5 text-xs"
+                      }`}
                     >
                       Details
                     </button>

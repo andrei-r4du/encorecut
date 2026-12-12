@@ -115,6 +115,7 @@ export function TrackSearchPicker({
             onKeyDown={(e) => {
               if (e.key === "Enter") {
                 e.preventDefault();
+                e.stopPropagation();
                 void runSearch();
               }
             }}

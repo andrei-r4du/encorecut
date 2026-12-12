@@ -25,14 +25,24 @@ export function FanCrmTab({ jobs, compact = false }: FanCrmTabProps) {
   );
 
   const artists = useMemo(() => {
-    const set = new Set(eligibleJobs.map((j) => j.audio_match.artist));
-    return ["ALL", ...Array.from(set)];
+    const map = new Map<string, string>();
+    for (const j of eligibleJobs) {
+      const name = j.audio_match.artist.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!map.has(key)) map.set(key, name);
+    }
+    return ["ALL", ...Array.from(map.values())];
   }, [eligibleJobs]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return eligibleJobs.filter((j) => {
-      if (artistFilter !== "ALL" && j.audio_match.artist !== artistFilter) {
+      if (
+        artistFilter !== "ALL" &&
+        j.audio_match.artist.trim().toLowerCase() !==
+          artistFilter.trim().toLowerCase()
+      ) {
         return false;
       }
       if (!q) return true;

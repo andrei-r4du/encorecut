@@ -630,8 +630,14 @@ export function EncoreCutSolarApp({
 
   // === WAR ROOM HANDLERS ===
   const warRoomArtists = useMemo(() => {
-    const s = new Set(activeJobs.map((j) => j.audio_match.artist));
-    return ["ALL", ...Array.from(s)];
+    const map = new Map<string, string>();
+    for (const j of activeJobs) {
+      const name = j.audio_match.artist.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!map.has(key)) map.set(key, name);
+    }
+    return ["ALL", ...Array.from(map.values())];
   }, [activeJobs]);
 
   const warRoomSponsors = useMemo(() => {
@@ -645,7 +651,11 @@ export function EncoreCutSolarApp({
   const filteredWarRoomJobs = useMemo(() => {
     return activeJobs
       .filter((j) => {
-        if (artistFilter !== "ALL" && j.audio_match.artist !== artistFilter) {
+        if (
+          artistFilter !== "ALL" &&
+          j.audio_match.artist.trim().toLowerCase() !==
+            artistFilter.trim().toLowerCase()
+        ) {
           return false;
         }
         if (
@@ -1058,11 +1068,7 @@ export function EncoreCutSolarApp({
                 PLANET 01: CAPTURE & UPLOAD — UNIFIED EFFORTLESS FLOW
                ============================================================ */}
             {isCaptureWorkspace && (
-              <form
-                id="capture-render-form"
-                onSubmit={handleRenderClip}
-                className="space-y-5"
-              >
+              <div className="space-y-5">
                 <input
                   ref={fileInputRef}
                   type="file"
@@ -1446,7 +1452,7 @@ export function EncoreCutSolarApp({
                     </span>
                   </label>
                 </div>
-              </form>
+              </div>
             )}
 
             {/* ============================================================
@@ -1818,8 +1824,8 @@ export function EncoreCutSolarApp({
               )}
 
               <button
-                type="submit"
-                form="capture-render-form"
+                type="button"
+                onClick={() => void handleRenderClip()}
                 disabled={isRendering}
                 className="liquid-cta flex w-full items-center justify-center gap-2 py-3 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-50"
               >

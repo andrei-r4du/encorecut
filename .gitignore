@@ -1,8 +1,9 @@
 node_modules/
 .next/
 out/
-.env
-.env.local
+.env*
+!.env.example
+.tmp-env-backup/
 data/runtime/*
 !data/runtime/.gitkeep
 public/seed/
