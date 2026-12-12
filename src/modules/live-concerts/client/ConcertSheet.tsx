@@ -115,7 +115,7 @@ export function ConcertSheet({
   const where = [detail?.venue, detail?.city].filter(Boolean).join(" · ");
 
   return (
-    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Live concert">
+    <div className="fixed inset-0 z-[60]" role="dialog" aria-modal="true" aria-label="Live concert" data-covers-scene="mobile">
       <button
         type="button"
         aria-label="Close"

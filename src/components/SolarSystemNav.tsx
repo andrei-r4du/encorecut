@@ -1022,7 +1022,17 @@ export function SolarSystemNav({
     setEngineMode("webgl");
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    const clampedPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Adaptive quality: phones / weak devices start lighter, then measured FPS drives resolution.
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const lowPower =
+      Boolean(window.matchMedia?.("(pointer: coarse)").matches) ||
+      (nav.hardwareConcurrency ?? 8) <= 4 ||
+      (nav.deviceMemory ?? 8) <= 4;
+    const maxPixelRatio = Math.min(window.devicePixelRatio || 1, lowPower ? 1.25 : 1.5);
+    const minPixelRatio = Math.min(maxPixelRatio, lowPower ? 0.75 : 0.8);
+    const bloomDivisor = lowPower ? 4 : 2;
+    let pixelRatio = lowPower ? Math.min(1, maxPixelRatio) : maxPixelRatio;
+    const clampedPixelRatio = pixelRatio;
     renderer.setPixelRatio(clampedPixelRatio);
     renderer.setSize(width, height);
     renderer.setClearColor(0x05060b, 1);
@@ -1065,8 +1075,8 @@ export function SolarSystemNav({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(
-        Math.max(1, Math.floor(width / 2)),
-        Math.max(1, Math.floor(height / 2))
+        Math.max(1, Math.floor(width / bloomDivisor)),
+        Math.max(1, Math.floor(height / bloomDivisor))
       ),
       0.4,
       0.52,
@@ -1951,13 +1961,59 @@ export function SolarSystemNav({
       camera.aspect = aspect;
       camera.fov = aspect < 0.75 ? 58 : 42;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(pixelRatio);
+      composer.setPixelRatio(pixelRatio);
       renderer.setSize(w, h);
       composer.setSize(w, h);
       bloomPass.resolution.set(
-        Math.max(1, Math.floor(w / 2)),
-        Math.max(1, Math.floor(h / 2))
+        Math.max(1, Math.floor(w / bloomDivisor)),
+        Math.max(1, Math.floor(h / bloomDivisor))
       );
       sizeCacheDirty = true;
+    };
+
+    // Dynamic resolution: step the render scale down when frames drop, back up when there's headroom.
+    let renderedFrames = 0;
+    let throttledWindow = false;
+    let highFpsStreak = 0;
+    let lastScaleChangeMs = 0;
+    let lastRenderMs = 0;
+    const adaptResolution = (fps: number, nowMs: number) => {
+      if (throttledWindow) return;
+      if (nowMs - lastScaleChangeMs < 1500) return;
+      let next = pixelRatio;
+      if (fps < 45 && pixelRatio > minPixelRatio + 0.01) {
+        next = Math.max(minPixelRatio, pixelRatio * (fps < 30 ? 0.8 : 0.9));
+        highFpsStreak = 0;
+      } else if (fps >= 57) {
+        highFpsStreak++;
+        if (highFpsStreak >= 4 && pixelRatio < maxPixelRatio - 0.01) {
+          next = Math.min(maxPixelRatio, pixelRatio * 1.1);
+          highFpsStreak = 0;
+        }
+      } else {
+        highFpsStreak = 0;
+      }
+      if (Math.abs(next - pixelRatio) > 0.01) {
+        pixelRatio = next;
+        lastScaleChangeMs = nowMs;
+        onResize();
+        renderer?.domElement.setAttribute("data-solar-scale", pixelRatio.toFixed(2));
+      }
+    };
+
+    // Anything that fully covers the scene (Go Live, mobile sheets, …) can declare
+    // [data-covers-scene] ("mobile" = only below 768px) and the 3D stops drawing under it.
+    let coveredCache = false;
+    let coveredCheckedMs = 0;
+    const isSceneCovered = (nowMs: number) => {
+      if (nowMs - coveredCheckedMs < 250) return coveredCache;
+      coveredCheckedMs = nowMs;
+      const isMobile = (container.clientWidth || window.innerWidth) < 768;
+      coveredCache = Array.from(document.querySelectorAll<HTMLElement>("[data-covers-scene]")).some(
+        (el) => el.getAttribute("data-covers-scene") !== "mobile" || isMobile
+      );
+      return coveredCache;
     };
     window.addEventListener("resize", onResize);
 
@@ -2215,11 +2271,23 @@ export function SolarSystemNav({
           (fpsFrames * 1000) / Math.max(1, nowMs - fpsWindowStart)
         );
         renderer?.domElement.setAttribute("data-solar-fps", String(measuredFps));
+        const renderedFps = Math.round(
+          (renderedFrames * 1000) / Math.max(1, nowMs - fpsWindowStart)
+        );
+        renderer?.domElement.setAttribute("data-solar-render-fps", String(renderedFps));
+        adaptResolution(renderedFps, nowMs);
         fpsFrames = 0;
+        renderedFrames = 0;
+        throttledWindow = false;
         fpsWindowStart = nowMs;
       }
-      if (propsRef.current.paused) {
+      if (propsRef.current.paused || isSceneCovered(nowMs)) {
         wasPropPaused = true;
+        throttledWindow = true;
+        return;
+      }
+      // Cap at ~60 fps: 120 Hz phones would otherwise render every frame twice.
+      if (nowMs - lastRenderMs < 15.5) {
         return;
       }
       if (wasPropPaused) {
@@ -2231,6 +2299,7 @@ export function SolarSystemNav({
       const isMobileDrawerOpen =
         Boolean(propsRef.current.activeMoon) &&
         (container.clientWidth || window.innerWidth) < 768;
+      if (isMobileDrawerOpen) throttledWindow = true;
       if (isMobileDrawerOpen && frameCounter % 3 !== 0) {
         return;
       }
@@ -2519,6 +2588,8 @@ export function SolarSystemNav({
       camera.lookAt(currentLookAt);
 
       composer.render();
+      renderedFrames++;
+      lastRenderMs = nowMs;
 
       // Project & de-overlap borderless editorial spatial labels at 60fps
       const padX = isCompact ? 10 : 14;

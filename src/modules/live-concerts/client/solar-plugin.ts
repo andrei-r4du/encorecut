@@ -263,6 +263,15 @@ function mount(ctx: SolarPluginContext) {
     document.head.appendChild(st);
   }
 
+  // Cache the canvas rect: reading it every frame right after label writes forces layout.
+  let rect = container.getBoundingClientRect();
+  let rectAt = performance.now();
+  const refreshRect = () => {
+    rect = container.getBoundingClientRect();
+    rectAt = performance.now();
+  };
+  window.addEventListener("resize", refreshRect);
+
   const proj = new THREE.Vector3();
   const offset = new THREE.Vector3();
   let lastMs = performance.now();
@@ -278,7 +287,7 @@ function mount(ctx: SolarPluginContext) {
     globalFade += ((focused ? 0 : 1) - globalFade) * Math.min(1, dt * 6);
 
     const wanted = computeOrbitSlots(catalogIds, Date.now(), slots.length);
-    const rect = container.getBoundingClientRect();
+    if (nowMs - rectAt > 2000) refreshRect();
 
     slots.forEach((slot, i) => {
       const wantId = wanted[i];
@@ -354,7 +363,7 @@ function mount(ctx: SolarPluginContext) {
 
   const handleTap = (clientX: number, clientY: number, isTouch: boolean) => {
     if (ctx.getActivePlanet() || ctx.getActiveMoon() || globalFade < 0.5) return false;
-    const rect = container.getBoundingClientRect();
+    refreshRect();
     let best: { id: string; d: number } | null = null;
     for (const slot of slots) {
       if (!slot.group.visible || !slot.concert || slot.scale < 0.6) continue;
@@ -379,6 +388,7 @@ function mount(ctx: SolarPluginContext) {
     handleTap,
     dispose() {
       unsubscribe();
+      window.removeEventListener("resize", refreshRect);
       for (const s of slots) {
         scene.remove(s.group);
         scene.remove(s.orbit);
