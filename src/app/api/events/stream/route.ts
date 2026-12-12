@@ -5,7 +5,9 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const activeStreamCleanups: Array<() => void> = [];
-const MAX_CONCURRENT_SSE = 8;
+// Server-wide cap (every fan phone + War Room screen shares it), so it must sit
+// well above the expected audience or viewers evict each other in a reconnect loop.
+const MAX_CONCURRENT_SSE = 150;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -57,7 +59,7 @@ export async function GET(req: Request) {
         }
       };
 
-      // Evict oldest SSE connection if browser has too many concurrent streams open
+      // Evict the oldest SSE connection once the server-wide cap is reached
       while (activeStreamCleanups.length >= MAX_CONCURRENT_SSE) {
         const oldest = activeStreamCleanups.shift();
         oldest?.();

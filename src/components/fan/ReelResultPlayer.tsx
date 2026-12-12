@@ -322,7 +322,7 @@ export function ReelResultPlayer({
     }
   };
 
-  const shareCaption = `${job.audio_match.artist} — "${job.audio_match.track_title}" live from ${job.meta?.stage_label ?? "Main Stage"} | Studio-synced with EncoreCut #BeachPlease #NIBIRU2027 #EncoreCut`;
+  const shareCaption = `${job.audio_match.artist} — "${job.audio_match.track_title}" live from ${job.meta?.stage_label ?? "Main Stage"} | Studio-synced with EncoreCut #EncoreCut #LiveMusic`;
 
   const deliveryHref = (() => {
     const contact = job.fan.contact.trim();

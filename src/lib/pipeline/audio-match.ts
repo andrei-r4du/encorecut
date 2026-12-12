@@ -1131,6 +1131,25 @@ async function queryDeezerTrack(
 }
 
 /**
+ * True only for http(s) URLs hosted on the Deezer preview CDN (*.dzcdn.net).
+ * Preview URL overrides come straight from client request bodies.
+ */
+export function isTrustedPreviewUrl(value: string | undefined | null): value is string {
+  if (!value) return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+  if (parsed.username || parsed.password) return false;
+  if (parsed.port && parsed.port !== "443" && parsed.port !== "80") return false;
+  const host = parsed.hostname.toLowerCase();
+  return host === "dzcdn.net" || host.endsWith(".dzcdn.net");
+}
+
+/**
  * Fetches & locally caches a 30s studio preview via keyless Deezer Public API (NEVER Spotify)
  * under data/runtime/previews/ so preview URLs never expire or fail CORS.
  */
@@ -1208,10 +1227,12 @@ export async function resolveStudioPreview(
   // Try downloading explicit Deezer preview URL first, then live Deezer query
   if (process.env.ENCORECUT_OFFLINE !== "1") {
     try {
-      let downloadUrl =
-        explicitPreviewUrl && explicitPreviewUrl.startsWith("http")
-          ? explicitPreviewUrl
-          : undefined;
+      // Only ever download caller-supplied preview URLs from the Deezer CDN.
+      // This value arrives from unauthenticated request bodies, so any other
+      // host would let a client make the server fetch arbitrary URLs.
+      let downloadUrl = isTrustedPreviewUrl(explicitPreviewUrl)
+        ? explicitPreviewUrl
+        : undefined;
       let hit: DeezerTrackHit | null = null;
 
       if (!downloadUrl) {

@@ -1,0 +1,41 @@
+{
+  "renderer": {
+    "exposure": 1.35,
+    "backgroundHex": "#05060B",
+    "bloomEnabled": true,
+    "bloomStrength": 0.38,
+    "bloomThreshold": 0.86,
+    "bloomRadius": 0.48
+  },
+  "star": {
+    "coreBrightness": 1.38,
+    "innerGlowScale": 9.6,
+    "innerGlowOpacity": 0.9,
+    "outerGlowScale": 18.2,
+    "outerGlowOpacity": 0.78,
+    "dustBrightness": 0.88,
+    "dustCountScale": 1.0
+  },
+  "lighting": {
+    "starLightIntensity": 5.2,
+    "frontFillIntensity": 0.62,
+    "ambientIntensity": 0.36,
+    "hemiIntensity": 0.72,
+    "envMapIntensity": 1.0
+  },
+  "planets": {
+    "globalScale": 1.0,
+    "fresnelIntensity": 0.88,
+    "fresnelPower": 2.85,
+    "ringBrightness": 0.48,
+    "cloudSpeed": 1.0,
+    "orbitRingOpacity": 0.34,
+    "perPlanetOverrides": {}
+  },
+  "camera": {
+    "fov": 42,
+    "overviewDistance": 37.5,
+    "dampingFactor": 5.8,
+    "orbitSpeedMultiplier": 1.0
+  }
+}

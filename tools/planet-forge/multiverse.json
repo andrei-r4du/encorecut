@@ -1,0 +1,600 @@
+{
+  "version": 1,
+  "name": "EncoreCut Multiverse",
+  "universes": [
+    {
+      "id": "encore-core",
+      "name": "ENCORE CORE",
+      "subtitle": "Active Main App — Capture, Cinema, Feed & Ops",
+      "role": "active",
+      "seed": 202707,
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "starColor": "#FFF3DC",
+      "accentColor": "#D9FF00",
+      "planets": [
+        {
+          "id": "capture",
+          "name": "CAPTURE & UPLOAD",
+          "route": "/?planet=capture",
+          "importance": "primary",
+          "bodyClass": "earth-like",
+          "styleMode": "iss-realistic",
+          "seed": 104729,
+          "palette": {
+            "primary": "#0D3460",
+            "secondary": "#2A522C",
+            "tertiary": "#B79163",
+            "accent": "#1B6F87",
+            "highlight": "#EEF3F8",
+            "deep": "#06172F",
+            "clouds": "#F5F8FC",
+            "ringInner": "#D8CCB8",
+            "ringOuter": "#9EB3C2"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#5EB6FF",
+          "atmosphereDensity": 0.86,
+          "axialTilt": 23.4,
+          "orbitRadius": 6.5,
+          "orbitAngle": 52.0,
+          "radiusScale": 1.12,
+          "moons": [
+            {
+              "id": "sample-clips",
+              "name": "Sample Clips",
+              "route": "/?planet=capture&moon=sample-clips",
+              "orbitRadius": 2.05,
+              "orbitAngle": 25.0,
+              "radiusScale": 0.27,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "upload-video",
+              "name": "Upload Video",
+              "route": "/?planet=capture&moon=upload-video",
+              "orbitRadius": 2.85,
+              "orbitAngle": 195.0,
+              "radiusScale": 0.24,
+              "color": "#F7F7F2"
+            }
+          ]
+        },
+        {
+          "id": "feed",
+          "name": "PULSE FEED",
+          "route": "/?planet=feed",
+          "importance": "primary",
+          "bodyClass": "gas-giant",
+          "styleMode": "hubble-vivid",
+          "seed": 229417,
+          "palette": {
+            "primary": "#1C64A0",
+            "secondary": "#C9EE6A",
+            "tertiary": "#3FD8EA",
+            "accent": "#00E5FF",
+            "highlight": "#F2FFE0",
+            "deep": "#10274A",
+            "clouds": "#E2FAFF",
+            "ringInner": "#C6F6FF",
+            "ringOuter": "#A8D85A"
+          },
+          "hasRings": true,
+          "atmosphereColor": "#00E5FF",
+          "atmosphereDensity": 0.85,
+          "axialTilt": 26.7,
+          "orbitRadius": 9.4,
+          "orbitAngle": 126.0,
+          "radiusScale": 1.32,
+          "moons": [
+            {
+              "id": "for-you",
+              "name": "For You",
+              "route": "/?planet=feed&moon=for-you",
+              "orbitRadius": 2.85,
+              "orbitAngle": 18.0,
+              "radiusScale": 0.27,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "following",
+              "name": "Following",
+              "route": "/?planet=feed&moon=following",
+              "orbitRadius": 3.55,
+              "orbitAngle": 138.0,
+              "radiusScale": 0.25,
+              "color": "#00E5FF"
+            },
+            {
+              "id": "post-reel",
+              "name": "Post Reel",
+              "route": "/?planet=feed&moon=post-reel",
+              "orbitRadius": 4.2,
+              "orbitAngle": 258.0,
+              "radiusScale": 0.24,
+              "color": "#FF4D1C"
+            }
+          ]
+        },
+        {
+          "id": "cinema",
+          "name": "REEL CINEMA",
+          "route": "/?planet=cinema",
+          "importance": "secondary",
+          "bodyClass": "gas-giant",
+          "styleMode": "balanced",
+          "seed": 381943,
+          "palette": {
+            "primary": "#A55A3D",
+            "secondary": "#E5D5BC",
+            "tertiary": "#C68B66",
+            "accent": "#DF733B",
+            "highlight": "#F4ECDF",
+            "deep": "#4F2B1F",
+            "clouds": "#EFE4D3",
+            "ringInner": "#E8DAC2",
+            "ringOuter": "#A48A73"
+          },
+          "hasRings": true,
+          "atmosphereColor": "#F0BA82",
+          "atmosphereDensity": 0.66,
+          "axialTilt": 22.5,
+          "orbitRadius": 12.6,
+          "orbitAngle": 204.0,
+          "radiusScale": 1.24,
+          "moons": [
+            {
+              "id": "watch-ab",
+              "name": "Watch & A/B Audition",
+              "route": "/?planet=cinema&moon=watch-ab",
+              "orbitRadius": 3.25,
+              "orbitAngle": 30.0,
+              "radiusScale": 0.28,
+              "color": "#FF4D1C"
+            },
+            {
+              "id": "safezone-share",
+              "name": "Safe-Zone & Share",
+              "route": "/?planet=cinema&moon=safezone-share",
+              "orbitRadius": 4.0,
+              "orbitAngle": 200.0,
+              "radiusScale": 0.25,
+              "color": "#00E5FF"
+            }
+          ]
+        },
+        {
+          "id": "audio-lab",
+          "name": "AUDIO LAB",
+          "route": "/?planet=audio-lab",
+          "importance": "secondary",
+          "bodyClass": "earth-like",
+          "styleMode": "hubble-vivid",
+          "seed": 518291,
+          "palette": {
+            "primary": "#0E5E8E",
+            "secondary": "#A9DCE8",
+            "tertiary": "#D9F3FA",
+            "accent": "#1FC4CC",
+            "highlight": "#F4FDFF",
+            "deep": "#0B3358",
+            "clouds": "#E6FAFF",
+            "ringInner": "#A8DCE8",
+            "ringOuter": "#5B9DB0"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#00E5FF",
+          "atmosphereDensity": 0.92,
+          "axialTilt": 14.8,
+          "orbitRadius": 15.5,
+          "orbitAngle": 342.0,
+          "radiusScale": 1.06,
+          "moons": [
+            {
+              "id": "studio-sync",
+              "name": "Studio Sync",
+              "route": "/?planet=audio-lab&moon=studio-sync",
+              "orbitRadius": 2.3,
+              "orbitAngle": 60.0,
+              "radiusScale": 0.24,
+              "color": "#00E5FF"
+            },
+            {
+              "id": "deezer-vault",
+              "name": "Deezer Vault",
+              "route": "/?planet=audio-lab&moon=deezer-vault",
+              "orbitRadius": 3.1,
+              "orbitAngle": 240.0,
+              "radiusScale": 0.22,
+              "color": "#D9FF00"
+            }
+          ]
+        },
+        {
+          "id": "war-room",
+          "name": "WAR ROOM",
+          "route": "/war-room",
+          "importance": "utility",
+          "bodyClass": "dwarf",
+          "styleMode": "iss-realistic",
+          "seed": 774109,
+          "palette": {
+            "primary": "#5C606A",
+            "secondary": "#3B3E48",
+            "tertiary": "#8F949E",
+            "accent": "#9A4A2D",
+            "highlight": "#B8BCC4",
+            "deep": "#23262D",
+            "clouds": "#C8CCD4",
+            "ringInner": "#7D818C",
+            "ringOuter": "#484B54"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#FF6A3D",
+          "atmosphereDensity": 0.14,
+          "axialTilt": 6.5,
+          "orbitRadius": 18.2,
+          "orbitAngle": 274.0,
+          "radiusScale": 0.86,
+          "moons": [
+            {
+              "id": "live-clips",
+              "name": "Live Clips & Supercut",
+              "route": "/war-room?tab=live-clips",
+              "orbitRadius": 2.55,
+              "orbitAngle": 15.0,
+              "radiusScale": 0.25,
+              "color": "#FF4D1C"
+            },
+            {
+              "id": "approvals",
+              "name": "Approvals Queue",
+              "route": "/war-room?tab=approvals",
+              "orbitRadius": 3.15,
+              "orbitAngle": 105.0,
+              "radiusScale": 0.23,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "sponsors-roi",
+              "name": "Sponsors & ROI",
+              "route": "/war-room?tab=sponsors-roi",
+              "orbitRadius": 3.75,
+              "orbitAngle": 195.0,
+              "radiusScale": 0.24,
+              "color": "#00E5FF"
+            },
+            {
+              "id": "fan-crm",
+              "name": "Fan CRM",
+              "route": "/war-room?tab=fan-crm",
+              "orbitRadius": 4.35,
+              "orbitAngle": 285.0,
+              "radiusScale": 0.22,
+              "color": "#F7F7F2"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stage-archives",
+      "name": "STAGE ARCHIVES",
+      "subtitle": "Showcase & World Tour Multiverse Sector",
+      "role": "showcase",
+      "seed": 409611,
+      "position": {
+        "x": 1.15,
+        "y": -0.45
+      },
+      "starColor": "#DCEEFF",
+      "accentColor": "#00E5FF",
+      "planets": [
+        {
+          "id": "cryo-spire",
+          "name": "CRYO SPIRE",
+          "route": "/universes/stage-archives/cryo-spire",
+          "importance": "primary",
+          "bodyClass": "gas-giant",
+          "styleMode": "hubble-vivid",
+          "seed": 612337,
+          "palette": {
+            "primary": "#265E94",
+            "secondary": "#8ED6EC",
+            "tertiary": "#C9EBF5",
+            "accent": "#4A91CF",
+            "highlight": "#ECF8FC",
+            "deep": "#0E2144",
+            "clouds": "#E4F6FC",
+            "ringInner": "#D8EFF7",
+            "ringOuter": "#7DB2CF"
+          },
+          "hasRings": true,
+          "atmosphereColor": "#7CE0FF",
+          "atmosphereDensity": 0.82,
+          "axialTilt": 29.2,
+          "orbitRadius": 7.4,
+          "orbitAngle": 64.0,
+          "radiusScale": 1.28,
+          "moons": [
+            {
+              "id": "glacier-relay",
+              "name": "Glacier Relay",
+              "route": "/universes/stage-archives/cryo-spire?moon=glacier-relay",
+              "orbitRadius": 3.1,
+              "orbitAngle": 110.0,
+              "radiusScale": 0.26,
+              "color": "#00E5FF"
+            }
+          ]
+        },
+        {
+          "id": "pyro-caldera",
+          "name": "PYRO CALDERA",
+          "route": "/universes/stage-archives/pyro-caldera",
+          "importance": "secondary",
+          "bodyClass": "dwarf",
+          "styleMode": "balanced",
+          "seed": 725413,
+          "palette": {
+            "primary": "#4A3A34",
+            "secondary": "#261E1D",
+            "tertiary": "#8F6544",
+            "accent": "#D96628",
+            "highlight": "#C4A076",
+            "deep": "#141010",
+            "clouds": "#C8A688",
+            "ringInner": "#9C7B5C",
+            "ringOuter": "#5E483A"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#FF7638",
+          "atmosphereDensity": 0.18,
+          "axialTilt": 9.4,
+          "orbitRadius": 11.2,
+          "orbitAngle": 188.0,
+          "radiusScale": 0.9,
+          "moons": [
+            {
+              "id": "ember-shard",
+              "name": "Ember Shard",
+              "route": "/universes/stage-archives/pyro-caldera?moon=ember-shard",
+              "orbitRadius": 2.2,
+              "orbitAngle": 300.0,
+              "radiusScale": 0.22,
+              "color": "#FF4D1C"
+            }
+          ]
+        },
+        {
+          "id": "juno-tempest",
+          "name": "JUNO TEMPEST",
+          "route": "/universes/stage-archives/juno-tempest",
+          "importance": "primary",
+          "bodyClass": "gas-giant",
+          "styleMode": "hubble-vivid",
+          "seed": 839107,
+          "palette": {
+            "primary": "#B86034",
+            "secondary": "#E9DBC4",
+            "tertiary": "#355E8A",
+            "accent": "#D44B27",
+            "highlight": "#F6EFE2",
+            "deep": "#2A2438",
+            "clouds": "#F2E9DB",
+            "ringInner": "#E0CEB4",
+            "ringOuter": "#967B62"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#98C8F5",
+          "atmosphereDensity": 0.74,
+          "axialTilt": 11.2,
+          "orbitRadius": 14.8,
+          "orbitAngle": 298.0,
+          "radiusScale": 1.38,
+          "moons": [
+            {
+              "id": "perijove-cam",
+              "name": "Perijove Cam",
+              "route": "/universes/stage-archives/juno-tempest?moon=perijove-cam",
+              "orbitRadius": 2.9,
+              "orbitAngle": 45.0,
+              "radiusScale": 0.26,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "storm-beacon",
+              "name": "Storm Beacon",
+              "route": "/universes/stage-archives/juno-tempest?moon=storm-beacon",
+              "orbitRadius": 3.7,
+              "orbitAngle": 215.0,
+              "radiusScale": 0.23,
+              "color": "#F7F7F2"
+            }
+          ]
+        },
+        {
+          "id": "solstice-terra",
+          "name": "SOLSTICE TERRA",
+          "route": "/universes/stage-archives/solstice-terra",
+          "importance": "utility",
+          "bodyClass": "earth-like",
+          "styleMode": "iss-realistic",
+          "seed": 943821,
+          "palette": {
+            "primary": "#12344D",
+            "secondary": "#6A5A3E",
+            "tertiary": "#C48454",
+            "accent": "#2E737D",
+            "highlight": "#E8E2D8",
+            "deep": "#091A29",
+            "clouds": "#F2EDE6",
+            "ringInner": "#D8C6B0",
+            "ringOuter": "#9E846C"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#E8A672",
+          "atmosphereDensity": 0.54,
+          "axialTilt": 25.1,
+          "orbitRadius": 17.9,
+          "orbitAngle": 122.0,
+          "radiusScale": 1.0,
+          "moons": []
+        }
+      ]
+    },
+    {
+      "id": "coastal-horizon",
+      "name": "COASTAL HORIZON",
+      "subtitle": "Summer Coastal Tour Showcase Sector",
+      "role": "seasonal",
+      "seed": 902027,
+      "position": {
+        "x": -0.95,
+        "y": -0.75
+      },
+      "starColor": "#FFE6C2",
+      "accentColor": "#FF4D1C",
+      "planets": [
+        {
+          "id": "blacksea-prime",
+          "name": "BLACK SEA PRIME",
+          "route": "/?universe=coastal-horizon&planet=blacksea-prime",
+          "importance": "primary",
+          "bodyClass": "earth-like",
+          "styleMode": "balanced",
+          "seed": 115207,
+          "palette": {
+            "primary": "#0A3654",
+            "secondary": "#2E5E42",
+            "tertiary": "#C8A46E",
+            "accent": "#218C91",
+            "highlight": "#F2F6FA",
+            "deep": "#041626",
+            "clouds": "#F7FAFC",
+            "ringInner": "#DCD0BC",
+            "ringOuter": "#9CB0BC"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#5EC8FF",
+          "atmosphereDensity": 0.84,
+          "axialTilt": 19.8,
+          "orbitRadius": 7.8,
+          "orbitAngle": 28.0,
+          "radiusScale": 1.14,
+          "moons": [
+            {
+              "id": "coastline-node",
+              "name": "Coastline Node",
+              "route": "/?universe=coastal-horizon&planet=blacksea-prime&moon=coastline-node",
+              "orbitRadius": 2.3,
+              "orbitAngle": 160.0,
+              "radiusScale": 0.24,
+              "color": "#00E5FF"
+            }
+          ]
+        },
+        {
+          "id": "aurelia-rings",
+          "name": "AURELIA RINGS",
+          "route": "/?universe=coastal-horizon&planet=aurelia-rings",
+          "importance": "secondary",
+          "bodyClass": "gas-giant",
+          "styleMode": "balanced",
+          "seed": 284919,
+          "palette": {
+            "primary": "#2C6B67",
+            "secondary": "#C9D8C5",
+            "tertiary": "#699C8E",
+            "accent": "#D4A359",
+            "highlight": "#EEF2E8",
+            "deep": "#153238",
+            "clouds": "#EBF2EC",
+            "ringInner": "#E8D9B5",
+            "ringOuter": "#86ADA4"
+          },
+          "hasRings": true,
+          "atmosphereColor": "#7CE0CC",
+          "atmosphereDensity": 0.72,
+          "axialTilt": 24.0,
+          "orbitRadius": 12.2,
+          "orbitAngle": 170.0,
+          "radiusScale": 1.26,
+          "moons": [
+            {
+              "id": "jade-shepherd",
+              "name": "Jade Shepherd",
+              "route": "/?universe=coastal-horizon&planet=aurelia-rings&moon=jade-shepherd",
+              "orbitRadius": 3.4,
+              "orbitAngle": 290.0,
+              "radiusScale": 0.23,
+              "color": "#D9FF00"
+            }
+          ]
+        },
+        {
+          "id": "europa-vault",
+          "name": "EUROPA VAULT",
+          "route": "/?universe=coastal-horizon&planet=europa-vault",
+          "importance": "utility",
+          "bodyClass": "dwarf",
+          "styleMode": "iss-realistic",
+          "seed": 448723,
+          "palette": {
+            "primary": "#BACAD6",
+            "secondary": "#7D95A8",
+            "tertiary": "#DCE8F0",
+            "accent": "#9E5E44",
+            "highlight": "#F2F7FA",
+            "deep": "#4A6073",
+            "clouds": "#E6F0F5",
+            "ringInner": "#C8D8E4",
+            "ringOuter": "#8DA4B5"
+          },
+          "hasRings": false,
+          "atmosphereColor": "#9ED8FF",
+          "atmosphereDensity": 0.22,
+          "axialTilt": 4.2,
+          "orbitRadius": 16.0,
+          "orbitAngle": 302.0,
+          "radiusScale": 0.88,
+          "moons": []
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "warp-core-archives",
+      "fromUniverse": "encore-core",
+      "toUniverse": "stage-archives",
+      "fromPlanet": "feed",
+      "toPlanet": "cryo-spire",
+      "label": "WARP-01 // TOUR ARCHIVES",
+      "color": "#00E5FF",
+      "bidirectional": true
+    },
+    {
+      "id": "warp-core-coastal",
+      "fromUniverse": "encore-core",
+      "toUniverse": "coastal-horizon",
+      "fromPlanet": "capture",
+      "toPlanet": "blacksea-prime",
+      "label": "WARP-02 // COASTAL CORRIDOR",
+      "color": "#D9FF00",
+      "bidirectional": true
+    },
+    {
+      "id": "warp-archives-coastal",
+      "fromUniverse": "stage-archives",
+      "toUniverse": "coastal-horizon",
+      "fromPlanet": "juno-tempest",
+      "toPlanet": "aurelia-rings",
+      "label": "WARP-03 // OUTER RIM RELAY",
+      "color": "#FF4D1C",
+      "bidirectional": true
+    }
+  ]
+}

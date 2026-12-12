@@ -1,0 +1,832 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PLANET-FORGE STUDIO — Offline Multiverse Engine</title>
+  <style>
+    :root {
+      --bg: #07070a;
+      --panel: #0e1017;
+      --panel-2: #141722;
+      --border: rgba(255, 255, 255, 0.11);
+      --border-strong: rgba(255, 255, 255, 0.22);
+      --ink: #f7f7f2;
+      --muted: #9ca3af;
+      --volt: #d9ff00;
+      --cyan: #00e5ff;
+      --pyro: #ff4d1c;
+      --mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      --sans: "Space Grotesk", system-ui, -apple-system, Segoe UI, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; height: 100%; overflow: hidden;
+      background: var(--bg); color: var(--ink);
+      font-family: var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    .app {
+      display: grid;
+      grid-template-rows: 56px 1fr;
+      height: 100vh;
+    }
+    /* TOP HEADER */
+    .topbar {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 18px; gap: 12px;
+      background: #0a0c12; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .dot { width: 8px; height: 8px; border-radius: 99px; background: var(--volt); box-shadow: 0 0 12px var(--volt); }
+    .brand-title { font-weight: 700; font-size: 13px; letter-spacing: 0.22em; text-transform: uppercase; }
+    .meta-pill {
+      font-family: var(--mono); font-size: 10px; letter-spacing: 0.14em; text-transform: uppercase;
+      color: var(--cyan); border: 1px solid rgba(0,229,255,0.28); background: rgba(0,229,255,0.08);
+      padding: 4px 10px; border-radius: 999px;
+    }
+    .top-actions { display: flex; align-items: center; gap: 8px; }
+
+    /* BUTTONS */
+    button {
+      font-family: var(--mono); font-size: 10px; font-weight: 700;
+      letter-spacing: 0.14em; text-transform: uppercase;
+      border-radius: 999px; border: 1px solid var(--border);
+      background: rgba(255,255,255,0.04); color: var(--ink);
+      padding: 7px 13px; cursor: pointer; transition: all 140ms ease;
+      display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+    }
+    button:hover:not(:disabled) { border-color: var(--cyan); color: var(--cyan); }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-volt {
+      background: var(--volt); color: #07070a; border-color: var(--volt);
+    }
+    .btn-volt:hover:not(:disabled) { background: #e8ff5c; color: #07070a; border-color: #e8ff5c; }
+    .btn-cyan {
+      background: rgba(0,229,255,0.14); color: var(--cyan); border-color: rgba(0,229,255,0.45);
+    }
+    .btn-cyan:hover:not(:disabled) { background: var(--cyan); color: #07070a; }
+    .btn-danger { color: var(--pyro); border-color: rgba(255,77,28,0.35); }
+    .btn-danger:hover:not(:disabled) { background: rgba(255,77,28,0.16); color: #ff8c69; border-color: var(--pyro); }
+
+    /* 3-PANE WORKSPACE */
+    .workspace {
+      display: grid;
+      grid-template-columns: 280px 1fr 350px;
+      min-height: 0;
+    }
+    .sidebar, .inspector {
+      background: var(--panel); overflow-y: auto; padding: 14px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .sidebar { border-right: 1px solid var(--border); }
+    .inspector { border-left: 1px solid var(--border); }
+
+    .sec-head {
+      display: flex; align-items: center; justify-content: space-between;
+      font-family: var(--mono); font-size: 10px; font-weight: 700;
+      letter-spacing: 0.18em; text-transform: uppercase; color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .list { display: flex; flex-direction: column; gap: 6px; }
+    .u-card, .p-card {
+      width: 100%; text-align: left; border-radius: 12px; padding: 9px 11px;
+      border: 1px solid var(--border); background: rgba(255,255,255,0.02);
+      display: flex; align-items: center; gap: 10px; justify-content: space-between;
+      font-family: var(--sans); letter-spacing: 0; text-transform: none;
+    }
+    .u-card.active, .p-card.active {
+      border-color: rgba(217,255,0,0.65); background: rgba(217,255,0,0.08);
+    }
+    .p-sprite { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; border-radius: 50%; background: #06070c; }
+    .card-title { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--ink); }
+    .card-sub { font-family: var(--mono); font-size: 9px; text-transform: uppercase; color: var(--muted); margin-top: 2px; }
+
+    /* CENTER STAGE */
+    .stage {
+      display: flex; flex-direction: column; min-height: 0;
+      background: radial-gradient(circle at 50% 48%, #101524 0%, #07070a 72%);
+      position: relative;
+    }
+    .stage-tabs {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 10px 16px; border-bottom: 1px solid var(--border);
+      background: rgba(10,12,18,0.75);
+    }
+    .tab-group { display: inline-flex; gap: 4px; background: rgba(255,255,255,0.04); padding: 3px; border-radius: 999px; border: 1px solid var(--border); }
+    .tab-btn { border: 0; background: transparent; color: var(--muted); padding: 5px 12px; }
+    .tab-btn.active { background: var(--volt); color: #07070a; }
+    .stage-body {
+      flex: 1; min-height: 0; overflow: auto;
+      display: flex; align-items: center; justify-content: center; padding: 18px;
+    }
+    .preview-wrap {
+      display: flex; flex-direction: column; align-items: center; gap: 14px; max-width: 620px; width: 100%;
+    }
+    .preview-frame {
+      position: relative; width: min(512px, 60vh); height: min(512px, 60vh);
+      border-radius: 18px; border: 1px solid var(--border);
+      background: radial-gradient(circle at 50% 50%, #0d1220 0%, #05060a 78%);
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+      box-shadow: 0 24px 70px rgba(0,0,0,0.65);
+    }
+    .preview-frame img { width: 100%; height: 100%; object-fit: contain; }
+    .render-badge {
+      position: absolute; top: 10px; left: 12px;
+      font-family: var(--mono); font-size: 9px; letter-spacing: 0.14em; text-transform: uppercase;
+      padding: 4px 9px; border-radius: 999px;
+      background: rgba(7,7,10,0.82); border: 1px solid var(--border); color: var(--volt);
+    }
+    .preview-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+
+    /* TEXTURE GRID & MAPS GRID */
+    .tex-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 14px; width: 100%; max-width: 980px; align-self: flex-start;
+    }
+    .tex-card {
+      border: 1px solid var(--border); border-radius: 14px; overflow: hidden;
+      background: var(--panel);
+    }
+    .tex-card img { width: 100%; display: block; background: #05060a; max-height: 220px; object-fit: contain; }
+    .tex-cap {
+      padding: 8px 12px; font-family: var(--mono); font-size: 10px;
+      text-transform: uppercase; letter-spacing: 0.12em; color: var(--muted);
+      border-top: 1px solid var(--border); display: flex; justify-content: space-between;
+    }
+
+    /* INSPECTOR FORM */
+    .field-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field.full { grid-column: 1 / -1; }
+    label {
+      font-family: var(--mono); font-size: 9px; font-weight: 700;
+      letter-spacing: 0.15em; text-transform: uppercase; color: var(--muted);
+    }
+    input[type="text"], input[type="number"], select {
+      width: 100%; padding: 7px 9px; border-radius: 8px;
+      border: 1px solid var(--border); background: #08090e; color: var(--ink);
+      font-family: var(--mono); font-size: 11px; outline: none;
+    }
+    input:focus, select:focus { border-color: var(--cyan); }
+    input[type="range"] { width: 100%; accent-color: var(--volt); }
+    .toggle-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border); background: #08090e;
+    }
+    .palette-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+    .swatch {
+      display: flex; flex-direction: column; gap: 4px;
+      padding: 6px; border-radius: 8px; border: 1px solid var(--border); background: #08090e;
+    }
+    .swatch-top { display: flex; align-items: center; gap: 6px; }
+    .swatch input[type="color"] {
+      width: 24px; height: 22px; border: 0; background: none; padding: 0; cursor: pointer;
+    }
+    .swatch span { font-family: var(--mono); font-size: 8px; text-transform: uppercase; color: var(--muted); }
+    .swatch code { font-family: var(--mono); font-size: 9px; color: var(--ink); }
+
+    /* TOAST & MODAL */
+    .toast {
+      position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+      padding: 9px 16px; border-radius: 999px; font-family: var(--mono); font-size: 11px;
+      background: #0e121c; border: 1px solid var(--volt); color: var(--volt);
+      box-shadow: 0 12px 32px rgba(0,0,0,0.7); z-index: 99; display: none;
+    }
+    .toast.show { display: block; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(4,5,9,0.82); backdrop-filter: blur(8px);
+      display: none; align-items: center; justify-content: center; z-index: 90;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      width: 420px; max-width: 92vw; border-radius: 16px; padding: 18px;
+      background: var(--panel); border: 1px solid var(--border-strong);
+      display: flex; flex-direction: column; gap: 12px;
+    }
+    .modal h3 { margin: 0; font-size: 14px; letter-spacing: 0.14em; text-transform: uppercase; }
+    @media (max-width: 1080px) {
+      .workspace { grid-template-columns: 230px 1fr 300px; }
+    }
+  </style>
+</head>
+<body>
+<div class="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <span class="brand-title">PLANET-FORGE STUDIO</span>
+      <span class="meta-pill" id="metaThreads">RUST · RAYON</span>
+      <span class="meta-pill" id="metaKtx" style="color:#d9ff00;border-color:rgba(217,255,0,0.3);background:rgba(217,255,0,0.08)">WEBP</span>
+    </div>
+    <div class="top-actions">
+      <button id="btnSave" type="button">Save Blueprint</button>
+      <button id="btnForgeUniverse" class="btn-cyan" type="button">Forge Active Universe</button>
+      <button id="btnForgeAll" class="btn-volt" type="button">Forge Entire Multiverse</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <!-- LEFT OUTLINER -->
+    <aside class="sidebar">
+      <div>
+        <div class="sec-head">
+          <span>Universes</span>
+          <button id="btnOpenAddUniverse" style="padding:3px 8px;font-size:9px" type="button">+ New</button>
+        </div>
+        <div class="list" id="universeList"></div>
+      </div>
+
+      <div>
+        <div class="sec-head">
+          <span id="planetListHeading">Planets</span>
+          <button id="btnOpenAddPlanet" style="padding:3px 8px;font-size:9px" type="button">+ Planet</button>
+        </div>
+        <div class="list" id="planetList"></div>
+      </div>
+
+      <div>
+        <div class="sec-head"><span>Warp Corridors</span></div>
+        <div class="list" id="connectionList"></div>
+      </div>
+    </aside>
+
+    <!-- CENTER VIEWPORT -->
+    <section class="stage">
+      <div class="stage-tabs">
+        <div class="tab-group">
+          <button class="tab-btn active" data-tab="live" type="button">Live Raytrace</button>
+          <button class="tab-btn" data-tab="textures" type="button">Exported Maps</button>
+          <button class="tab-btn" data-tab="sheets" type="button">Maps &amp; Sheets</button>
+        </div>
+        <div style="font-family:var(--mono);font-size:10px;color:var(--muted)" id="activePathLabel">—</div>
+      </div>
+
+      <div class="stage-body" id="stageBody"></div>
+    </section>
+
+    <!-- RIGHT PHYSICAL INSPECTOR -->
+    <aside class="inspector" id="inspectorPanel"></aside>
+  </main>
+</div>
+
+<!-- ADD UNIVERSE MODAL -->
+<div class="modal-backdrop" id="modalUniverse">
+  <div class="modal">
+    <h3>Create New Universe</h3>
+    <div class="field-grid">
+      <div class="field"><label>Universe ID</label><input id="nuId" type="text" placeholder="nova-drift" /></div>
+      <div class="field"><label>Display Name</label><input id="nuName" type="text" placeholder="NOVA DRIFT" /></div>
+      <div class="field full"><label>Subtitle</label><input id="nuSub" type="text" placeholder="Deep Rim Tour Showcase Sector" /></div>
+      <div class="field"><label>Planets (1–6)</label><input id="nuCount" type="number" min="1" max="6" value="3" /></div>
+      <div class="field"><label>Warp Link To</label><select id="nuConnect"></select></div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" onclick="closeModals()">Cancel</button>
+      <button id="btnCreateUniverse" class="btn-volt" type="button">Create Universe</button>
+    </div>
+  </div>
+</div>
+
+<!-- ADD PLANET MODAL -->
+<div class="modal-backdrop" id="modalPlanet">
+  <div class="modal">
+    <h3>Add New Planet</h3>
+    <div class="field-grid">
+      <div class="field"><label>Planet ID</label><input id="npId" type="text" placeholder="titan-amber" /></div>
+      <div class="field"><label>Name</label><input id="npName" type="text" placeholder="TITAN AMBER" /></div>
+      <div class="field">
+        <label>Body Class</label>
+        <select id="npClass">
+          <option value="earth-like">earth-like (ISS)</option>
+          <option value="gas-giant">gas-giant (Hubble)</option>
+          <option value="dwarf">dwarf (Cratered)</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Style Mode</label>
+        <select id="npStyle">
+          <option value="iss-realistic">iss-realistic</option>
+          <option value="hubble-vivid">hubble-vivid</option>
+          <option value="balanced">balanced</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Importance</label>
+        <select id="npImp">
+          <option value="primary">primary</option>
+          <option value="secondary" selected>secondary</option>
+          <option value="utility">utility</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>Rings</label>
+        <select id="npRings">
+          <option value="false">No Rings</option>
+          <option value="true">Has Rings</option>
+        </select>
+      </div>
+    </div>
+    <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px">
+      <button type="button" onclick="closeModals()">Cancel</button>
+      <button id="btnCreatePlanet" class="btn-volt" type="button">Add Planet</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+const state = {
+  blueprint: null,
+  meta: null,
+  universeId: null,
+  planetId: null,
+  tab: "live",
+  previewUrl: null,
+  previewMs: null,
+  rendering: false,
+  forging: false,
+  dirty: false,
+  cacheBust: Date.now(),
+};
+
+const $ = (id) => document.getElementById(id);
+
+function showToast(msg, isErr = false) {
+  const t = $("toast");
+  t.textContent = msg;
+  t.style.borderColor = isErr ? "#ff4d1c" : "#d9ff00";
+  t.style.color = isErr ? "#ff8c69" : "#d9ff00";
+  t.classList.add("show");
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => t.classList.remove("show"), 3600);
+}
+
+function getUniverse() {
+  if (!state.blueprint) return null;
+  return state.blueprint.universes.find((u) => u.id === state.universeId) || state.blueprint.universes[0] || null;
+}
+
+function getPlanet() {
+  const u = getUniverse();
+  if (!u) return null;
+  return u.planets.find((p) => p.id === state.planetId) || u.planets[0] || null;
+}
+
+async function fetchBlueprint() {
+  const res = await fetch("/api/blueprint");
+  const data = await res.json();
+  state.blueprint = data.blueprint;
+  state.meta = data.meta;
+  $("metaThreads").textContent = `${data.meta.threads} CPU THREADS`;
+  $("metaKtx").textContent = data.meta.ktxTool === "none" ? "WEBP LOSSY" : `WEBP + ${data.meta.ktxTool.toUpperCase()}`;
+  if (!state.universeId || !state.blueprint.universes.some((u) => u.id === state.universeId)) {
+    state.universeId = state.blueprint.universes[0]?.id || null;
+  }
+  const u = getUniverse();
+  if (u && (!state.planetId || !u.planets.some((p) => p.id === state.planetId))) {
+    state.planetId = u.planets[0]?.id || null;
+  }
+  renderAll();
+  renderLivePreview();
+}
+
+function renderSidebar() {
+  const uList = $("universeList");
+  const pList = $("planetList");
+  const cList = $("connectionList");
+  const activeU = getUniverse();
+  const activeP = getPlanet();
+
+  uList.innerHTML = "";
+  for (const u of state.blueprint.universes) {
+    const btn = document.createElement("button");
+    btn.className = "u-card" + (u.id === activeU?.id ? " active" : "");
+    btn.innerHTML = `
+      <div>
+        <div class="card-title">${u.name}</div>
+        <div class="card-sub">${u.id} · ${u.planets.length} worlds · ${u.role}</div>
+      </div>
+      ${u.id !== "encore-core" ? `<span data-del-u="${u.id}" title="Delete universe" style="color:#ff4d1c;font-family:var(--mono);font-size:11px;padding:2px 6px">×</span>` : ""}
+    `;
+    btn.onclick = (e) => {
+      if (e.target.dataset.delU) {
+        e.stopPropagation();
+        deleteUniverse(e.target.dataset.delU);
+        return;
+      }
+      state.universeId = u.id;
+      state.planetId = u.planets[0]?.id || null;
+      renderAll();
+      renderLivePreview();
+    };
+    uList.appendChild(btn);
+  }
+
+  $("planetListHeading").textContent = activeU ? `${activeU.name} (${activeU.planets.length})` : "Planets";
+  pList.innerHTML = "";
+  if (activeU) {
+    for (const p of activeU.planets) {
+      const btn = document.createElement("button");
+      btn.className = "p-card" + (p.id === activeP?.id ? " active" : "");
+      const spriteSrc = `/assets/${activeU.id}/${p.id}/sprite.webp?v=${state.cacheBust}`;
+      btn.innerHTML = `
+        <div style="display:flex;align-items:center;gap:9px;min-width:0">
+          <img class="p-sprite" src="${spriteSrc}" onerror="this.style.opacity=0.2" alt="" />
+          <div style="min-width:0">
+            <div class="card-title" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${p.name}</div>
+            <div class="card-sub">${p.bodyClass} · ${p.importance}</div>
+          </div>
+        </div>
+        ${activeU.planets.length > 1 ? `<span data-del-p="${p.id}" title="Delete planet" style="color:#ff4d1c;font-family:var(--mono);font-size:11px;padding:2px 6px">×</span>` : ""}
+      `;
+      btn.onclick = (e) => {
+        if (e.target.dataset.delP) {
+          e.stopPropagation();
+          deletePlanet(activeU.id, e.target.dataset.delP);
+          return;
+        }
+        state.planetId = p.id;
+        renderAll();
+        renderLivePreview();
+      };
+      pList.appendChild(btn);
+    }
+  }
+
+  cList.innerHTML = "";
+  for (const c of state.blueprint.connections || []) {
+    const div = document.createElement("div");
+    div.style.cssText = "padding:7px 9px;border-radius:10px;border:1px solid var(--border);background:rgba(255,255,255,0.02);font-family:var(--mono);font-size:9px;";
+    div.innerHTML = `<div style="color:${c.color || '#00e5ff'};font-weight:700">${c.label}</div><div style="color:var(--muted);margin-top:2px">${c.fromUniverse}:${c.fromPlanet} ↔ ${c.toUniverse}:${c.toPlanet}</div>`;
+    cList.appendChild(div);
+  }
+}
+
+function renderStage() {
+  const u = getUniverse();
+  const p = getPlanet();
+  const body = $("stageBody");
+  if (!u || !p) { body.innerHTML = ""; return; }
+
+  $("activePathLabel").textContent = `${u.id} / ${p.id} · ${p.bodyClass.toUpperCase()} · SEED ${p.seed}`;
+
+  if (state.tab === "live") {
+    const imgSrc = state.previewUrl || `/assets/${u.id}/${p.id}/sprite.webp?v=${state.cacheBust}`;
+    body.innerHTML = `
+      <div class="preview-wrap">
+        <div class="preview-frame">
+          <span class="render-badge" id="renderBadge">${state.rendering ? "SIMULATING ON 20 CORES..." : (state.previewMs ? `RAYTRACED IN ${state.previewMs} MS` : "READY")}</span>
+          <img id="livePreviewImg" src="${imgSrc}" alt="${p.name}" />
+        </div>
+        <div class="preview-actions">
+          <button id="btnLivePreview" class="btn-cyan" type="button" ${state.rendering ? "disabled" : ""}>Re-Render Preview</button>
+          <button id="btnRandSeed" type="button">Randomize Seed</button>
+          <button id="btnForgePlanet" class="btn-volt" type="button" ${state.forging ? "disabled" : ""}>${state.forging ? "Forging 3 LODs..." : "Forge This Planet (All 3 LODs)"}</button>
+        </div>
+      </div>
+    `;
+    $("btnLivePreview").onclick = () => renderLivePreview();
+    $("btnRandSeed").onclick = () => {
+      p.seed = Math.floor(100000 + Math.random() * 899999);
+      state.dirty = true;
+      renderInspector();
+      renderLivePreview();
+    };
+    $("btnForgePlanet").onclick = () => runBuild(u.id, p.id);
+  } else if (state.tab === "textures") {
+    const base = `/assets/${u.id}/${p.id}`;
+    const maps = [
+      { key: "high/albedo.webp", label: "ALBEDO (sRGB · HIGH 2048×1024)" },
+      { key: "high/normal.webp", label: "NORMAL (LINEAR · TANGENT SPACE)" },
+      { key: "high/orm.webp", label: "ORM (R=AO · G=ROUGH · B=SPEC)" },
+      { key: "sprite.webp", label: "2D RAYTRACED SPRITE (256×256)" },
+    ];
+    if (p.bodyClass === "earth-like") maps.push({ key: "high/clouds.webp", label: "CLOUDS ALPHA (sRGB RGBA)" });
+    if (p.hasRings) maps.push({ key: "high/rings.webp", label: "1D RADIAL RINGS (RGBA STRIP)" });
+
+    body.innerHTML = `<div class="tex-grid">${maps.map((m) => `
+      <div class="tex-card">
+        <img src="${base}/${m.key}?v=${state.cacheBust}" alt="${m.label}" onerror="this.alt='Not forged yet — click Forge This Planet'" />
+        <div class="tex-cap"><span>${m.label}</span><span>${m.key}</span></div>
+      </div>
+    `).join("")}</div>`;
+  } else {
+    body.innerHTML = `<div class="tex-grid" style="grid-template-columns:1fr">
+      <div class="tex-card">
+        <img style="max-height:none" src="/previews/${u.id}-contact-sheet.png?v=${state.cacheBust}" alt="Universe Contact Sheet" />
+        <div class="tex-cap"><span>${u.name} — 800×800 RAYTRACED CONTACT SHEET</span><span>previews/${u.id}-contact-sheet.png</span></div>
+      </div>
+      <div class="tex-card">
+        <img style="max-height:none" src="/assets/${u.id}/map.svg?v=${state.cacheBust}" alt="Universe SVG Map" />
+        <div class="tex-cap"><span>${u.name} — ORBITAL STAR-CHART SVG</span><span>${u.id}/map.svg</span></div>
+      </div>
+      <div class="tex-card">
+        <img style="max-height:none" src="/assets/multiverse-map.svg?v=${state.cacheBust}" alt="Multiverse Constellation SVG" />
+        <div class="tex-cap"><span>MULTIVERSE CONSTELLATION SVG</span><span>multiverse-map.svg</span></div>
+      </div>
+    </div>`;
+  }
+}
+
+function renderInspector() {
+  const p = getPlanet();
+  const panel = $("inspectorPanel");
+  if (!p) { panel.innerHTML = ""; return; }
+
+  const palKeys = ["deep", "primary", "secondary", "tertiary", "accent", "highlight", "clouds", "ringInner", "ringOuter"];
+
+  panel.innerHTML = `
+    <div>
+      <div class="sec-head"><span>Identity &amp; Physics</span><span style="color:var(--volt)">${p.id}</span></div>
+      <div class="field-grid">
+        <div class="field full"><label>Planet Name</label><input id="inName" type="text" value="${p.name}" /></div>
+        <div class="field full"><label>Route</label><input id="inRoute" type="text" value="${p.route}" /></div>
+        <div class="field">
+          <label>Body Class</label>
+          <select id="inClass">
+            <option value="earth-like" ${p.bodyClass === "earth-like" ? "selected" : ""}>earth-like</option>
+            <option value="gas-giant" ${p.bodyClass === "gas-giant" ? "selected" : ""}>gas-giant</option>
+            <option value="dwarf" ${p.bodyClass === "dwarf" ? "selected" : ""}>dwarf</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Style Mode</label>
+          <select id="inStyle">
+            <option value="iss-realistic" ${p.styleMode === "iss-realistic" ? "selected" : ""}>iss-realistic</option>
+            <option value="hubble-vivid" ${p.styleMode === "hubble-vivid" ? "selected" : ""}>hubble-vivid</option>
+            <option value="balanced" ${p.styleMode === "balanced" ? "selected" : ""}>balanced</option>
+          </select>
+        </div>
+        <div class="field">
+          <label>Importance</label>
+          <select id="inImp">
+            <option value="primary" ${p.importance === "primary" ? "selected" : ""}>primary</option>
+            <option value="secondary" ${p.importance === "secondary" ? "selected" : ""}>secondary</option>
+            <option value="utility" ${p.importance === "utility" ? "selected" : ""}>utility</option>
+          </select>
+        </div>
+        <div class="field"><label>Seed</label><input id="inSeed" type="number" value="${p.seed}" /></div>
+        <div class="field"><label>Orbit Radius</label><input id="inOrbitR" type="number" step="0.1" value="${p.orbitRadius}" /></div>
+        <div class="field"><label>Orbit Angle (°)</label><input id="inOrbitA" type="number" step="1" value="${p.orbitAngle}" /></div>
+        <div class="field"><label>Radius Scale</label><input id="inRadScale" type="number" step="0.02" value="${p.radiusScale}" /></div>
+        <div class="field"><label>Axial Tilt (<span id="lblTilt">${p.axialTilt}</span>°)</label><input id="inTilt" type="range" min="-35" max="35" step="0.5" value="${p.axialTilt}" /></div>
+        <div class="field"><label>Atmo Density (<span id="lblAtmo">${p.atmosphereDensity.toFixed(2)}</span>)</label><input id="inAtmoDen" type="range" min="0" max="1" step="0.02" value="${p.atmosphereDensity}" /></div>
+        <div class="field"><label>Atmo Color</label><input id="inAtmoCol" type="color" value="${p.atmosphereColor}" style="width:100%;height:30px;background:#08090e;border:1px solid var(--border);border-radius:8px" /></div>
+        <div class="field full">
+          <div class="toggle-row">
+            <label style="margin:0;color:var(--ink)">Planetary Rings (Cassini Strip)</label>
+            <input id="inRings" type="checkbox" ${p.hasRings ? "checked" : ""} style="width:18px;height:18px;accent-color:var(--volt)" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-head"><span>Surface Palette</span></div>
+      <div class="palette-grid">
+        ${palKeys.map((k) => `
+          <div class="swatch">
+            <div class="swatch-top">
+              <input type="color" data-pal="${k}" value="${p.palette[k] || '#888888'}" />
+              <span>${k}</span>
+            </div>
+            <code data-pal-hex="${k}">${(p.palette[k] || '#888888').toUpperCase()}</code>
+          </div>
+        `).join("")}
+      </div>
+    </div>
+  `;
+
+  const bind = (id, fn) => {
+    const el = $(id);
+    if (!el) return;
+    el.addEventListener("input", () => { fn(el); state.dirty = true; });
+    el.addEventListener("change", () => { fn(el); state.dirty = true; renderSidebar(); renderLivePreview(); });
+  };
+  bind("inName", (el) => { p.name = el.value; });
+  bind("inRoute", (el) => { p.route = el.value; });
+  bind("inClass", (el) => { p.bodyClass = el.value; });
+  bind("inStyle", (el) => { p.styleMode = el.value; });
+  bind("inImp", (el) => { p.importance = el.value; });
+  bind("inSeed", (el) => { p.seed = parseInt(el.value, 10) || 1; });
+  bind("inOrbitR", (el) => { p.orbitRadius = parseFloat(el.value) || 6; });
+  bind("inOrbitA", (el) => { p.orbitAngle = parseFloat(el.value) || 0; });
+  bind("inRadScale", (el) => { p.radiusScale = parseFloat(el.value) || 1; });
+  bind("inTilt", (el) => { p.axialTilt = parseFloat(el.value); $("lblTilt").textContent = el.value; });
+  bind("inAtmoDen", (el) => { p.atmosphereDensity = parseFloat(el.value); $("lblAtmo").textContent = parseFloat(el.value).toFixed(2); });
+  bind("inAtmoCol", (el) => { p.atmosphereColor = el.value.toUpperCase(); });
+  bind("inRings", (el) => { p.hasRings = el.checked; });
+
+  panel.querySelectorAll("input[data-pal]").forEach((inp) => {
+    inp.addEventListener("input", () => {
+      const k = inp.dataset.pal;
+      p.palette[k] = inp.value.toUpperCase();
+      const code = panel.querySelector(`code[data-pal-hex="${k}"]`);
+      if (code) code.textContent = p.palette[k];
+      state.dirty = true;
+    });
+    inp.addEventListener("change", () => renderLivePreview());
+  });
+}
+
+function renderAll() {
+  renderSidebar();
+  renderStage();
+  renderInspector();
+}
+
+let previewSeq = 0;
+async function renderLivePreview() {
+  const p = getPlanet();
+  if (!p) return;
+  const seq = ++previewSeq;
+  state.rendering = true;
+  const badge = $("renderBadge");
+  if (badge) badge.textContent = "SIMULATING ON 20 CORES...";
+
+  try {
+    const res = await fetch("/api/preview", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(p),
+    });
+    if (!res.ok) throw new Error("Preview failed");
+    const ms = res.headers.get("X-Render-Ms") || "—";
+    const blob = await res.blob();
+    if (seq !== previewSeq) return;
+    if (state.previewUrl) URL.revokeObjectURL(state.previewUrl);
+    state.previewUrl = URL.createObjectURL(blob);
+    state.previewMs = ms;
+    state.rendering = false;
+    const img = $("livePreviewImg");
+    if (img) img.src = state.previewUrl;
+    const b2 = $("renderBadge");
+    if (b2) b2.textContent = `RAYTRACED IN ${ms} MS`;
+  } catch (e) {
+    state.rendering = false;
+    showToast(e.message || "Preview error", true);
+  }
+}
+
+async function saveBlueprint(silent = false) {
+  const res = await fetch("/api/blueprint", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(state.blueprint),
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Save failed");
+  state.dirty = false;
+  if (!silent) showToast("Saved tools/planet-forge/multiverse.json");
+}
+
+async function runBuild(universeId = null, planetId = null) {
+  if (state.forging) return;
+  state.forging = true;
+  $("btnForgeUniverse").disabled = true;
+  $("btnForgeAll").disabled = true;
+  renderStage();
+  showToast(planetId ? `Forging ${planetId} (High/Med/Low + Sprite)...` : (universeId ? `Forging universe ${universeId}...` : "Forging entire multiverse..."));
+  try {
+    await saveBlueprint(true);
+    const res = await fetch("/api/build", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ universeId, planetId }),
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Build failed");
+    state.cacheBust = Date.now();
+    showToast(data.message);
+  } catch (e) {
+    showToast(e.message || "Forge failed", true);
+  } finally {
+    state.forging = false;
+    $("btnForgeUniverse").disabled = false;
+    $("btnForgeAll").disabled = false;
+    renderAll();
+  }
+}
+
+async function deleteUniverse(uId) {
+  if (!confirm(`Remove universe '${uId}' from multiverse.json?`)) return;
+  const res = await fetch("/api/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ universeId: uId }),
+  });
+  const data = await res.json();
+  if (!res.ok) return showToast(data.error, true);
+  state.blueprint = data.blueprint;
+  state.universeId = state.blueprint.universes[0]?.id || null;
+  state.planetId = getUniverse()?.planets[0]?.id || null;
+  showToast(`Removed universe '${uId}'`);
+  renderAll();
+  renderLivePreview();
+}
+
+async function deletePlanet(uId, pId) {
+  if (!confirm(`Remove planet '${pId}' from '${uId}'?`)) return;
+  const res = await fetch("/api/delete", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ universeId: uId, planetId: pId }),
+  });
+  const data = await res.json();
+  if (!res.ok) return showToast(data.error, true);
+  state.blueprint = data.blueprint;
+  state.planetId = getUniverse()?.planets[0]?.id || null;
+  showToast(`Removed planet '${pId}'`);
+  renderAll();
+  renderLivePreview();
+}
+
+function closeModals() {
+  $("modalUniverse").classList.remove("open");
+  $("modalPlanet").classList.remove("open");
+}
+
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    btn.classList.add("active");
+    state.tab = btn.dataset.tab;
+    renderStage();
+  };
+});
+
+$("btnSave").onclick = () => saveBlueprint(false).catch((e) => showToast(e.message, true));
+$("btnForgeUniverse").onclick = () => runBuild(state.universeId, null);
+$("btnForgeAll").onclick = () => runBuild(null, null);
+
+$("btnOpenAddUniverse").onclick = () => {
+  const sel = $("nuConnect");
+  sel.innerHTML = `<option value="">None</option>` + state.blueprint.universes.map((u) => `<option value="${u.id}">${u.name}</option>`).join("");
+  $("modalUniverse").classList.add("open");
+};
+
+$("btnOpenAddPlanet").onclick = () => {
+  $("modalPlanet").classList.add("open");
+};
+
+$("btnCreateUniverse").onclick = async () => {
+  const id = $("nuId").value.trim();
+  const name = $("nuName").value.trim() || id;
+  if (!id) return showToast("Enter a universe ID", true);
+  const res = await fetch("/api/add-universe", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      id,
+      name,
+      subtitle: $("nuSub").value.trim(),
+      planets: parseInt($("nuCount").value, 10) || 3,
+      connectTo: $("nuConnect").value || null,
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) return showToast(data.error, true);
+  state.blueprint = data.blueprint;
+  const created = state.blueprint.universes[state.blueprint.universes.length - 1];
+  state.universeId = created.id;
+  state.planetId = created.planets[0]?.id || null;
+  closeModals();
+  showToast(`Added universe '${created.name}' — click Forge Active Universe to export!`);
+  renderAll();
+  renderLivePreview();
+};
+
+$("btnCreatePlanet").onclick = async () => {
+  const id = $("npId").value.trim();
+  const name = $("npName").value.trim() || id;
+  if (!id) return showToast("Enter a planet ID", true);
+  const res = await fetch("/api/add-planet", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      universeId: state.universeId,
+      id,
+      name,
+      bodyClass: $("npClass").value,
+      styleMode: $("npStyle").value,
+      importance: $("npImp").value,
+      hasRings: $("npRings").value === "true",
+    }),
+  });
+  const data = await res.json();
+  if (!res.ok) return showToast(data.error, true);
+  state.blueprint = data.blueprint;
+  const u = getUniverse();
+  state.planetId = u.planets[u.planets.length - 1]?.id || null;
+  closeModals();
+  showToast(`Added planet '${name}' — live preview rendering!`);
+  renderAll();
+  renderLivePreview();
+};
+
+fetchBlueprint().catch((e) => showToast("Failed to load blueprint: " + e.message, true));
+</script>
+</body>
+</html>

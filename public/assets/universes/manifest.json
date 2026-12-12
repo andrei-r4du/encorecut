@@ -1,0 +1,981 @@
+{
+  "version": 1,
+  "generator": "planet-forge/0.1.0",
+  "name": "EncoreCut Multiverse",
+  "availableFormats": [
+    "webp"
+  ],
+  "ktx2Encoder": "none",
+  "multiverseMapSvg": "/assets/universes/multiverse-map.svg",
+  "stats": {
+    "universeCount": 3,
+    "planetCount": 12,
+    "totalBytes": 10962046,
+    "tierBytes": {
+      "high": {
+        "webpBytes": 7597230,
+        "ktx2Bytes": 0,
+        "totalBytes": 7597230
+      },
+      "low": {
+        "webpBytes": 698580,
+        "ktx2Bytes": 0,
+        "totalBytes": 698580
+      },
+      "medium": {
+        "webpBytes": 2383066,
+        "ktx2Bytes": 0,
+        "totalBytes": 2383066
+      }
+    },
+    "spritesBytes": 186890,
+    "mapsBytes": 96280
+  },
+  "universes": [
+    {
+      "id": "encore-core",
+      "name": "ENCORE CORE",
+      "subtitle": "Active Main App — Capture, Cinema, Feed & Ops",
+      "role": "active",
+      "seed": 202707,
+      "position": {
+        "x": 0.0,
+        "y": 0.0
+      },
+      "starColor": "#FFF3DC",
+      "accentColor": "#D9FF00",
+      "mapSvg": "/assets/universes/encore-core/map.svg",
+      "planets": [
+        {
+          "id": "capture",
+          "name": "CAPTURE & UPLOAD",
+          "route": "/?planet=capture",
+          "importance": "primary",
+          "bodyClass": "earth-like",
+          "styleMode": "iss-realistic",
+          "seed": 104729,
+          "hasRings": false,
+          "hasClouds": true,
+          "atmosphereColor": "#5EB6FF",
+          "atmosphereDensity": 0.86,
+          "axialTilt": 23.4,
+          "orbitRadius": 6.5,
+          "orbitAngle": 52.0,
+          "radiusScale": 1.12,
+          "moons": [
+            {
+              "id": "sample-clips",
+              "name": "Sample Clips",
+              "route": "/?planet=capture&moon=sample-clips",
+              "orbitRadius": 2.05,
+              "orbitAngle": 25.0,
+              "radiusScale": 0.27,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "upload-video",
+              "name": "Upload Video",
+              "route": "/?planet=capture&moon=upload-video",
+              "orbitRadius": 2.85,
+              "orbitAngle": 195.0,
+              "radiusScale": 0.24,
+              "color": "#F7F7F2"
+            }
+          ],
+          "sprite": "/assets/universes/encore-core/capture/sprite.webp",
+          "spriteBytes": 16120,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/capture/high/albedo.webp",
+                "clouds": "/assets/universes/encore-core/capture/high/clouds.webp",
+                "normal": "/assets/universes/encore-core/capture/high/normal.webp",
+                "orm": "/assets/universes/encore-core/capture/high/orm.webp"
+              },
+              "webpBytes": 1006452,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/capture/low/albedo.webp",
+                "clouds": "/assets/universes/encore-core/capture/low/clouds.webp",
+                "normal": "/assets/universes/encore-core/capture/low/normal.webp",
+                "orm": "/assets/universes/encore-core/capture/low/orm.webp"
+              },
+              "webpBytes": 96760,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/capture/medium/albedo.webp",
+                "clouds": "/assets/universes/encore-core/capture/medium/clouds.webp",
+                "normal": "/assets/universes/encore-core/capture/medium/normal.webp",
+                "orm": "/assets/universes/encore-core/capture/medium/orm.webp"
+              },
+              "webpBytes": 319856,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "feed",
+          "name": "PULSE FEED",
+          "route": "/?planet=feed",
+          "importance": "primary",
+          "bodyClass": "gas-giant",
+          "styleMode": "hubble-vivid",
+          "seed": 229417,
+          "hasRings": true,
+          "hasClouds": false,
+          "atmosphereColor": "#00E5FF",
+          "atmosphereDensity": 0.85,
+          "axialTilt": 26.7,
+          "orbitRadius": 9.4,
+          "orbitAngle": 126.0,
+          "radiusScale": 1.32,
+          "moons": [
+            {
+              "id": "for-you",
+              "name": "For You",
+              "route": "/?planet=feed&moon=for-you",
+              "orbitRadius": 2.85,
+              "orbitAngle": 18.0,
+              "radiusScale": 0.27,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "following",
+              "name": "Following",
+              "route": "/?planet=feed&moon=following",
+              "orbitRadius": 3.55,
+              "orbitAngle": 138.0,
+              "radiusScale": 0.25,
+              "color": "#00E5FF"
+            },
+            {
+              "id": "post-reel",
+              "name": "Post Reel",
+              "route": "/?planet=feed&moon=post-reel",
+              "orbitRadius": 4.2,
+              "orbitAngle": 258.0,
+              "radiusScale": 0.24,
+              "color": "#FF4D1C"
+            }
+          ],
+          "sprite": "/assets/universes/encore-core/feed/sprite.webp",
+          "spriteBytes": 16570,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/feed/high/albedo.webp",
+                "normal": "/assets/universes/encore-core/feed/high/normal.webp",
+                "orm": "/assets/universes/encore-core/feed/high/orm.webp",
+                "rings": "/assets/universes/encore-core/feed/high/rings.webp"
+              },
+              "webpBytes": 372242,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/feed/low/albedo.webp",
+                "normal": "/assets/universes/encore-core/feed/low/normal.webp",
+                "orm": "/assets/universes/encore-core/feed/low/orm.webp",
+                "rings": "/assets/universes/encore-core/feed/low/rings.webp"
+              },
+              "webpBytes": 32786,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/feed/medium/albedo.webp",
+                "normal": "/assets/universes/encore-core/feed/medium/normal.webp",
+                "orm": "/assets/universes/encore-core/feed/medium/orm.webp",
+                "rings": "/assets/universes/encore-core/feed/medium/rings.webp"
+              },
+              "webpBytes": 108506,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "cinema",
+          "name": "REEL CINEMA",
+          "route": "/?planet=cinema",
+          "importance": "secondary",
+          "bodyClass": "gas-giant",
+          "styleMode": "balanced",
+          "seed": 381943,
+          "hasRings": true,
+          "hasClouds": false,
+          "atmosphereColor": "#F0BA82",
+          "atmosphereDensity": 0.66,
+          "axialTilt": 22.5,
+          "orbitRadius": 12.6,
+          "orbitAngle": 204.0,
+          "radiusScale": 1.24,
+          "moons": [
+            {
+              "id": "watch-ab",
+              "name": "Watch & A/B Audition",
+              "route": "/?planet=cinema&moon=watch-ab",
+              "orbitRadius": 3.25,
+              "orbitAngle": 30.0,
+              "radiusScale": 0.28,
+              "color": "#FF4D1C"
+            },
+            {
+              "id": "safezone-share",
+              "name": "Safe-Zone & Share",
+              "route": "/?planet=cinema&moon=safezone-share",
+              "orbitRadius": 4.0,
+              "orbitAngle": 200.0,
+              "radiusScale": 0.25,
+              "color": "#00E5FF"
+            }
+          ],
+          "sprite": "/assets/universes/encore-core/cinema/sprite.webp",
+          "spriteBytes": 15664,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/cinema/high/albedo.webp",
+                "normal": "/assets/universes/encore-core/cinema/high/normal.webp",
+                "orm": "/assets/universes/encore-core/cinema/high/orm.webp",
+                "rings": "/assets/universes/encore-core/cinema/high/rings.webp"
+              },
+              "webpBytes": 254854,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/cinema/low/albedo.webp",
+                "normal": "/assets/universes/encore-core/cinema/low/normal.webp",
+                "orm": "/assets/universes/encore-core/cinema/low/orm.webp",
+                "rings": "/assets/universes/encore-core/cinema/low/rings.webp"
+              },
+              "webpBytes": 21080,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/cinema/medium/albedo.webp",
+                "normal": "/assets/universes/encore-core/cinema/medium/normal.webp",
+                "orm": "/assets/universes/encore-core/cinema/medium/orm.webp",
+                "rings": "/assets/universes/encore-core/cinema/medium/rings.webp"
+              },
+              "webpBytes": 72830,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "audio-lab",
+          "name": "AUDIO LAB",
+          "route": "/?planet=audio-lab",
+          "importance": "secondary",
+          "bodyClass": "earth-like",
+          "styleMode": "hubble-vivid",
+          "seed": 518291,
+          "hasRings": false,
+          "hasClouds": true,
+          "atmosphereColor": "#00E5FF",
+          "atmosphereDensity": 0.92,
+          "axialTilt": 14.8,
+          "orbitRadius": 15.5,
+          "orbitAngle": 342.0,
+          "radiusScale": 1.06,
+          "moons": [
+            {
+              "id": "studio-sync",
+              "name": "Studio Sync",
+              "route": "/?planet=audio-lab&moon=studio-sync",
+              "orbitRadius": 2.3,
+              "orbitAngle": 60.0,
+              "radiusScale": 0.24,
+              "color": "#00E5FF"
+            },
+            {
+              "id": "deezer-vault",
+              "name": "Deezer Vault",
+              "route": "/?planet=audio-lab&moon=deezer-vault",
+              "orbitRadius": 3.1,
+              "orbitAngle": 240.0,
+              "radiusScale": 0.22,
+              "color": "#D9FF00"
+            }
+          ],
+          "sprite": "/assets/universes/encore-core/audio-lab/sprite.webp",
+          "spriteBytes": 17898,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/audio-lab/high/albedo.webp",
+                "clouds": "/assets/universes/encore-core/audio-lab/high/clouds.webp",
+                "normal": "/assets/universes/encore-core/audio-lab/high/normal.webp",
+                "orm": "/assets/universes/encore-core/audio-lab/high/orm.webp"
+              },
+              "webpBytes": 1063820,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/audio-lab/low/albedo.webp",
+                "clouds": "/assets/universes/encore-core/audio-lab/low/clouds.webp",
+                "normal": "/assets/universes/encore-core/audio-lab/low/normal.webp",
+                "orm": "/assets/universes/encore-core/audio-lab/low/orm.webp"
+              },
+              "webpBytes": 106440,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/audio-lab/medium/albedo.webp",
+                "clouds": "/assets/universes/encore-core/audio-lab/medium/clouds.webp",
+                "normal": "/assets/universes/encore-core/audio-lab/medium/normal.webp",
+                "orm": "/assets/universes/encore-core/audio-lab/medium/orm.webp"
+              },
+              "webpBytes": 343850,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "war-room",
+          "name": "WAR ROOM",
+          "route": "/war-room",
+          "importance": "utility",
+          "bodyClass": "dwarf",
+          "styleMode": "iss-realistic",
+          "seed": 774109,
+          "hasRings": false,
+          "hasClouds": false,
+          "atmosphereColor": "#FF6A3D",
+          "atmosphereDensity": 0.14,
+          "axialTilt": 6.5,
+          "orbitRadius": 18.2,
+          "orbitAngle": 274.0,
+          "radiusScale": 0.86,
+          "moons": [
+            {
+              "id": "live-clips",
+              "name": "Live Clips & Supercut",
+              "route": "/war-room?tab=live-clips",
+              "orbitRadius": 2.55,
+              "orbitAngle": 15.0,
+              "radiusScale": 0.25,
+              "color": "#FF4D1C"
+            },
+            {
+              "id": "approvals",
+              "name": "Approvals Queue",
+              "route": "/war-room?tab=approvals",
+              "orbitRadius": 3.15,
+              "orbitAngle": 105.0,
+              "radiusScale": 0.23,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "sponsors-roi",
+              "name": "Sponsors & ROI",
+              "route": "/war-room?tab=sponsors-roi",
+              "orbitRadius": 3.75,
+              "orbitAngle": 195.0,
+              "radiusScale": 0.24,
+              "color": "#00E5FF"
+            },
+            {
+              "id": "fan-crm",
+              "name": "Fan CRM",
+              "route": "/war-room?tab=fan-crm",
+              "orbitRadius": 4.35,
+              "orbitAngle": 285.0,
+              "radiusScale": 0.22,
+              "color": "#F7F7F2"
+            }
+          ],
+          "sprite": "/assets/universes/encore-core/war-room/sprite.webp",
+          "spriteBytes": 11840,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/war-room/high/albedo.webp",
+                "normal": "/assets/universes/encore-core/war-room/high/normal.webp",
+                "orm": "/assets/universes/encore-core/war-room/high/orm.webp"
+              },
+              "webpBytes": 669602,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/war-room/low/albedo.webp",
+                "normal": "/assets/universes/encore-core/war-room/low/normal.webp",
+                "orm": "/assets/universes/encore-core/war-room/low/orm.webp"
+              },
+              "webpBytes": 58844,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/encore-core/war-room/medium/albedo.webp",
+                "normal": "/assets/universes/encore-core/war-room/medium/normal.webp",
+                "orm": "/assets/universes/encore-core/war-room/medium/orm.webp"
+              },
+              "webpBytes": 213640,
+              "ktx2Bytes": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "stage-archives",
+      "name": "STAGE ARCHIVES",
+      "subtitle": "Showcase & World Tour Multiverse Sector",
+      "role": "showcase",
+      "seed": 409611,
+      "position": {
+        "x": 1.15,
+        "y": -0.45
+      },
+      "starColor": "#DCEEFF",
+      "accentColor": "#00E5FF",
+      "mapSvg": "/assets/universes/stage-archives/map.svg",
+      "planets": [
+        {
+          "id": "cryo-spire",
+          "name": "CRYO SPIRE",
+          "route": "/universes/stage-archives/cryo-spire",
+          "importance": "primary",
+          "bodyClass": "gas-giant",
+          "styleMode": "hubble-vivid",
+          "seed": 612337,
+          "hasRings": true,
+          "hasClouds": false,
+          "atmosphereColor": "#7CE0FF",
+          "atmosphereDensity": 0.82,
+          "axialTilt": 29.2,
+          "orbitRadius": 7.4,
+          "orbitAngle": 64.0,
+          "radiusScale": 1.28,
+          "moons": [
+            {
+              "id": "glacier-relay",
+              "name": "Glacier Relay",
+              "route": "/universes/stage-archives/cryo-spire?moon=glacier-relay",
+              "orbitRadius": 3.1,
+              "orbitAngle": 110.0,
+              "radiusScale": 0.26,
+              "color": "#00E5FF"
+            }
+          ],
+          "sprite": "/assets/universes/stage-archives/cryo-spire/sprite.webp",
+          "spriteBytes": 15490,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/cryo-spire/high/albedo.webp",
+                "normal": "/assets/universes/stage-archives/cryo-spire/high/normal.webp",
+                "orm": "/assets/universes/stage-archives/cryo-spire/high/orm.webp",
+                "rings": "/assets/universes/stage-archives/cryo-spire/high/rings.webp"
+              },
+              "webpBytes": 236184,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/cryo-spire/low/albedo.webp",
+                "normal": "/assets/universes/stage-archives/cryo-spire/low/normal.webp",
+                "orm": "/assets/universes/stage-archives/cryo-spire/low/orm.webp",
+                "rings": "/assets/universes/stage-archives/cryo-spire/low/rings.webp"
+              },
+              "webpBytes": 20308,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/cryo-spire/medium/albedo.webp",
+                "normal": "/assets/universes/stage-archives/cryo-spire/medium/normal.webp",
+                "orm": "/assets/universes/stage-archives/cryo-spire/medium/orm.webp",
+                "rings": "/assets/universes/stage-archives/cryo-spire/medium/rings.webp"
+              },
+              "webpBytes": 67274,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "pyro-caldera",
+          "name": "PYRO CALDERA",
+          "route": "/universes/stage-archives/pyro-caldera",
+          "importance": "secondary",
+          "bodyClass": "dwarf",
+          "styleMode": "balanced",
+          "seed": 725413,
+          "hasRings": false,
+          "hasClouds": false,
+          "atmosphereColor": "#FF7638",
+          "atmosphereDensity": 0.18,
+          "axialTilt": 9.4,
+          "orbitRadius": 11.2,
+          "orbitAngle": 188.0,
+          "radiusScale": 0.9,
+          "moons": [
+            {
+              "id": "ember-shard",
+              "name": "Ember Shard",
+              "route": "/universes/stage-archives/pyro-caldera?moon=ember-shard",
+              "orbitRadius": 2.2,
+              "orbitAngle": 300.0,
+              "radiusScale": 0.22,
+              "color": "#FF4D1C"
+            }
+          ],
+          "sprite": "/assets/universes/stage-archives/pyro-caldera/sprite.webp",
+          "spriteBytes": 12580,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/pyro-caldera/high/albedo.webp",
+                "normal": "/assets/universes/stage-archives/pyro-caldera/high/normal.webp",
+                "orm": "/assets/universes/stage-archives/pyro-caldera/high/orm.webp"
+              },
+              "webpBytes": 711028,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/pyro-caldera/low/albedo.webp",
+                "normal": "/assets/universes/stage-archives/pyro-caldera/low/normal.webp",
+                "orm": "/assets/universes/stage-archives/pyro-caldera/low/orm.webp"
+              },
+              "webpBytes": 66386,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/pyro-caldera/medium/albedo.webp",
+                "normal": "/assets/universes/stage-archives/pyro-caldera/medium/normal.webp",
+                "orm": "/assets/universes/stage-archives/pyro-caldera/medium/orm.webp"
+              },
+              "webpBytes": 227330,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "juno-tempest",
+          "name": "JUNO TEMPEST",
+          "route": "/universes/stage-archives/juno-tempest",
+          "importance": "primary",
+          "bodyClass": "gas-giant",
+          "styleMode": "hubble-vivid",
+          "seed": 839107,
+          "hasRings": false,
+          "hasClouds": false,
+          "atmosphereColor": "#98C8F5",
+          "atmosphereDensity": 0.74,
+          "axialTilt": 11.2,
+          "orbitRadius": 14.8,
+          "orbitAngle": 298.0,
+          "radiusScale": 1.38,
+          "moons": [
+            {
+              "id": "perijove-cam",
+              "name": "Perijove Cam",
+              "route": "/universes/stage-archives/juno-tempest?moon=perijove-cam",
+              "orbitRadius": 2.9,
+              "orbitAngle": 45.0,
+              "radiusScale": 0.26,
+              "color": "#D9FF00"
+            },
+            {
+              "id": "storm-beacon",
+              "name": "Storm Beacon",
+              "route": "/universes/stage-archives/juno-tempest?moon=storm-beacon",
+              "orbitRadius": 3.7,
+              "orbitAngle": 215.0,
+              "radiusScale": 0.23,
+              "color": "#F7F7F2"
+            }
+          ],
+          "sprite": "/assets/universes/stage-archives/juno-tempest/sprite.webp",
+          "spriteBytes": 15516,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/juno-tempest/high/albedo.webp",
+                "normal": "/assets/universes/stage-archives/juno-tempest/high/normal.webp",
+                "orm": "/assets/universes/stage-archives/juno-tempest/high/orm.webp"
+              },
+              "webpBytes": 315618,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/juno-tempest/low/albedo.webp",
+                "normal": "/assets/universes/stage-archives/juno-tempest/low/normal.webp",
+                "orm": "/assets/universes/stage-archives/juno-tempest/low/orm.webp"
+              },
+              "webpBytes": 27072,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/juno-tempest/medium/albedo.webp",
+                "normal": "/assets/universes/stage-archives/juno-tempest/medium/normal.webp",
+                "orm": "/assets/universes/stage-archives/juno-tempest/medium/orm.webp"
+              },
+              "webpBytes": 91340,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "solstice-terra",
+          "name": "SOLSTICE TERRA",
+          "route": "/universes/stage-archives/solstice-terra",
+          "importance": "utility",
+          "bodyClass": "earth-like",
+          "styleMode": "iss-realistic",
+          "seed": 943821,
+          "hasRings": false,
+          "hasClouds": true,
+          "atmosphereColor": "#E8A672",
+          "atmosphereDensity": 0.54,
+          "axialTilt": 25.1,
+          "orbitRadius": 17.9,
+          "orbitAngle": 122.0,
+          "radiusScale": 1.0,
+          "moons": [],
+          "sprite": "/assets/universes/stage-archives/solstice-terra/sprite.webp",
+          "spriteBytes": 19062,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/solstice-terra/high/albedo.webp",
+                "clouds": "/assets/universes/stage-archives/solstice-terra/high/clouds.webp",
+                "normal": "/assets/universes/stage-archives/solstice-terra/high/normal.webp",
+                "orm": "/assets/universes/stage-archives/solstice-terra/high/orm.webp"
+              },
+              "webpBytes": 972790,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/solstice-terra/low/albedo.webp",
+                "clouds": "/assets/universes/stage-archives/solstice-terra/low/clouds.webp",
+                "normal": "/assets/universes/stage-archives/solstice-terra/low/normal.webp",
+                "orm": "/assets/universes/stage-archives/solstice-terra/low/orm.webp"
+              },
+              "webpBytes": 91948,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/stage-archives/solstice-terra/medium/albedo.webp",
+                "clouds": "/assets/universes/stage-archives/solstice-terra/medium/clouds.webp",
+                "normal": "/assets/universes/stage-archives/solstice-terra/medium/normal.webp",
+                "orm": "/assets/universes/stage-archives/solstice-terra/medium/orm.webp"
+              },
+              "webpBytes": 313386,
+              "ktx2Bytes": 0
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "coastal-horizon",
+      "name": "COASTAL HORIZON",
+      "subtitle": "Summer Coastal Tour Showcase Sector",
+      "role": "seasonal",
+      "seed": 902027,
+      "position": {
+        "x": -0.95,
+        "y": -0.75
+      },
+      "starColor": "#FFE6C2",
+      "accentColor": "#FF4D1C",
+      "mapSvg": "/assets/universes/coastal-horizon/map.svg",
+      "planets": [
+        {
+          "id": "blacksea-prime",
+          "name": "BLACK SEA PRIME",
+          "route": "/?universe=coastal-horizon&planet=blacksea-prime",
+          "importance": "primary",
+          "bodyClass": "earth-like",
+          "styleMode": "balanced",
+          "seed": 115207,
+          "hasRings": false,
+          "hasClouds": true,
+          "atmosphereColor": "#5EC8FF",
+          "atmosphereDensity": 0.84,
+          "axialTilt": 19.8,
+          "orbitRadius": 7.8,
+          "orbitAngle": 28.0,
+          "radiusScale": 1.14,
+          "moons": [
+            {
+              "id": "coastline-node",
+              "name": "Coastline Node",
+              "route": "/?universe=coastal-horizon&planet=blacksea-prime&moon=coastline-node",
+              "orbitRadius": 2.3,
+              "orbitAngle": 160.0,
+              "radiusScale": 0.24,
+              "color": "#00E5FF"
+            }
+          ],
+          "sprite": "/assets/universes/coastal-horizon/blacksea-prime/sprite.webp",
+          "spriteBytes": 19030,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/blacksea-prime/high/albedo.webp",
+                "clouds": "/assets/universes/coastal-horizon/blacksea-prime/high/clouds.webp",
+                "normal": "/assets/universes/coastal-horizon/blacksea-prime/high/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/blacksea-prime/high/orm.webp"
+              },
+              "webpBytes": 1181768,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/blacksea-prime/low/albedo.webp",
+                "clouds": "/assets/universes/coastal-horizon/blacksea-prime/low/clouds.webp",
+                "normal": "/assets/universes/coastal-horizon/blacksea-prime/low/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/blacksea-prime/low/orm.webp"
+              },
+              "webpBytes": 113080,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/blacksea-prime/medium/albedo.webp",
+                "clouds": "/assets/universes/coastal-horizon/blacksea-prime/medium/clouds.webp",
+                "normal": "/assets/universes/coastal-horizon/blacksea-prime/medium/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/blacksea-prime/medium/orm.webp"
+              },
+              "webpBytes": 376554,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "aurelia-rings",
+          "name": "AURELIA RINGS",
+          "route": "/?universe=coastal-horizon&planet=aurelia-rings",
+          "importance": "secondary",
+          "bodyClass": "gas-giant",
+          "styleMode": "balanced",
+          "seed": 284919,
+          "hasRings": true,
+          "hasClouds": false,
+          "atmosphereColor": "#7CE0CC",
+          "atmosphereDensity": 0.72,
+          "axialTilt": 24.0,
+          "orbitRadius": 12.2,
+          "orbitAngle": 170.0,
+          "radiusScale": 1.26,
+          "moons": [
+            {
+              "id": "jade-shepherd",
+              "name": "Jade Shepherd",
+              "route": "/?universe=coastal-horizon&planet=aurelia-rings&moon=jade-shepherd",
+              "orbitRadius": 3.4,
+              "orbitAngle": 290.0,
+              "radiusScale": 0.23,
+              "color": "#D9FF00"
+            }
+          ],
+          "sprite": "/assets/universes/coastal-horizon/aurelia-rings/sprite.webp",
+          "spriteBytes": 15482,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/aurelia-rings/high/albedo.webp",
+                "normal": "/assets/universes/coastal-horizon/aurelia-rings/high/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/aurelia-rings/high/orm.webp",
+                "rings": "/assets/universes/coastal-horizon/aurelia-rings/high/rings.webp"
+              },
+              "webpBytes": 275080,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/aurelia-rings/low/albedo.webp",
+                "normal": "/assets/universes/coastal-horizon/aurelia-rings/low/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/aurelia-rings/low/orm.webp",
+                "rings": "/assets/universes/coastal-horizon/aurelia-rings/low/rings.webp"
+              },
+              "webpBytes": 22966,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/aurelia-rings/medium/albedo.webp",
+                "normal": "/assets/universes/coastal-horizon/aurelia-rings/medium/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/aurelia-rings/medium/orm.webp",
+                "rings": "/assets/universes/coastal-horizon/aurelia-rings/medium/rings.webp"
+              },
+              "webpBytes": 78288,
+              "ktx2Bytes": 0
+            }
+          }
+        },
+        {
+          "id": "europa-vault",
+          "name": "EUROPA VAULT",
+          "route": "/?universe=coastal-horizon&planet=europa-vault",
+          "importance": "utility",
+          "bodyClass": "dwarf",
+          "styleMode": "iss-realistic",
+          "seed": 448723,
+          "hasRings": false,
+          "hasClouds": false,
+          "atmosphereColor": "#9ED8FF",
+          "atmosphereDensity": 0.22,
+          "axialTilt": 4.2,
+          "orbitRadius": 16.0,
+          "orbitAngle": 302.0,
+          "radiusScale": 0.88,
+          "moons": [],
+          "sprite": "/assets/universes/coastal-horizon/europa-vault/sprite.webp",
+          "spriteBytes": 11638,
+          "lods": {
+            "high": {
+              "width": 2048,
+              "height": 1024,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/europa-vault/high/albedo.webp",
+                "normal": "/assets/universes/coastal-horizon/europa-vault/high/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/europa-vault/high/orm.webp"
+              },
+              "webpBytes": 537792,
+              "ktx2Bytes": 0
+            },
+            "low": {
+              "width": 512,
+              "height": 256,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/europa-vault/low/albedo.webp",
+                "normal": "/assets/universes/coastal-horizon/europa-vault/low/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/europa-vault/low/orm.webp"
+              },
+              "webpBytes": 40910,
+              "ktx2Bytes": 0
+            },
+            "medium": {
+              "width": 1024,
+              "height": 512,
+              "webp": {
+                "albedo": "/assets/universes/coastal-horizon/europa-vault/medium/albedo.webp",
+                "normal": "/assets/universes/coastal-horizon/europa-vault/medium/normal.webp",
+                "orm": "/assets/universes/coastal-horizon/europa-vault/medium/orm.webp"
+              },
+              "webpBytes": 170212,
+              "ktx2Bytes": 0
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "connections": [
+    {
+      "id": "warp-core-archives",
+      "fromUniverse": "encore-core",
+      "toUniverse": "stage-archives",
+      "fromPlanet": "feed",
+      "toPlanet": "cryo-spire",
+      "label": "WARP-01 // TOUR ARCHIVES",
+      "color": "#00E5FF",
+      "bidirectional": true
+    },
+    {
+      "id": "warp-core-coastal",
+      "fromUniverse": "encore-core",
+      "toUniverse": "coastal-horizon",
+      "fromPlanet": "capture",
+      "toPlanet": "blacksea-prime",
+      "label": "WARP-02 // COASTAL CORRIDOR",
+      "color": "#D9FF00",
+      "bidirectional": true
+    },
+    {
+      "id": "warp-archives-coastal",
+      "fromUniverse": "stage-archives",
+      "toUniverse": "coastal-horizon",
+      "fromPlanet": "juno-tempest",
+      "toPlanet": "aurelia-rings",
+      "label": "WARP-03 // OUTER RIM RELAY",
+      "color": "#FF4D1C",
+      "bidirectional": true
+    }
+  ]
+}
