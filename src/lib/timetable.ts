@@ -58,7 +58,9 @@ const SLOT_ALIASES: Record<string, string> = {
 let cachedTimetable: StageTimetable | null = null;
 
 export function normalizeStageQr(stageQr: string): string {
-  const clean = stageQr.trim();
+  // Case/whitespace-insensitive: a QR payload of "MAIN_STAGE" or "Main Stage"
+  // must not silently fall through to the first stage in the timetable.
+  const clean = stageQr.trim().toLowerCase().replace(/[\s-]+/g, "_");
   return STAGE_ALIASES[clean] ?? clean;
 }
 

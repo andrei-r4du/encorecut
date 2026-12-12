@@ -12,13 +12,24 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  let body: { job_ids?: string[] };
   try {
-    const body = (await req.json()) as { job_ids?: string[] };
-    const jobIds = Array.isArray(body.job_ids) ? body.job_ids : [];
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
+  try {
+    const rawIds = Array.isArray(body.job_ids) ? body.job_ids : [];
+    const jobIds = Array.from(
+      new Set(rawIds.map((id) => String(id ?? "").trim()).filter(Boolean))
+    );
 
     if (jobIds.length < 2 || jobIds.length > 5) {
       return NextResponse.json(
-        { error: "Select between 2 and 5 clips of the same song for a Supercut." },
+        { error: "Select between 2 and 5 distinct clips of the same song for a Supercut." },
         { status: 400 }
       );
     }
@@ -32,15 +43,25 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      if (
+        job.meta?.rejected ||
+        job.status === "processing" ||
+        job.status === "failed"
+      ) {
+        return NextResponse.json(
+          {
+            error: `Clip ${id} is not ready for Supercut stitching (status: ${job.status}).`,
+          },
+          { status: 400 }
+        );
+      }
       jobs.push(job);
     }
 
-    const baseTrack = `${jobs[0].audio_match.artist}::${jobs[0].audio_match.track_title}`.toLowerCase();
-    const mismatch = jobs.find(
-      (j) =>
-        `${j.audio_match.artist}::${j.audio_match.track_title}`.toLowerCase() !==
-        baseTrack
-    );
+    const normalizeTrack = (j: ClipJob) =>
+      `${j.audio_match.artist.trim()}::${j.audio_match.track_title.trim()}`.toLowerCase();
+    const baseTrack = normalizeTrack(jobs[0]);
+    const mismatch = jobs.find((j) => normalizeTrack(j) !== baseTrack);
     if (mismatch) {
       return NextResponse.json(
         {

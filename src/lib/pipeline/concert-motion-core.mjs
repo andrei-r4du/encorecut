@@ -836,6 +836,57 @@ function runFfmpegSpawn(ffmpegBin, args, timeoutMs = 90_000) {
   });
 }
 
+const inFlightFrameDirs = new Map();
+
+function ensureConcertFrames(frameCacheDir, profile, renderWidth, totalFrames) {
+  const firstFrameFile = path.join(frameCacheDir, "frame_000.png");
+  const lastFrameFile = path.join(
+    frameCacheDir,
+    `frame_${String(totalFrames - 1).padStart(3, "0")}.png`
+  );
+  const hasCachedFrames =
+    fs.existsSync(firstFrameFile) &&
+    fs.statSync(firstFrameFile).size > 2048 &&
+    fs.existsSync(lastFrameFile) &&
+    fs.statSync(lastFrameFile).size > 2048;
+
+  if (hasCachedFrames) {
+    return Promise.resolve();
+  }
+
+  const existing = inFlightFrameDirs.get(frameCacheDir);
+  if (existing) return existing;
+
+  const job = Promise.resolve().then(() => {
+    try {
+      for (let f = 0; f < totalFrames; f++) {
+        const frameFile = path.join(
+          frameCacheDir,
+          `frame_${String(f).padStart(3, "0")}.png`
+        );
+        const svg = buildConcertFrameSvg(profile, f, totalFrames);
+        const resvg = new Resvg(svg, {
+          font: { loadSystemFonts: false },
+          fitTo: { mode: "width", value: renderWidth },
+        });
+        const tmpFrame = `${frameFile}.${process.pid}.${crypto.randomBytes(2).toString("hex")}.tmp`;
+        fs.writeFileSync(tmpFrame, resvg.render().asPng());
+        try {
+          fs.renameSync(tmpFrame, frameFile);
+        } catch {
+          fs.copyFileSync(tmpFrame, frameFile);
+          fs.rmSync(tmpFrame, { force: true });
+        }
+      }
+    } finally {
+      inFlightFrameDirs.delete(frameCacheDir);
+    }
+  });
+
+  inFlightFrameDirs.set(frameCacheDir, job);
+  return job;
+}
+
 /**
  * Generates a 24fps beat-reactive Liquid-Glass concert motion-graphic MP4 (1080x1920)
  * harmonized with EncoreCut's obsidian/ice-cyan/teal/amber/rose design system.
@@ -893,35 +944,7 @@ export async function renderAnimatedConcertSceneMp4(params) {
       `${artistSlug}-${THEME_HASH}-${renderWidth}w-${totalFrames}f`
     );
     fs.mkdirSync(frameCacheDir, { recursive: true });
-
-    const lastFrameFile = path.join(
-      frameCacheDir,
-      `frame_${String(totalFrames - 1).padStart(3, "0")}.png`
-    );
-    const hasCachedFrames =
-      fs.existsSync(lastFrameFile) && fs.statSync(lastFrameFile).size > 2048;
-
-    if (!hasCachedFrames) {
-      for (let f = 0; f < totalFrames; f++) {
-        const frameFile = path.join(
-          frameCacheDir,
-          `frame_${String(f).padStart(3, "0")}.png`
-        );
-        const svg = buildConcertFrameSvg(profile, f, totalFrames);
-        const resvg = new Resvg(svg, {
-          font: { loadSystemFonts: false },
-          fitTo: { mode: "width", value: renderWidth },
-        });
-        const tmpFrame = `${frameFile}.${process.pid}.${crypto.randomBytes(2).toString("hex")}.tmp`;
-        fs.writeFileSync(tmpFrame, resvg.render().asPng());
-        try {
-          fs.renameSync(tmpFrame, frameFile);
-        } catch {
-          fs.copyFileSync(tmpFrame, frameFile);
-          fs.rmSync(tmpFrame, { force: true });
-        }
-      }
-    }
+    await ensureConcertFrames(frameCacheDir, profile, renderWidth, totalFrames);
 
     const framePattern = path.join(frameCacheDir, "frame_%03d.png");
     // Dynamic camera punch-ins on the beat + handheld concert sway via zoompan (d=1 per input frame)

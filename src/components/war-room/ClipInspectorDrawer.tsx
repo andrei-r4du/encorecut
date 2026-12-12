@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Check, ChevronDown, Code2, Copy, Loader2, SlidersHorizontal, X } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
 import {
@@ -32,12 +32,39 @@ export function ClipInspectorDrawer({
   );
   const [reprocessing, setReprocessing] = useState(false);
   const [reprocessError, setReprocessError] = useState<string | null>(null);
+  const [reprocessSuccess, setReprocessSuccess] = useState<string | null>(null);
+
+  useEffect(() => {
+    setCopied(false);
+    setRemasterTrack(null);
+    setReprocessError(null);
+    setReprocessSuccess(null);
+    setRemasterMode(
+      job?.meta?.audio_mode === "eq_master" ? "eq_master" : "replace"
+    );
+    setCrowdBedPct(
+      typeof job?.meta?.crowd_bed_pct === "number"
+        ? job.meta.crowd_bed_pct
+        : 10
+    );
+    // Reset the manual sync offset AND the override switch, or the next
+    // reprocess would silently reuse the previous clip's offset and skip
+    // phase-lock detection for a clip whose checkbox was never ticked.
+    setManualSyncOffset(job?.audio_match.sync_offset_sec ?? 0);
+    setUseManualSyncOffset(false);
+  }, [
+    job?.job_id,
+    job?.meta?.audio_mode,
+    job?.meta?.crowd_bed_pct,
+    job?.audio_match.sync_offset_sec,
+  ]);
 
   if (!job) return null;
 
   const handleReprocess = async () => {
     setReprocessing(true);
     setReprocessError(null);
+    setReprocessSuccess(null);
     try {
       const res = await fetch(`/api/clips/${encodeURIComponent(job.job_id)}`, {
         method: "PATCH",
@@ -69,6 +96,9 @@ export function ClipInspectorDrawer({
       }
       onJobUpdated?.(data.job);
       setRemasterTrack(null);
+      setReprocessSuccess(
+        `Master updated (${remasterMode === "eq_master" ? "EQ Master" : "Studio Replace"})`
+      );
     } catch (err) {
       setReprocessError(
         err instanceof Error ? err.message : "Re-mastering failed."
@@ -106,6 +136,9 @@ export function ClipInspectorDrawer({
       role="dialog"
       aria-modal="true"
       aria-label="Clip Inspector"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-md"
     >
       <div className="glass-modal flex h-full w-full max-w-2xl flex-col border-l border-white/15">
@@ -135,7 +168,7 @@ export function ClipInspectorDrawer({
             </div>
             <div className="mt-1 font-mono-tech text-xs text-[#9AA3B2]">
               {job.job_id} • {job.meta?.stage_label ?? job.fan.stage_qr} •{" "}
-              {job.fan.contact}
+              {job.fan.contact.trim() || "Anonymous fan"}
             </div>
           </div>
           <button
@@ -257,10 +290,11 @@ export function ClipInspectorDrawer({
                 </div>
                 <div className="aspect-[9/16] overflow-hidden rounded-xl border border-white/10 bg-black">
                   <video
+                    key={`raw-${job.job_id}-${job.outputs.raw_video_url}`}
                     src={job.outputs.raw_video_url}
                     controls
                     playsInline
-                    preload="metadata"
+                    preload="auto"
                     className="h-full w-full bg-black object-contain"
                   />
                 </div>
@@ -276,10 +310,11 @@ export function ClipInspectorDrawer({
                 <div className="aspect-[9/16] overflow-hidden rounded-xl border border-white/10 bg-black">
                   {job.outputs.rendered_reel_url ? (
                     <video
+                      key={`reel-${job.job_id}-${job.outputs.rendered_reel_url}-${job.meta?.updated_at ?? ""}`}
                       src={job.outputs.rendered_reel_url}
                       controls
                       playsInline
-                      preload="metadata"
+                      preload="auto"
                       className="h-full w-full bg-black object-contain"
                     />
                   ) : (
@@ -395,6 +430,9 @@ export function ClipInspectorDrawer({
 
               {reprocessError && (
                 <p className="text-xs text-[#FB7185]">{reprocessError}</p>
+              )}
+              {reprocessSuccess && (
+                <p className="text-xs text-[#D9FF00]">{reprocessSuccess}</p>
               )}
 
               <button

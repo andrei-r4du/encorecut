@@ -1,3 +1,4 @@
+import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { NextRequest, NextResponse } from "next/server";
@@ -19,13 +20,17 @@ export const dynamic = "force-dynamic";
 
 function resolveLocalRawVideoPath(rawUrl: string): string | null {
   const filename = path.basename(rawUrl.split("?")[0] || "");
-  if (!filename || filename.includes("..")) return null;
+  if (!filename || filename === "." || filename === ".." || filename.includes("..")) {
+    return null;
+  }
   const candidates = [
     path.join(process.cwd(), "data", "runtime", "raw", filename),
     path.join(process.cwd(), "public", "seed", "raw", filename),
   ];
   for (const c of candidates) {
-    if (fs.existsSync(/*turbopackIgnore: true*/ c)) return c;
+    if (fs.existsSync(/*turbopackIgnore: true*/ c) && fs.statSync(/*turbopackIgnore: true*/ c).isFile()) {
+      return c;
+    }
   }
   return null;
 }
@@ -52,7 +57,7 @@ export async function PATCH(
     return NextResponse.json({ error: "ClipJob not found" }, { status: 404 });
   }
 
-  const body = (await req.json()) as {
+  let body: {
     action?: "approve" | "reject" | "reprocess";
     audio_mode?: AudioMixMode;
     crowd_bed_pct?: number;
@@ -65,6 +70,14 @@ export async function PATCH(
     override_cover_xl?: string;
     override_stream_url?: string;
   };
+  try {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
 
   if (body.action === "reprocess") {
     try {
@@ -163,7 +176,7 @@ export async function PATCH(
 
       const reelsDir = path.join(process.cwd(), "data", "runtime", "reels");
       fs.mkdirSync(reelsDir, { recursive: true });
-      const newFilename = `${existing.job_id}_${Date.now().toString(36)}.mp4`;
+      const newFilename = `${existing.job_id}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}.mp4`;
       const reelPath = path.join(reelsDir, newFilename);
 
       const rendered = await renderVerticalReel({

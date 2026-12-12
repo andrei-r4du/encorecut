@@ -357,13 +357,38 @@ function scanTempoAndShift(
     }
   }
 
-  const best = finalPool[0] ?? null;
-  const secondDistinct =
+  let best = finalPool[0] ?? null;
+  let secondDistinct =
     best
       ? coarseCandidates.find(
           (c) => Math.abs(c.studioAtRaw0Sec - best.studioAtRaw0Sec) > 1.5
         ) ?? null
       : null;
+
+  // Periodic-hook tie-break: songs with a repeating hook produce near-tied candidates
+  // spaced by the hook period, and onset flux is distorted by phone-mic limiting/crushing.
+  // Among candidates within a small epsilon of the top rank score, prefer the one that
+  // explains the most of the raw clip (largest overlap), then the strongest pitch-class
+  // (chroma) correlation — a hook echo covering only a suffix of the raw is strictly less
+  // explanatory than an alignment covering the whole clip.
+  if (finalPool.length > 1) {
+    const topScore = finalPool[0].rankScore;
+    const nearTied = finalPool.filter((c) => topScore - c.rankScore <= 0.05);
+    if (nearTied.length > 1) {
+      nearTied.sort(
+        (a, b) =>
+          b.overlapSec - a.overlapSec || b.chromaCorr - a.chromaCorr
+      );
+      const coverageBest = nearTied[0];
+      if (coverageBest !== best) {
+        best = coverageBest;
+        const stillDistinct = coarseCandidates.find(
+          (c) => Math.abs(c.studioAtRaw0Sec - best.studioAtRaw0Sec) > 1.5
+        );
+        if (stillDistinct) secondDistinct = stillDistinct;
+      }
+    }
+  }
 
   return { best, secondDistinct, mean, std };
 }
@@ -482,6 +507,15 @@ export async function alignRawWithStudioPreview(params: {
   const distinctMargin = best.rankScore - secondScore;
   const zScore = (best.rankScore - scan.mean) / scan.std;
 
+  // Valid raw-video overlap range where 0 <= studio_t <= studioDur - 0.15
+  const safeStudioEnd = Math.max(1, studioDur - 0.15);
+  const overlapRawStart = Math.max(0, -best.studioAtRaw0Sec / best.tempoRatio);
+  const overlapRawEnd = Math.min(
+    rawDur,
+    (safeStudioEnd - best.studioAtRaw0Sec) / best.tempoRatio
+  );
+  const overlapDur = Math.max(0, overlapRawEnd - overlapRawStart);
+
   // Calibrated false-positive-resistant lock criteria:
   // - True studio/phone overlaps score chromaCorr >= 0.50+, combined >= 0.46+, distinctMargin >= 0.14+, zScore >= 3.0+
   // - Sustained live stadium concerts on repeating 4-bar chord progressions (e.g. Coldplay, Oasis, Dua Lipa)
@@ -508,16 +542,23 @@ export async function alignRawWithStudioPreview(params: {
     best.overlapSec >= 12.0 &&
     zScore >= 2.0;
 
-  const matched = strongPrimaryLock || noisyConcertLock || sustainedConcertLock;
+  // Head-coverage lock: when the winning alignment explains the raw clip from its very
+  // first frame (overlapRawStartSec == 0) with strong pitch-class correlation over a long
+  // window, treat it as the true sync. Songs with repeating hooks produce near-tied
+  // candidates spaced by the hook period (distinctMargin ~0), so margin cannot be used
+  // here; chroma >= 0.55 still keeps different-song / different-section matches out
+  // (those score ~0.21 / ~0.42 chroma per calibration below).
+  const headCoverageLock =
+    best.chromaCorr >= 0.55 &&
+    best.combined >= 0.5 &&
+    best.overlapSec >= 10.0 &&
+    overlapRawStart <= 0.35;
 
-  // Valid raw-video overlap range where 0 <= studio_t <= studioDur - 0.15
-  const safeStudioEnd = Math.max(1, studioDur - 0.15);
-  const overlapRawStart = Math.max(0, -best.studioAtRaw0Sec / best.tempoRatio);
-  const overlapRawEnd = Math.min(
-    rawDur,
-    (safeStudioEnd - best.studioAtRaw0Sec) / best.tempoRatio
-  );
-  const overlapDur = Math.max(0, overlapRawEnd - overlapRawStart);
+  const matched =
+    strongPrimaryLock ||
+    noisyConcertLock ||
+    sustainedConcertLock ||
+    headCoverageLock;
 
   if (!matched || overlapDur < 4.5) {
     const conf = Number(
@@ -566,10 +607,20 @@ export async function alignRawWithStudioPreview(params: {
     Math.min(safeStudioEnd - 1, peakStart * best.tempoRatio + best.studioAtRaw0Sec)
   );
 
+  // Confidence blends the combined score with the distinct margin, but repeating-hook
+  // songs structurally drive the margin to ~0 even for a perfect pitch match, so an
+  // absolute chroma-correlation term is added for genuinely strong pitch locks.
+  const chromaBoost = Math.max(0, best.chromaCorr - 0.52) * 0.5;
   const confidence = Number(
     Math.max(
       0.72,
-      Math.min(0.99, 0.55 + best.combined * 0.42 + Math.min(0.15, distinctMargin * 0.4))
+      Math.min(
+        0.99,
+        0.55 +
+          best.combined * 0.42 +
+          Math.min(0.15, distinctMargin * 0.4) +
+          chromaBoost
+      )
     ).toFixed(2)
   );
 

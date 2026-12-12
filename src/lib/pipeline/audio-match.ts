@@ -16,6 +16,7 @@ import {
   getSlotById,
   getSlotByStageQr,
   loadStageTimetable,
+  normalizeStageQr,
   type TimetableSlot,
 } from "@/lib/timetable";
 
@@ -472,24 +473,29 @@ async function extractLightweightSample(
     os.tmpdir(),
     `encorecut-sample-${Date.now()}-${crypto.randomBytes(3).toString("hex")}.mp3`
   );
-  await runFfmpegCommand([
-    "-y",
-    "-i",
-    rawVideoPath,
-    "-t",
-    "12",
-    "-vn",
-    "-ac",
-    "1",
-    "-ar",
-    "8000",
-    "-c:a",
-    "libmp3lame",
-    "-b:a",
-    "48k",
-    tmpFile,
-  ]);
-  return tmpFile;
+  try {
+    await runFfmpegCommand([
+      "-y",
+      "-i",
+      rawVideoPath,
+      "-t",
+      "12",
+      "-vn",
+      "-ac",
+      "1",
+      "-ar",
+      "8000",
+      "-c:a",
+      "libmp3lame",
+      "-b:a",
+      "48k",
+      tmpFile,
+    ]);
+    return tmpFile;
+  } catch (err) {
+    fs.rmSync(tmpFile, { force: true });
+    throw err;
+  }
 }
 
 interface AcrIdentifyHit {
@@ -783,10 +789,16 @@ async function tryDeepgramTimetableMatch(
     const tt = loadStageTimetable();
     let bestSlot = getSlotByStageQr(stageQr);
     let bestScore = 0;
-    let matchedOffset = bestSlot.default_sync_offset_sec;
+    let bestOffset = bestSlot.default_sync_offset_sec;
 
     for (const slot of tt.slots) {
-      let score = slot.stage_qr === stageQr ? 0.5 : 0;
+      // Compare against the canonical stage_qr: the raw stageQr may be an alias
+      // ("main_stage_beach_please"), which would otherwise make the +0.5 stage
+      // bonus dead for every aliased QR.
+      let score = slot.stage_qr === normalizeStageQr(stageQr) ? 0.5 : 0;
+      // Compute the offset per slot; only adopt it if this slot ends up winning,
+      // otherwise a losing slot's timing would leak into the winning slot's sync.
+      let slotOffset = slot.default_sync_offset_sec;
       for (const line of slot.chorus_lyrics) {
         const lineTokens = line.text
           .toLowerCase()
@@ -802,7 +814,7 @@ async function tryDeepgramTimetableMatch(
             lineTokens.includes(w.word.toLowerCase())
           );
           if (firstWord) {
-            matchedOffset = Number(
+            slotOffset = Number(
               Math.max(
                 0,
                 slot.default_sync_offset_sec +
@@ -815,6 +827,7 @@ async function tryDeepgramTimetableMatch(
       if (score > bestScore) {
         bestScore = score;
         bestSlot = slot;
+        bestOffset = slotOffset;
       }
     }
 
@@ -863,7 +876,7 @@ async function tryDeepgramTimetableMatch(
       confidence: Number(
         Math.min(0.95, Math.max(0.62, avgWordConf)).toFixed(2)
       ),
-      sync_offset_sec: Math.min(12, Math.max(0, matchedOffset)),
+      sync_offset_sec: Math.min(12, Math.max(0, bestOffset)),
     };
   } catch {
     return null;
@@ -1036,6 +1049,54 @@ function stripDiacritics(input: string): string {
   return input.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
+function normalizeForMatch(input: string): string {
+  return stripDiacritics(input)
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/\s(feat\.?|ft\.?|featuring|with)\s.*$/g, " ")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/^the\s+/, "")
+    .trim();
+}
+
+function wordPrefixMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+}
+
+/**
+ * Deezer search is fuzzy: "The Motans Weekend" can return a totally different
+ * artist's "Weekend" first. Only accept hits whose artist AND title actually
+ * correspond to what we asked for, so we never show another song's cover/audio.
+ */
+export function isMatchingDeezerHit(
+  hit: { title?: string; title_short?: string; artist?: { name?: string } },
+  artist: string,
+  trackTitle: string,
+  artistAlreadyFiltered = false
+): boolean {
+  const wantArtist = normalizeForMatch(artist);
+  const wantTitle = normalizeForMatch(trackTitle);
+  const gotArtist = normalizeForMatch(hit.artist?.name ?? "");
+  const gotTitles = [hit.title_short, hit.title]
+    .filter((t): t is string => Boolean(t))
+    .map(normalizeForMatch);
+
+  const artistOk =
+    !wantArtist ||
+    gotArtist === wantArtist ||
+    ` ${gotArtist} `.includes(` ${wantArtist} `) ||
+    ` ${wantArtist} `.includes(` ${gotArtist} `);
+  const titleOk =
+    !wantTitle || gotTitles.some((t) => wordPrefixMatch(t, wantTitle));
+
+  // Deezer's strict `artist:"…"` search also matches featured artists
+  // (e.g. Swae Lee on Post Malone's "Sunflower"), so the title is enough there.
+  if (artistAlreadyFiltered) return titleOk;
+  return Boolean(gotArtist) && artistOk && titleOk;
+}
+
 async function queryDeezerTrack(
   artist: string,
   trackTitle: string
@@ -1053,6 +1114,7 @@ async function queryDeezerTrack(
   ].filter(Boolean) as string[];
 
   for (const url of urls) {
+    const strictArtistSearch = url.includes("/search/track?");
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
@@ -1064,7 +1126,8 @@ async function queryDeezerTrack(
       const hit = json.data?.find(
         (item) =>
           typeof item.preview === "string" &&
-          item.preview.trim().startsWith("http")
+          item.preview.trim().startsWith("http") &&
+          isMatchingDeezerHit(item, artist, trackTitle, strictArtistSearch)
       );
       if (hit) return hit;
     } catch {
@@ -1108,9 +1171,11 @@ export async function resolveStudioPreview(
   fs.mkdirSync(runtimePreviewsDir, { recursive: true });
 
   const slug = slugifyTrack(artist || "track", trackTitle || "studio");
-  const cachedFilename = `deezer-${slug}.mp3`;
+  // "v2" = only verified artist+title matches. Older caches could hold another
+  // song's preview/cover from an unverified first Deezer hit, so ignore them.
+  const cachedFilename = `deezer-v2-${slug}.mp3`;
   const cachedPath = path.join(runtimePreviewsDir, cachedFilename);
-  const cachedMetaPath = path.join(runtimePreviewsDir, `deezer-${slug}.json`);
+  const cachedMetaPath = path.join(runtimePreviewsDir, `deezer-v2-${slug}.json`);
 
   if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 10_000) {
     let savedMeta: {
@@ -1119,6 +1184,7 @@ export async function resolveStudioPreview(
       albumCoverXl?: string;
       albumCoverMedium?: string;
       streamUrl?: string;
+      previewSourceUrl?: string;
     } = {};
     try {
       if (fs.existsSync(cachedMetaPath)) {
@@ -1127,25 +1193,36 @@ export async function resolveStudioPreview(
     } catch {
       // Ignore metadata cache parse error
     }
-    return {
-      url: `/api/media/previews/${cachedFilename}`,
-      filePath: cachedPath,
-      resolvedArtist: savedMeta.artist || artist,
-      resolvedTrackTitle: savedMeta.trackTitle || trackTitle,
-      albumCoverXl:
-        savedMeta.albumCoverXl ??
-        explicitMeta?.albumCoverXl ??
-        fallbackSlot.album_cover_xl,
-      albumCoverMedium:
-        savedMeta.albumCoverMedium ??
-        explicitMeta?.albumCoverMedium ??
-        fallbackSlot.album_cover_medium,
-      streamUrl:
-        savedMeta.streamUrl ??
-        explicitMeta?.streamUrl ??
-        fallbackSlot.stream_url,
-      adapter: "deezer_live",
-    };
+
+    // An explicit override preview URL (War Room re-master / live-search pick)
+    // must not be shadowed by a previously cached MP3 for the same slug: bypass
+    // the cache unless the cached file was downloaded from that very URL.
+    const explicitOverride =
+      explicitPreviewUrl && explicitPreviewUrl.startsWith("http")
+        ? explicitPreviewUrl
+        : undefined;
+    if (!explicitOverride || savedMeta.previewSourceUrl === explicitOverride) {
+      return {
+        url: `/api/media/previews/${cachedFilename}`,
+        filePath: cachedPath,
+        resolvedArtist: savedMeta.artist || artist,
+        resolvedTrackTitle: savedMeta.trackTitle || trackTitle,
+        // Latest operator-provided metadata wins over what an earlier run saved.
+        albumCoverXl:
+          explicitMeta?.albumCoverXl ??
+          savedMeta.albumCoverXl ??
+          fallbackSlot.album_cover_xl,
+        albumCoverMedium:
+          explicitMeta?.albumCoverMedium ??
+          savedMeta.albumCoverMedium ??
+          fallbackSlot.album_cover_medium,
+        streamUrl:
+          explicitMeta?.streamUrl ??
+          savedMeta.streamUrl ??
+          fallbackSlot.stream_url,
+        adapter: "deezer_live",
+      };
+    }
   }
 
   // Try downloading explicit Deezer preview URL first, then live Deezer query
@@ -1172,7 +1249,20 @@ export async function resolveStudioPreview(
         if (audioRes.ok) {
           const buf = Buffer.from(await audioRes.arrayBuffer());
           if (buf.byteLength > 10_000) {
-            fs.writeFileSync(cachedPath, buf);
+            const tmpAudio = `${cachedPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+            try {
+              fs.writeFileSync(tmpAudio, buf);
+              try {
+                fs.renameSync(tmpAudio, cachedPath);
+              } catch {
+                if (!fs.existsSync(cachedPath) || fs.statSync(cachedPath).size <= 10_000) {
+                  fs.copyFileSync(tmpAudio, cachedPath);
+                }
+              }
+            } finally {
+              fs.rmSync(tmpAudio, { force: true });
+            }
+
             const resolvedArtist =
               artist || hit?.artist?.name || fallbackSlot.artist;
             const resolvedTrackTitle =
@@ -1183,6 +1273,9 @@ export async function resolveStudioPreview(
             const meta = {
               artist: resolvedArtist,
               trackTitle: resolvedTrackTitle,
+              // Remember where the audio came from so an identical explicit
+              // override can hit the cache while a different one bypasses it.
+              previewSourceUrl: downloadUrl,
               albumCoverXl:
                 explicitMeta?.albumCoverXl ??
                 hit?.album?.cover_xl ??
@@ -1196,11 +1289,17 @@ export async function resolveStudioPreview(
                 hit?.link ??
                 fallbackSlot.stream_url,
             };
-            fs.writeFileSync(
-              cachedMetaPath,
-              JSON.stringify(meta, null, 2),
-              "utf-8"
-            );
+            const tmpMeta = `${cachedMetaPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+            try {
+              fs.writeFileSync(tmpMeta, JSON.stringify(meta, null, 2), "utf-8");
+              try {
+                fs.renameSync(tmpMeta, cachedMetaPath);
+              } catch {
+                fs.copyFileSync(tmpMeta, cachedMetaPath);
+              }
+            } finally {
+              fs.rmSync(tmpMeta, { force: true });
+            }
             return {
               url: `/api/media/previews/${cachedFilename}`,
               filePath: cachedPath,
@@ -1219,14 +1318,29 @@ export async function resolveStudioPreview(
     }
   }
 
-  const seedFilename = fallbackSlot.preview_filename;
-  const seedPath = path.join(
-    process.cwd(),
-    "public",
-    "seed",
-    "previews",
-    seedFilename
-  );
+  let seedFilename = fallbackSlot.preview_filename;
+  const seedDir = path.join(process.cwd(), "public", "seed", "previews");
+  let seedPath = path.join(seedDir, seedFilename);
+  if (!fs.existsSync(seedPath) || fs.statSync(seedPath).size <= 10_000) {
+    // Last-resort scan for any valid local preview MP3 so FFmpeg always gets playable studio audio
+    const scanDirs = [seedDir, runtimePreviewsDir];
+    outer: for (const dir of scanDirs) {
+      if (!fs.existsSync(dir)) continue;
+      for (const entry of fs.readdirSync(dir)) {
+        if (!entry.toLowerCase().endsWith(".mp3")) continue;
+        const candidate = path.join(dir, entry);
+        try {
+          if (fs.statSync(candidate).size > 10_000) {
+            seedFilename = entry;
+            seedPath = candidate;
+            break outer;
+          }
+        } catch {
+          // Ignore unreadable entry
+        }
+      }
+    }
+  }
   return {
     url: `/api/media/previews/${seedFilename}`,
     filePath: seedPath,

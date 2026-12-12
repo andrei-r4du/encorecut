@@ -50,6 +50,10 @@ export async function getClipJob(jobId: string): Promise<ClipJob | null> {
 
 export async function createClipJob(job: ClipJob): Promise<ClipJob> {
   const saved = upsertLocalJob(job);
+  // Emit FIRST: gating the live UI behind the Supabase network hop reorders
+  // concurrent events (stale overwrite in the UI) and freezes the live view
+  // entirely when the remote store hangs.
+  emitWarRoomEvent({ type: "job:insert", payload: saved });
   if (isSupabaseConfigured()) {
     try {
       await upsertSupabaseJob(saved);
@@ -57,12 +61,12 @@ export async function createClipJob(job: ClipJob): Promise<ClipJob> {
       // Local write succeeded; continue resiliently
     }
   }
-  emitWarRoomEvent({ type: "job:insert", payload: saved });
   return saved;
 }
 
 export async function updateClipJob(job: ClipJob): Promise<ClipJob> {
   const saved = upsertLocalJob(job);
+  emitWarRoomEvent({ type: "job:update", payload: saved });
   if (isSupabaseConfigured()) {
     try {
       await upsertSupabaseJob(saved);
@@ -70,7 +74,6 @@ export async function updateClipJob(job: ClipJob): Promise<ClipJob> {
       // Local write succeeded
     }
   }
-  emitWarRoomEvent({ type: "job:update", payload: saved });
   return saved;
 }
 
@@ -101,6 +104,7 @@ export async function setArtistManualReview(
   manualReviewRequired: boolean
 ): Promise<ArtistSetting> {
   const updated = updateLocalArtistSetting(artist, manualReviewRequired);
+  emitWarRoomEvent({ type: "artist:update", payload: updated });
   if (isSupabaseConfigured()) {
     try {
       await upsertSupabaseArtistSetting(updated);
@@ -108,7 +112,6 @@ export async function setArtistManualReview(
       // Local write succeeded
     }
   }
-  emitWarRoomEvent({ type: "artist:update", payload: updated });
   return updated;
 }
 
@@ -128,6 +131,7 @@ export async function saveSupercut(
   record: SupercutRecord
 ): Promise<SupercutRecord> {
   const saved = insertLocalSupercut(record);
+  emitWarRoomEvent({ type: "supercut:created", payload: saved });
   if (isSupabaseConfigured()) {
     try {
       await insertSupabaseSupercut(saved);
@@ -135,6 +139,5 @@ export async function saveSupercut(
       // Local write succeeded
     }
   }
-  emitWarRoomEvent({ type: "supercut:created", payload: saved });
   return saved;
 }

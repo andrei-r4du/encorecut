@@ -1,10 +1,91 @@
 import { loadSolarAppBootstrap } from "@/lib/server-bootstrap";
 import { EncoreCutSolarApp } from "@/components/EncoreCutSolarApp";
+import type { MoonId, PlanetId } from "@/lib/solar-system-config";
+import type { FeedTab } from "@/lib/social/schema";
 
 export const dynamic = "force-dynamic";
 
-export default async function HomePage() {
-  const data = await loadSolarAppBootstrap();
+type HomeSearchParams = {
+  planet?: string | string[];
+  post?: string | string[];
+  tab?: string | string[];
+  moon?: string | string[];
+};
+
+interface HomePageProps {
+  searchParams?: Promise<HomeSearchParams>;
+}
+
+function firstParam(val: string | string[] | undefined): string | null {
+  if (!val) return null;
+  return Array.isArray(val) ? val[0] ?? null : val;
+}
+
+export default async function HomePage({ searchParams }: HomePageProps) {
+  const [data, resolvedParams] = await Promise.all([
+    loadSolarAppBootstrap(),
+    searchParams ?? Promise.resolve<HomeSearchParams>({}),
+  ]);
+
+  const planetParam = firstParam(resolvedParams.planet)?.trim().toLowerCase();
+  const postParam = firstParam(resolvedParams.post)?.trim() || null;
+  const tabParam = firstParam(resolvedParams.tab)?.trim().toLowerCase();
+  const moonParam = firstParam(resolvedParams.moon)?.trim().toLowerCase();
+
+  let initialPlanet: PlanetId | null = null;
+  let initialMoon: MoonId | null = null;
+  let initialFeedTab: FeedTab = "foryou";
+
+  const isFeedDeepLink =
+    planetParam === "feed" ||
+    Boolean(postParam) ||
+    tabParam === "following" ||
+    tabParam === "foryou" ||
+    tabParam === "trending" ||
+    moonParam === "for-you" ||
+    moonParam === "following" ||
+    moonParam === "post-reel";
+
+  if (isFeedDeepLink) {
+    initialPlanet = "feed";
+    if (moonParam === "post-reel") {
+      initialMoon = "post-reel";
+    } else if (tabParam === "following" || moonParam === "following") {
+      initialMoon = "following";
+      initialFeedTab = "following";
+    } else if (tabParam === "trending") {
+      initialMoon = "for-you";
+      initialFeedTab = "trending";
+    } else {
+      initialMoon = "for-you";
+      initialFeedTab = "foryou";
+    }
+  } else if (
+    planetParam === "capture" ||
+    planetParam === "cinema" ||
+    planetParam === "war-room"
+  ) {
+    initialPlanet = planetParam;
+    if (
+      planetParam === "capture" &&
+      (moonParam === "sample-clips" || moonParam === "upload-video")
+    ) {
+      initialMoon = moonParam;
+    } else if (
+      planetParam === "cinema" &&
+      (moonParam === "watch-ab" || moonParam === "safezone-share")
+    ) {
+      initialMoon = moonParam;
+    } else if (
+      planetParam === "war-room" &&
+      (moonParam === "live-clips" ||
+        moonParam === "approvals" ||
+        moonParam === "sponsors-roi" ||
+        moonParam === "fan-crm")
+    ) {
+      initialMoon = moonParam;
+    }
+  }
 
   return (
     <EncoreCutSolarApp
@@ -14,8 +95,10 @@ export default async function HomePage() {
       initialSupercuts={data.initialSupercuts}
       systemStatus={data.systemStatus}
       initialStageQr="main_stage"
-      initialPlanet={null}
-      initialMoon={null}
+      initialPlanet={initialPlanet}
+      initialMoon={initialMoon}
+      initialFeedTab={initialFeedTab}
+      initialFocusPostId={postParam}
     />
   );
 }

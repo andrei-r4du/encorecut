@@ -5,7 +5,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const activeStreamCleanups: Array<() => void> = [];
-const MAX_CONCURRENT_SSE = 8;
+// Server-capacity safety bound only. Do NOT evict other clients' live streams:
+// with >8 concurrent fans (concert scale) the old global cap force-closed the
+// oldest healthy stream on every new connection, whose client reconnected 2.5s
+// later and evicted the next one — a permanent reconnect churn. Browsers already
+// cap themselves at ~6 streams per host; each stream cleans up via req.signal
+// "abort" when its client disconnects.
+const MAX_CONCURRENT_SSE = 250;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -57,10 +63,13 @@ export async function GET(req: Request) {
         }
       };
 
-      // Evict oldest SSE connection if browser has too many concurrent streams open
-      while (activeStreamCleanups.length >= MAX_CONCURRENT_SSE) {
-        const oldest = activeStreamCleanups.shift();
-        oldest?.();
+      // Shed the NEW connection (client retries with backoff) instead of
+      // murdering a healthy stream that belongs to another fan.
+      if (activeStreamCleanups.length >= MAX_CONCURRENT_SSE) {
+        clearInterval(heartbeat);
+        unsubscribe();
+        controller.close();
+        return;
       }
       activeStreamCleanups.push(cleanup);
 

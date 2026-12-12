@@ -333,11 +333,12 @@ video:-webkit-full-screen {
 .encorecut-video-stage:fullscreen .encorecut-video-frame,
 .encorecut-video-stage:-webkit-full-screen .encorecut-video-frame,
 .encorecut-video-stage-fs .encorecut-video-frame {
-  height: 100vh !important;
-  height: 100dvh !important;
-  width: auto !important;
+  width: min(100vw, calc(100vh * 9 / 16)) !important;
+  width: min(100vw, calc(100dvh * 9 / 16)) !important;
+  height: min(100vh, calc(100vw * 16 / 9)) !important;
+  height: min(100dvh, calc(100vw * 16 / 9)) !important;
   max-width: 100vw !important;
-  aspect-ratio: 9 / 16 !important;
+  max-height: 100dvh !important;
 }
 
 .encorecut-video-stage:fullscreen video,
@@ -365,4 +366,74 @@ video:-webkit-full-screen {
 
 ::-webkit-scrollbar-thumb:hover {
   background: rgba(217, 255, 0, 0.55);
+}
+
+/* Pulse Feed 2D vertical snap-scroll helpers */
+.no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+@keyframes pulseHeartBurst {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, -50%) scale(0.45) rotate(-12deg);
+  }
+  28% {
+    opacity: 1;
+    transform: translate(-50%, -50%) scale(1.22) rotate(4deg);
+  }
+  65% {
+    opacity: 0.95;
+    transform: translate(-50%, -62%) scale(1.02) rotate(-2deg);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -88%) scale(1.38) rotate(0deg);
+  }
+}
+
+.pulse-heart-burst {
+  animation: pulseHeartBurst 0.78s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+@keyframes pulseTickerMarquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.pulse-ticker-track {
+  display: inline-flex;
+  white-space: nowrap;
+  will-change: transform;
+  animation: pulseTickerMarquee 13s linear infinite;
+}
+
+@keyframes pulseFeedEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.985) translate3d(0, 10px, 0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.pulse-feed-enter {
+  animation: pulseFeedEnter 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pulse-feed-enter {
+    animation: none;
+  }
 }

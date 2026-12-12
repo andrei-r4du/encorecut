@@ -81,6 +81,9 @@ export async function measureAudioLoudnessDb(
  */
 export function buildAudioFilterGraph(params: {
   hasRawAudio: boolean;
+  hasStudioAudio?: boolean;
+  durationSec?: number;
+  studioInputIdx?: number;
   audioMode?: AudioMixMode;
   crowdBedPct?: number;
   audioMastering?: boolean;
@@ -93,6 +96,9 @@ export function buildAudioFilterGraph(params: {
       ? params.audioMode
       : "blend";
   const mastering = params.audioMastering !== false;
+  const hasStudioAudio = params.hasStudioAudio !== false;
+  const studioIdx = params.studioInputIdx ?? 1;
+  const safeDur = Math.max(0.5, Number((params.durationSec ?? 12).toFixed(2)));
   const tempoRatio =
     typeof params.studioTempoRatio === "number" &&
     Number.isFinite(params.studioTempoRatio) &&
@@ -103,8 +109,20 @@ export function buildAudioFilterGraph(params: {
       : null;
   const tempoFilter = tempoRatio ? `atempo=${tempoRatio.toFixed(4)},` : "";
 
+  // Emergency fallback: neither raw video nor studio preview has a valid audio stream
+  if (!params.hasRawAudio && !hasStudioAudio) {
+    return {
+      filters: [
+        `anullsrc=r=48000:cl=stereo,atrim=0:${safeDur},asetpts=PTS-STARTPTS[aout]`,
+      ],
+      masteringChain: "anullsrc_silence_fallback",
+      resolvedCrowdBedPct: 0,
+    };
+  }
+
   // Mode A: Rescue & EQ Original Audio (never mutes or overwrites original track)
-  if (mode === "eq_master" && params.hasRawAudio) {
+  // Also acts as safe fallback when studio preview audio is unavailable but raw audio exists.
+  if ((mode === "eq_master" || !hasStudioAudio) && params.hasRawAudio) {
     const eqRescueChain =
       "highpass=f=45,lowpass=f=16500,equalizer=f=320:t=q:w=1.2:g=-4.5,equalizer=f=4500:t=q:w=1.8:g=-3.5,equalizer=f=10000:t=q:w=1.2:g=2.0,acompressor=threshold=-18dB:ratio=3:attack=12:release=180:makeup=2.5,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95";
     return {
@@ -135,7 +153,7 @@ export function buildAudioFilterGraph(params: {
   if (rawPct <= 0 || !params.hasRawAudio) {
     return {
       filters: [
-        `[1:a]${tempoFilter}aresample=48000,aformat=channel_layouts=stereo,volume=1.0,${masterFilters}[aout]`,
+        `[${studioIdx}:a]${tempoFilter}aresample=48000,aformat=channel_layouts=stereo,volume=1.0,${masterFilters}[aout]`,
       ],
       masteringChain,
       resolvedCrowdBedPct: 0,
@@ -146,7 +164,7 @@ export function buildAudioFilterGraph(params: {
   return {
     filters: [
       `[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,lowpass=f=7500,volume=${crowdVol}[crowd]`,
-      `[1:a]${tempoFilter}aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]`,
+      `[${studioIdx}:a]${tempoFilter}aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]`,
       `[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,${masterFilters}[aout]`,
     ],
     masteringChain,
@@ -181,26 +199,45 @@ export async function renderVerticalReel(
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   const [probe, studioProbe] = await Promise.all([
     probeVideoFile(rawVideoPath),
+    // Probe failure on an existing-but-undecodable preview must NOT pretend the
+    // file is healthy (hasAudio: true would feed a dead input to ffmpeg and hard
+    // fail the render): treat it as unusable so the raw-EQ fallback kicks in.
     probeVideoFile(studioPreviewPath).catch(() => ({
       durationSec: 30,
       width: 0,
       height: 0,
-      hasAudio: true,
+      hasAudio: false,
       videoCodec: "",
-      audioCodec: "mp3",
+      audioCodec: null,
     })),
   ]);
 
-  const rawDuration = Math.max(2, probe.durationSec);
+  const hasStudioAudio =
+    Boolean(studioPreviewPath && fs.existsSync(studioPreviewPath)) &&
+    studioProbe.hasAudio;
+
+  const rawDuration = Math.max(0.5, probe.durationSec);
   const studioDuration = Math.max(2, studioProbe.durationSec || 30);
-  const startSec = Math.max(0, Math.min(peakStartSec, Math.max(0, rawDuration - 2)));
+  const startSec =
+    rawDuration <= 10.5
+      ? 0
+      : Math.max(0, Math.min(peakStartSec, Math.max(0, rawDuration - 2)));
   const requestedSpan = Math.min(rawDuration, peakEndSec) - startSec;
   const clipDuration =
     rawDuration <= 10.5
-      ? Number((rawDuration - startSec).toFixed(2))
+      ? Number(Math.max(0.5, rawDuration - startSec).toFixed(2))
       : allowShortOverlap && requestedSpan >= 4.5 && requestedSpan < 10
         ? Number(requestedSpan.toFixed(2))
-        : Number(Math.min(28, Math.max(10, requestedSpan)).toFixed(2));
+        : Number(
+            Math.min(
+              28,
+              Math.max(10, requestedSpan),
+              // Never read past the end of the raw source: a peak near EOF must
+              // not produce a 10s window with only ~5s of actual source (ffmpeg
+              // would truncate the output while captions/motion assume full length).
+              Math.max(0.5, rawDuration - startSec)
+            ).toFixed(2)
+          );
 
   // Source video priority order:
   // (1) user-uploaded MP4 -> (2) custom-concert-clips/*.mp4 -> (3) data/runtime/stock/*.mp4
@@ -239,11 +276,19 @@ export async function renderVerticalReel(
     // 2. Render timed kinetic lyric cards (up to 4) strictly inside Y: 1350..1490
     const usableCaptions = kineticCaptions
       .slice(0, 4)
-      .filter((c) => c.start_sec < clipDuration);
+      .filter((c) => c.start_sec < clipDuration - 0.35);
     const captionPngs: Array<{ path: string; start: number; end: number }> = [];
 
     for (let i = 0; i < usableCaptions.length; i++) {
       const cap = usableCaptions[i];
+      const capStart = Number(Math.max(0.2, cap.start_sec).toFixed(2));
+      const capEnd = Number(
+        Math.min(
+          clipDuration - 0.15,
+          Math.max(capStart + 0.6, cap.end_sec)
+        ).toFixed(2)
+      );
+      if (capEnd <= capStart + 0.1) continue;
       const capPath = path.join(tempDir, `caption-${i}.png`);
       await renderKineticCaptionPng({
         caption: cap,
@@ -252,13 +297,8 @@ export async function renderVerticalReel(
       });
       captionPngs.push({
         path: capPath,
-        start: Number(Math.max(0.2, cap.start_sec).toFixed(2)),
-        end: Number(
-          Math.min(
-            clipDuration - 0.15,
-            Math.max(cap.start_sec + 1.0, cap.end_sec)
-          ).toFixed(2)
-        ),
+        start: capStart,
+        end: capEnd,
       });
     }
 
@@ -282,23 +322,34 @@ export async function renderVerticalReel(
       String(clipDuration),
       "-i",
       rawVideoPath,
-      "-stream_loop",
-      "-1",
-      "-ss",
-      String(safeOffset),
-      "-t",
-      String(studioReadDur),
-      "-i",
-      studioPreviewPath,
-      "-i",
-      badgePath,
     ];
 
+    let nextInputIdx = 1;
+    let studioInputIdx: number | undefined;
+    if (hasStudioAudio) {
+      studioInputIdx = nextInputIdx++;
+      args.push(
+        "-stream_loop",
+        "-1",
+        "-ss",
+        String(safeOffset),
+        "-t",
+        String(studioReadDur),
+        "-i",
+        studioPreviewPath
+      );
+    }
+
+    const badgeInputIdx = nextInputIdx++;
+    args.push("-i", badgePath);
+
+    const captionStartInputIdx = nextInputIdx;
     for (const cap of captionPngs) {
+      nextInputIdx++;
       args.push("-i", cap.path);
     }
 
-    const stockStartInputIdx = 3 + captionPngs.length;
+    const stockStartInputIdx = nextInputIdx;
     const useStockMultiCut = stockClips.length > 0;
     const useMotionScene = !useStockMultiCut && Boolean(motionFallbackPath);
     const stockCutDur = useStockMultiCut
@@ -335,12 +386,12 @@ export async function renderVerticalReel(
       for (let s = 0; s < stockClips.length; s++) {
         const idx = stockStartInputIdx + s;
         filterParts.push(
-          `[${idx}:v]scale=1140:2026:force_original_aspect_ratio=increase,crop=1080:1920:x='30+16*sin(t*1.1)':y='53+18*cos(t*0.9)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12,setpts=PTS-STARTPTS[stk${s}]`
+          `[${idx}:v]scale=1140:2026:force_original_aspect_ratio=increase,crop=1080:1920:x='(iw-1080)/2+16*sin(t*1.1)':y='(ih-1920)/2+18*cos(t*0.9)',setsar=1,fps=24,format=yuv420p,eq=contrast=1.06:saturation=1.12,setpts=PTS-STARTPTS[stk${s}]`
         );
         segLabels.push(`[stk${s}]`);
       }
       filterParts.push(
-        `[0:v]trim=0:${stockCutDur},scale=1140:2026:force_original_aspect_ratio=increase,crop=1080:1920:x='30+14*sin(t*1.2)':y='53+16*cos(t*1.0)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12,setpts=PTS-STARTPTS[stkraw]`
+        `[0:v]trim=0:${stockCutDur},scale=1140:2026:force_original_aspect_ratio=increase,crop=1080:1920:x='(iw-1080)/2+14*sin(t*1.2)':y='(ih-1920)/2+16*cos(t*1.0)',setsar=1,fps=24,format=yuv420p,eq=contrast=1.06:saturation=1.12,setpts=PTS-STARTPTS[stkraw]`
       );
       segLabels.push("[stkraw]");
       filterParts.push(
@@ -349,7 +400,7 @@ export async function renderVerticalReel(
     } else if (useMotionScene) {
       // Priority 4: 24fps beat-reactive animated artist + dancing crowd concert motion-graphic scene
       filterParts.push(
-        `[${stockStartInputIdx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=24,eq=contrast=1.05:saturation=1.10[vbase]`
+        `[${stockStartInputIdx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=24,format=yuv420p,eq=contrast=1.05:saturation=1.10[vbase]`
       );
     } else {
       // Priority 1: Real concert MP4 with subject-centered 9:16 smart crop, gentle handheld polish & broadcast grade
@@ -358,17 +409,17 @@ export async function renderVerticalReel(
         Math.min(0.9, Number.isFinite(cropXRatio) ? cropXRatio : 0.5)
       ).toFixed(3);
       filterParts.push(
-        `[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='max(0,min(iw-1080,(iw-1080)*${clampedX}+10*sin(t*0.85)))':y='max(0,min(ih-1920,(ih-1920)*0.42+10*cos(t*0.75)))',setsar=1,fps=24,eq=contrast=1.08:saturation=1.14:brightness=0.01,unsharp=3:3:0.45:3:3:0.0[vbase]`
+        `[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='max(0,min(iw-1080,(iw-1080)*${clampedX}+10*sin(t*0.85)))':y='max(0,min(ih-1920,(ih-1920)*0.42+10*cos(t*0.75)))',setsar=1,fps=24,format=yuv420p,eq=contrast=1.08:saturation=1.14:brightness=0.01,unsharp=3:3:0.45:3:3:0.0[vbase]`
       );
     }
 
     // Persistent safe-zone badge overlay
-    filterParts.push("[vbase][2:v]overlay=0:0[v0]");
+    filterParts.push(`[vbase][${badgeInputIdx}:v]overlay=0:0[v0]`);
 
     // Timed kinetic caption overlays strictly inside 870x1360 safe zone
     let prevLabel = "v0";
     for (let i = 0; i < captionPngs.length; i++) {
-      const inputIdx = 3 + i;
+      const inputIdx = captionStartInputIdx + i;
       const nextLabel = `v${i + 1}`;
       const { start, end } = captionPngs[i];
       filterParts.push(
@@ -380,6 +431,9 @@ export async function renderVerticalReel(
     // Audio mix & broadcast mastering chain (eq_master rescue vs replace+crowd-bed + mastering)
     const audioGraph = buildAudioFilterGraph({
       hasRawAudio: probe.hasAudio,
+      hasStudioAudio,
+      durationSec: clipDuration,
+      studioInputIdx,
       audioMode,
       crowdBedPct,
       audioMastering,

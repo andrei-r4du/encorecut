@@ -27,6 +27,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
+import { releaseAudioRig } from "@/components/SolarSystemNav";
 
 interface ReelResultPlayerProps {
   job: ClipJob;
@@ -34,6 +35,32 @@ interface ReelResultPlayerProps {
   onAudioSourceChange?: (el: HTMLMediaElement | null, playing: boolean) => void;
   focusMode?: "full" | "watch-ab" | "safezone-share";
   onOpenShare?: () => void;
+}
+
+function formatMasteringChain(raw?: string): string {
+  if (!raw || /highpass|acompressor|loudnorm|alimiter|equalizer/i.test(raw)) {
+    return "Rumble Cut · Dynamics Compressor · Broadcast Loudness";
+  }
+  return raw;
+}
+
+function computeRawTarget(
+  raw: HTMLVideoElement,
+  peakStart: number,
+  mainTime: number
+): number {
+  if (!Number.isFinite(raw.duration) || raw.duration <= 0.2) {
+    return Math.max(0, peakStart + mainTime);
+  }
+  // Mirror the server-side startSec rule (render-reel.ts): short raws are cut
+  // from 0, longer ones start at peakStart clamped so ~2s of tail remain.
+  // Seeking (5 + t) on a 9s clip cut from 0 played the raw mic ~5s ahead of the
+  // picture and jumped again on loop wrap.
+  const start =
+    raw.duration <= 10.5
+      ? 0
+      : Math.max(0, Math.min(peakStart, raw.duration - 2));
+  return Math.max(0, start + mainTime) % raw.duration;
 }
 
 export function ReelResultPlayer({
@@ -77,6 +104,12 @@ export function ReelResultPlayer({
       prevNeedsReviewRef.current = needsReview;
       return () => clearTimeout(t);
     }
+    if (needsReview) {
+      // Re-locked while the "unlocked" banner was still up: the previous effect
+      // pass ran its cleanup (killing the reset timer), so nothing would ever
+      // clear justUnlocked and the contradictory banner would stick forever.
+      setJustUnlocked(false);
+    }
     prevNeedsReviewRef.current = needsReview;
   }, [needsReview]);
 
@@ -98,6 +131,10 @@ export function ReelResultPlayer({
   useEffect(() => {
     return () => {
       onAudioSourceChange?.(null, false);
+      // Player is unmounting: its two <video> elements go away with it, so the
+      // AudioContexts pinned to them must be closed or they leak for good.
+      releaseAudioRig(mainVideoRef.current);
+      releaseAudioRig(rawAudioVideoRef.current);
     };
   }, [onAudioSourceChange]);
 
@@ -118,7 +155,7 @@ export function ReelResultPlayer({
       try {
         main.currentTime = pending.time;
         if (raw) {
-          raw.currentTime = Math.max(0, peakStart + pending.time);
+          raw.currentTime = computeRawTarget(raw, peakStart, pending.time);
         }
       } catch {
         // Ignore seek while metadata loads
@@ -236,7 +273,7 @@ export function ReelResultPlayer({
 
     const syncRawClock = () => {
       if (!raw || !main) return;
-      const target = Math.max(0, peakStart + main.currentTime);
+      const target = computeRawTarget(raw, peakStart, main.currentTime);
       if (Math.abs(raw.currentTime - target) > 0.14) {
         try {
           raw.currentTime = target;
@@ -247,7 +284,7 @@ export function ReelResultPlayer({
     };
 
     syncRawClock();
-    if (!main.paused) {
+    if (!main.paused && raw.paused) {
       raw.play().catch(() => {});
     }
   }, [audioMode, isMuted, peakStart]);
@@ -259,10 +296,6 @@ export function ReelResultPlayer({
     if (main.paused) {
       try {
         await main.play();
-        if (raw) {
-          raw.currentTime = Math.max(0, peakStart + main.currentTime);
-          raw.play().catch(() => {});
-        }
         setIsPlaying(true);
       } catch {
         // Autoplay blocked
@@ -283,7 +316,7 @@ export function ReelResultPlayer({
       setDuration(main.duration);
     }
     if (raw && !main.paused) {
-      const target = Math.max(0, peakStart + main.currentTime);
+      const target = computeRawTarget(raw, peakStart, main.currentTime);
       if (Math.abs(raw.currentTime - target) > 0.2) {
         try {
           raw.currentTime = target;
@@ -303,7 +336,7 @@ export function ReelResultPlayer({
       setCurrentTime(t);
     }
     if (raw) {
-      raw.currentTime = Math.max(0, peakStart + t);
+      raw.currentTime = computeRawTarget(raw, peakStart, t);
     }
   };
 
@@ -415,7 +448,7 @@ export function ReelResultPlayer({
               focusMode === "safezone-share"
                 ? "max-w-[160px] sm:max-w-[195px]"
                 : focusMode === "watch-ab"
-                  ? "max-w-[168px] sm:max-w-[210px]"
+                  ? "max-w-[168px] sm:max-w-[244px]"
                   : ""
             }`
       }`}
@@ -425,6 +458,7 @@ export function ReelResultPlayer({
           ref={mainVideoRef}
           src={job.outputs.rendered_reel_url}
           crossOrigin="anonymous"
+          muted={isMuted || audioMode === "raw"}
           playsInline
           loop
           preload="auto"
@@ -433,10 +467,15 @@ export function ReelResultPlayer({
             setIsPlaying(true);
             const raw = rawAudioVideoRef.current;
             if (raw && mainVideoRef.current) {
-              raw.currentTime = Math.max(
-                0,
-                peakStart + mainVideoRef.current.currentTime
-              );
+              try {
+                raw.currentTime = computeRawTarget(
+                  raw,
+                  peakStart,
+                  mainVideoRef.current.currentTime
+                );
+              } catch {
+                // Ignore seek before metadata
+              }
               raw.play().catch(() => {});
             }
           }}
@@ -530,12 +569,12 @@ export function ReelResultPlayer({
       {/* Fullscreen Portal Chrome: Crisp Exit Button + Compact Bottom Controls */}
       {portalFs && (
         <>
-          <div className="fixed top-4 right-4 left-4 z-30 flex items-center justify-between gap-2 pointer-events-none">
-            <div className="glass-overlay-pill pointer-events-auto grid grid-cols-2 gap-1 rounded-full p-1">
+          <div className="fixed top-4 right-3 left-3 z-30 flex items-center justify-between gap-2 pointer-events-none sm:right-4 sm:left-4">
+            <div className="glass-overlay-pill pointer-events-auto inline-flex shrink-0 items-center gap-0.5 rounded-full p-1 sm:gap-1">
               <button
                 type="button"
                 onClick={() => setAudioMode("raw")}
-                className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer ${
+                className={`rounded-full px-2 py-1.5 text-[10px] font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer sm:px-2.5 sm:py-1 ${
                   audioMode === "raw"
                     ? "bg-[#FF4D1C] text-[#07070A]"
                     : "text-[#D1D5DB] hover:text-white"
@@ -546,7 +585,7 @@ export function ReelResultPlayer({
               <button
                 type="button"
                 onClick={() => setAudioMode("studio")}
-                className={`rounded-full px-2.5 py-1 text-[10px] font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer ${
+                className={`rounded-full px-2 py-1.5 text-[10px] font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer sm:px-2.5 sm:py-1 ${
                   audioMode === "studio"
                     ? "bg-[#D9FF00] text-[#07070A]"
                     : "text-[#D1D5DB] hover:text-white"
@@ -559,10 +598,10 @@ export function ReelResultPlayer({
             <button
               type="button"
               onClick={handleToggleFullscreen}
-              className="glass-overlay-pill pointer-events-auto inline-flex min-h-[44px] items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
+              className="glass-overlay-pill pointer-events-auto inline-flex min-h-[44px] shrink-0 items-center gap-1.5 rounded-full px-3 py-2 text-[11px] font-semibold whitespace-nowrap text-white hover:bg-white/20 cursor-pointer sm:px-4 sm:text-xs"
               aria-label="Exit Fullscreen"
             >
-              <Minimize2 className="pointer-events-none h-4 w-4" />
+              <Minimize2 className="pointer-events-none h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
               <span>Exit Fullscreen</span>
             </button>
           </div>
@@ -588,6 +627,7 @@ export function ReelResultPlayer({
                 step={0.05}
                 value={currentTime}
                 onChange={handleSeek}
+                aria-label="Seek reel playback"
                 className="h-1 min-w-0 flex-1 accent-[#D9FF00] cursor-pointer"
               />
               <span className="font-mono-tech text-[11px] text-[#D1D5DB]">
@@ -707,7 +747,7 @@ export function ReelResultPlayer({
                 focusMode === "safezone-share"
                   ? "max-w-[160px] sm:max-w-[195px]"
                   : focusMode === "watch-ab"
-                    ? "max-w-[168px] sm:max-w-[210px]"
+                    ? "max-w-[168px] sm:max-w-[244px]"
                     : ""
               }`}
             >
@@ -742,6 +782,7 @@ export function ReelResultPlayer({
             step={0.05}
             value={currentTime}
             onChange={handleSeek}
+            aria-label="Seek reel playback"
             className="h-1 min-w-0 flex-1 accent-[#D9FF00] cursor-pointer"
           />
           <span className="font-mono-tech text-[11px] text-[#9CA3AF]">
@@ -789,7 +830,7 @@ export function ReelResultPlayer({
       {/* Minimal Focused Actions Panel */}
       {focusMode === "watch-ab" ? (
         <div className="w-full space-y-2.5">
-          {justUnlocked && (
+          {justUnlocked && !needsReview && (
             <div className="flex items-center gap-2 rounded-xl border border-[#D9FF00]/50 bg-[#D9FF00]/10 px-3 py-2 text-xs font-semibold text-[#D9FF00]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>Cleared by Artist Desk! HD download &amp; delivery unlocked live.</span>
@@ -981,9 +1022,9 @@ export function ReelResultPlayer({
               </div>
             )}
             <div className="flex items-center justify-between text-[#9CA3AF]">
-              <span>Score / Sync Lock</span>
+              <span>Viral Score · Sync</span>
               <span className="font-mono-tech text-[#F7F7F2]">
-                {job.video_analysis.viral_score} •{" "}
+                {job.video_analysis.viral_score}/100 ·{" "}
                 {syncStatus === "outside_preview_window" ||
                 syncStatus === "eq_original" ||
                 job.meta?.audio_mode === "eq_master"
@@ -998,8 +1039,7 @@ export function ReelResultPlayer({
               </div>
             )}
             <div className="font-mono-tech truncate text-[10px] text-[#00E5FF]">
-              {job.meta?.mastering_chain ??
-                "highpass+acompressor+loudnorm+alimiter"}
+              {formatMasteringChain(job.meta?.mastering_chain)}
             </div>
 
             <div className="flex items-center gap-2 pt-1">

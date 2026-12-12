@@ -16,12 +16,15 @@ import {
   Loader2,
   Music,
   QrCode,
+  Radio,
+  Send,
   SlidersHorizontal,
   Sparkles,
   Upload,
   Waves,
 } from "lucide-react";
 import type { ArtistSetting, ClipJob, SupercutRecord } from "@/lib/schema";
+import type { FeedTab } from "@/lib/social/schema";
 import type { StageTimetable } from "@/lib/timetable";
 import type { SystemStatusSnapshot } from "@/lib/server-bootstrap";
 import {
@@ -112,6 +115,21 @@ const SupercutModal = dynamic(
     import("@/components/war-room/SupercutModal").then((m) => m.SupercutModal),
   { ssr: false }
 );
+const SocialFeedView = dynamic(
+  () =>
+    import("@/components/feed/SocialFeedView").then((m) => m.SocialFeedView),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="fixed inset-0 z-30 flex flex-col items-center justify-center gap-3 bg-[#07070A] text-[#F7F7F2]">
+        <Loader2 className="h-7 w-7 animate-spin text-[#00E5FF]" />
+        <span className="font-mono-tech text-xs tracking-[0.2em] uppercase text-[#9CA3AF]">
+          Entering Pulse Feed...
+        </span>
+      </div>
+    ),
+  }
+);
 
 interface EncoreCutSolarAppProps {
   timetable: StageTimetable;
@@ -122,6 +140,8 @@ interface EncoreCutSolarAppProps {
   initialStageQr?: string;
   initialPlanet?: PlanetId | null;
   initialMoon?: MoonId | null;
+  initialFeedTab?: FeedTab;
+  initialFocusPostId?: string | null;
 }
 
 const PROCESSING_STEPS = [
@@ -155,12 +175,32 @@ export function EncoreCutSolarApp({
   initialStageQr = "main_stage",
   initialPlanet = null,
   initialMoon = null,
+  initialFeedTab,
+  initialFocusPostId = null,
 }: EncoreCutSolarAppProps) {
   // === SOLAR SYSTEM NAVIGATION STATE ===
   const [activePlanet, setActivePlanet] = useState<PlanetId | null>(
     initialPlanet
   );
   const [activeMoon, setActiveMoon] = useState<MoonId | null>(initialMoon);
+  const [feedInitialTab, setFeedInitialTab] = useState<FeedTab>(
+    initialFeedTab ?? (initialMoon === "following" ? "following" : "foryou")
+  );
+  const [feedFocusPostId, setFeedFocusPostId] = useState<string | null>(
+    initialFocusPostId
+  );
+  const [feedOpenComposer, setFeedOpenComposer] = useState<boolean>(
+    initialMoon === "post-reel"
+  );
+  const [feedPostCount, setFeedPostCount] = useState<number | null>(null);
+  const [quickPublishCaption, setQuickPublishCaption] = useState("");
+  const [quickPublishing, setQuickPublishing] = useState(false);
+  const [quickPublishedByJob, setQuickPublishedByJob] = useState<
+    Record<string, string>
+  >({});
+  const [quickPublishError, setQuickPublishError] = useState<string | null>(
+    null
+  );
 
   // === REALTIME WAR ROOM & JOB STATE ===
   const [jobs, setJobs] = useState<ClipJob[]>(initialJobs);
@@ -331,12 +371,20 @@ export function EncoreCutSolarApp({
     [activeCinemaJobId, playableJobs]
   );
 
+  // Reset stale quick-publish errors & draft caption whenever the user switches Cinema reels
+  useEffect(() => {
+    setQuickPublishError(null);
+    setQuickPublishCaption("");
+  }, [activeCinemaJob?.job_id]);
+
   const pendingReviewCount = useMemo(
     () =>
       activeJobs.filter(
         (j) =>
-          j.status === "needs_review" ||
-          j.outputs.artist_approval === "pending_review"
+          j.status !== "processing" &&
+          j.status !== "failed" &&
+          (j.status === "needs_review" ||
+            j.outputs.artist_approval === "pending_review")
       ).length,
     [activeJobs]
   );
@@ -344,7 +392,10 @@ export function EncoreCutSolarApp({
   const optedInCount = useMemo(
     () =>
       activeJobs.filter(
-        (j) => j.fan.ugc_consent && Boolean(j.fan.contact.trim())
+        (j) =>
+          j.status !== "failed" &&
+          j.fan.ugc_consent &&
+          Boolean(j.fan.contact.trim())
       ).length,
     [activeJobs]
   );
@@ -491,6 +542,9 @@ export function EncoreCutSolarApp({
       }
 
       if (e.key === "Escape") {
+        if (activePlanet === "feed") {
+          return;
+        }
         if (qrOpen) {
           setQrOpen(false);
           return;
@@ -509,6 +563,7 @@ export function EncoreCutSolarApp({
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [
+    activePlanet,
     activeSupercut,
     handleStepBack,
     inspectedJob,
@@ -543,15 +598,142 @@ export function EncoreCutSolarApp({
   );
 
   // === NAVIGATION HANDLERS ===
-  const handleSelectPlanet = useCallback((planet: PlanetId | null) => {
-    setActivePlanet(planet);
-    setActiveMoon(null);
+  const clearFeedUrlParams = useCallback(() => {
+    if (
+      typeof window !== "undefined" &&
+      (window.location.search.includes("planet=feed") ||
+        window.location.search.includes("post=") ||
+        window.location.search.includes("tab=") ||
+        window.location.search.includes("moon="))
+    ) {
+      const basePath = window.location.pathname || "/";
+      window.history.replaceState({}, "", basePath);
+    }
   }, []);
 
-  const handleSelectMoon = useCallback((planet: PlanetId, moon: MoonId) => {
-    setActivePlanet(planet);
-    setActiveMoon(moon);
-  }, []);
+  const syncFeedUrl = useCallback(
+    (opts: { tab?: FeedTab; moon?: MoonId | null; postId?: string | null }) => {
+      if (typeof window === "undefined") return;
+      const params = new URLSearchParams();
+      params.set("planet", "feed");
+      if (opts.postId) {
+        params.set("post", opts.postId);
+      } else if (opts.moon === "post-reel") {
+        params.set("moon", "post-reel");
+      } else if (opts.tab === "following" || opts.moon === "following") {
+        params.set("tab", "following");
+      } else if (opts.tab === "trending") {
+        params.set("tab", "trending");
+      }
+      const basePath = window.location.pathname || "/";
+      window.history.replaceState({}, "", `${basePath}?${params.toString()}`);
+    },
+    []
+  );
+
+  const handleSelectPlanet = useCallback(
+    (planet: PlanetId | null) => {
+      if (planet === "feed") {
+        setFeedInitialTab("foryou");
+        setFeedFocusPostId(null);
+        setFeedOpenComposer(false);
+        setActivePlanet("feed");
+        setActiveMoon("for-you");
+        syncFeedUrl({ tab: "foryou", moon: "for-you" });
+        return;
+      }
+      clearFeedUrlParams();
+      setActivePlanet(planet);
+      setActiveMoon(null);
+    },
+    [clearFeedUrlParams, syncFeedUrl]
+  );
+
+  const handleSelectMoon = useCallback(
+    (planet: PlanetId, moon: MoonId) => {
+      if (planet === "feed") {
+        const nextTab: FeedTab = moon === "following" ? "following" : "foryou";
+        setFeedInitialTab(nextTab);
+        setFeedFocusPostId(null);
+        setFeedOpenComposer(moon === "post-reel");
+        setActivePlanet("feed");
+        setActiveMoon(moon);
+        syncFeedUrl({ tab: nextTab, moon });
+        return;
+      }
+      clearFeedUrlParams();
+      setActivePlanet(planet);
+      setActiveMoon(moon);
+    },
+    [clearFeedUrlParams, syncFeedUrl]
+  );
+
+  const handleBackFromFeed = useCallback(() => {
+    setActivePlanet(null);
+    setActiveMoon(null);
+    setFeedFocusPostId(null);
+    setFeedOpenComposer(false);
+    clearFeedUrlParams();
+  }, [clearFeedUrlParams]);
+
+  const handleQuickPublishToFeed = async (job: ClipJob) => {
+    setQuickPublishing(true);
+    setQuickPublishError(null);
+    try {
+      const res = await fetch("/api/social/posts", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          jobId: job.job_id,
+          caption: quickPublishCaption.trim(),
+          audioModeBadge:
+            job.meta?.audio_mode === "eq_master" ? "RAW MIC" : "STUDIO MASTER",
+        }),
+      });
+      const data = (await res.json()) as {
+        post?: { id: string };
+        error?: string;
+      };
+      if (!res.ok || !data.post) {
+        throw new Error(data.error || "Could not publish to Pulse Feed.");
+      }
+      const publishedPostId = data.post.id;
+      setQuickPublishedByJob((prev) => ({
+        ...prev,
+        [job.job_id]: publishedPostId,
+      }));
+      setJobs((prev) =>
+        prev.map((j) =>
+          j.job_id === job.job_id
+            ? {
+                ...j,
+                meta: { ...(j.meta ?? {}), social_post_id: publishedPostId },
+              }
+            : j
+        )
+      );
+      setQuickPublishCaption("");
+      setFeedPostCount((c) => (c !== null ? c + 1 : null));
+    } catch (err) {
+      setQuickPublishError(
+        err instanceof Error ? err.message : "Could not publish to Pulse Feed."
+      );
+    } finally {
+      setQuickPublishing(false);
+    }
+  };
+
+  const handleOpenPostInFeed = useCallback(
+    (postId: string) => {
+      setFeedInitialTab("foryou");
+      setFeedOpenComposer(false);
+      setFeedFocusPostId(postId);
+      setActivePlanet("feed");
+      setActiveMoon("for-you");
+      syncFeedUrl({ postId });
+    },
+    [syncFeedUrl]
+  );
 
   // === STAGE & SLOT HANDLERS ===
   const handleSelectSlot = (slotId: string, nextStageQr: string) => {
@@ -560,13 +742,22 @@ export function EncoreCutSolarApp({
     setUploadedFiles([]);
     setSelectedCatalogTrack(null);
     setStudioAudioFile(null);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setRenderError(null);
   };
 
   const handleFilesSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const list = Array.from(files).slice(0, 3);
-    setUploadedFiles(list);
+    const validVideos = Array.from(files).filter(
+      (f) =>
+        f.type.startsWith("video/") ||
+        /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name)
+    );
+    if (validVideos.length === 0) {
+      setRenderError("Please select a video file (MP4, MOV, or WebM).");
+      return;
+    }
+    setUploadedFiles(validVideos.slice(0, 3));
     setRenderError(null);
   };
 
@@ -672,8 +863,14 @@ export function EncoreCutSolarApp({
 
   // === WAR ROOM HANDLERS ===
   const warRoomArtists = useMemo(() => {
-    const s = new Set(activeJobs.map((j) => j.audio_match.artist));
-    return ["ALL", ...Array.from(s)];
+    const map = new Map<string, string>();
+    for (const j of activeJobs) {
+      const name = j.audio_match.artist.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!map.has(key)) map.set(key, name);
+    }
+    return ["ALL", ...Array.from(map.values())];
   }, [activeJobs]);
 
   const warRoomSponsors = useMemo(() => {
@@ -687,7 +884,11 @@ export function EncoreCutSolarApp({
   const filteredWarRoomJobs = useMemo(() => {
     return activeJobs
       .filter((j) => {
-        if (artistFilter !== "ALL" && j.audio_match.artist !== artistFilter) {
+        if (
+          artistFilter !== "ALL" &&
+          j.audio_match.artist.trim().toLowerCase() !==
+            artistFilter.trim().toLowerCase()
+        ) {
           return false;
         }
         if (
@@ -727,6 +928,15 @@ export function EncoreCutSolarApp({
     selectedTrackKey !== "MISMATCH";
 
   const toggleSelectClip = (jobId: string) => {
+    const target = activeJobs.find((j) => j.job_id === jobId);
+    if (
+      !target ||
+      target.status === "processing" ||
+      target.status === "failed" ||
+      !target.outputs.rendered_reel_url
+    ) {
+      return;
+    }
     setStitchError(null);
     setSelectedIds((prev) =>
       prev.includes(jobId)
@@ -770,23 +980,27 @@ export function EncoreCutSolarApp({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ artist, manual_review_required: nextVal }),
     });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        artist?: ArtistSetting;
-        setting?: ArtistSetting;
-      };
-      const updated = data.artist ?? data.setting;
-      if (!updated?.artist) return;
-      setArtists((prev) => {
-        const idx = prev.findIndex(
-          (a) => a.artist.toLowerCase() === updated.artist.toLowerCase()
-        );
-        if (idx === -1) return [...prev, updated];
-        const next = [...prev];
-        next[idx] = updated;
-        return next;
-      });
+    // Non-OK responses must throw so the caller's error banner can show them —
+    // silently ignoring left the operator thinking the toggle did nothing.
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error ?? "Action failed");
     }
+    const data = (await res.json()) as {
+      artist?: ArtistSetting;
+      setting?: ArtistSetting;
+    };
+    const updated = data.artist ?? data.setting;
+    if (!updated?.artist) return;
+    setArtists((prev) => {
+      const idx = prev.findIndex(
+        (a) => a.artist.toLowerCase() === updated.artist.toLowerCase()
+      );
+      if (idx === -1) return [...prev, updated];
+      const next = [...prev];
+      next[idx] = updated;
+      return next;
+    });
   };
 
   const handleModerationAction = async (
@@ -798,12 +1012,16 @@ export function EncoreCutSolarApp({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { job: ClipJob };
-      setJobs((prev) => upsertJob(prev, data.job));
-      if (action === "reject") {
-        setSelectedIds((prev) => prev.filter((id) => id !== jobId));
-      }
+    if (!res.ok) {
+      // Surface failures (500 / vanished job / network JSON error) to the caller,
+      // whose try/catch renders the error banner in the War Room.
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error ?? "Action failed");
+    }
+    const data = (await res.json()) as { job: ClipJob };
+    setJobs((prev) => upsertJob(prev, data.job));
+    if (action === "reject") {
+      setSelectedIds((prev) => prev.filter((id) => id !== jobId));
     }
   };
 
@@ -827,12 +1045,14 @@ export function EncoreCutSolarApp({
         pendingReviewCount > 0
           ? `${activeJobs.length} CLIPS · ${pendingReviewCount} REVIEW`
           : `${activeJobs.length} CLIPS`,
+      feed: feedPostCount !== null ? `${feedPostCount} DROPS` : "LIVE",
     }),
     [
       activeCinemaJob,
       activeJobs.length,
       activeStage,
       audioMode,
+      feedPostCount,
       isRendering,
       pendingReviewCount,
       playableJobs.length,
@@ -872,6 +1092,7 @@ export function EncoreCutSolarApp({
 
   const isCaptureWorkspace =
     activeMoon === "sample-clips" || activeMoon === "upload-video";
+  const isFeedOpen = activePlanet === "feed";
 
   const adapterPills = useMemo(
     () =>
@@ -907,9 +1128,11 @@ export function EncoreCutSolarApp({
         externalAudioEnergyRef={labAudioEnergyRef}
         planetBadges={planetBadges}
         moonBadges={moonBadges}
+        paused={isFeedOpen}
       />
 
       {/* BORDERLESS TOP-LEFT NAVIGATION & ALWAYS-VISIBLE ← BACK CONTROL */}
+      {!isFeedOpen && (
       <header className="pointer-events-none fixed top-5 right-5 left-5 z-40 flex items-start justify-between gap-4">
         <nav
           aria-label="Solar System Navigation"
@@ -1045,15 +1268,16 @@ export function EncoreCutSolarApp({
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] -mr-2.5 -mt-2.5 items-center justify-center gap-1.5 rounded-full font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer sm:mr-0 sm:mt-0 sm:min-h-0 sm:min-w-0 sm:rounded-none"
               aria-label="Open Stage QR Code"
             >
-              <QrCode className="h-3.5 w-3.5" />
+              <QrCode className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
               <span className="hidden sm:inline">QR</span>
             </button>
           </div>
         )}
       </header>
+      )}
 
       {/* EDITORIAL HERO VALUE PROP + 1-CLICK CTAs IN SOLAR SYSTEM OVERVIEW */}
       {!activePlanet && (
@@ -1103,7 +1327,7 @@ export function EncoreCutSolarApp({
         </div>
       )}
 
-      {activePlanetCfg && !activeMoon && (
+      {!isFeedOpen && activePlanetCfg && !activeMoon && (
         <div className="pointer-events-none fixed right-0 bottom-20 left-0 z-20 flex flex-col items-center gap-1 px-4 text-center">
           <div
             className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase"
@@ -1127,6 +1351,7 @@ export function EncoreCutSolarApp({
       )}
 
       {/* ALWAYS-ACCESSIBLE 1-CLICK PIPELINE STEPPER (NEVER CHASE MOVING 3D ORBS ON STAGE) */}
+      {!isFeedOpen && (
       <nav
         aria-label="Quick Pipeline Stepper"
         className={`pointer-events-auto fixed bottom-4 z-25 transition-all ${
@@ -1150,12 +1375,15 @@ export function EncoreCutSolarApp({
                     handleSelectPlanet(planet.id);
                   }
                 }}
+                aria-label={`${planet.code} ${planet.label}`}
+                title={`${planet.code} ${planet.label}`}
+                data-stepper-planet={planet.id}
                 style={
                   isCurrent
                     ? { backgroundColor: planet.accent, color: "#07070A" }
                     : undefined
                 }
-                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono-tech text-[10px] font-bold tracking-[0.12em] uppercase transition-all cursor-pointer ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 font-mono-tech text-[9px] font-bold tracking-[0.08em] uppercase transition-all cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[10px] sm:tracking-[0.12em] ${
                   isCurrent
                     ? ""
                     : "text-[#9CA3AF] hover:bg-white/[0.06] hover:text-[#F7F7F2]"
@@ -1166,21 +1394,49 @@ export function EncoreCutSolarApp({
                 >
                   {planet.code}
                 </span>
+                <span className="sm:hidden">
+                  {planet.id === "capture"
+                    ? "Studio"
+                    : planet.id === "cinema"
+                      ? "Cinema"
+                      : planet.id === "feed"
+                        ? "Pulse"
+                        : "War Room"}
+                </span>
                 <span className="hidden sm:inline">
                   {planet.id === "capture"
                     ? "Capture & Sound"
                     : planet.id === "cinema"
                       ? "Cinema"
-                      : "War Room"}
+                      : planet.id === "feed"
+                        ? "Pulse Feed"
+                        : "War Room"}
                 </span>
               </button>
             );
           })}
         </div>
       </nav>
+      )}
+
+      {/* FULL-SCREEN 2D CROSS-PLATFORM VERTICAL PULSE FEED */}
+      {isFeedOpen && (
+        <div className="pulse-feed-enter fixed inset-0 z-30 bg-[#07070A]">
+          <SocialFeedView
+            key={`${feedInitialTab}-${feedFocusPostId ?? "default"}-${feedOpenComposer ? "post" : "view"}`}
+            initialTab={feedInitialTab}
+            initialFocusPostId={feedFocusPostId}
+            openComposerOnMount={feedOpenComposer}
+            jobs={jobs}
+            onBackToSolarSystem={handleBackFromFeed}
+            onGoToCapture={() => handleSelectMoon("capture", "sample-clips")}
+            onFeedCountChange={setFeedPostCount}
+          />
+        </div>
+      )}
 
       {/* SINGLE CLEAN EDGE-DOCKED WORKSPACE (BORDERLESS HAIRLINE PANEL — NEVER FLOATING POPUPS) */}
-      {activePlanetCfg && activeMoonCfg && (
+      {!isFeedOpen && activePlanetCfg && activeMoonCfg && (
         <aside
           data-moon-workspace={activeMoonCfg.id}
           className="pointer-events-auto fixed right-0 bottom-0 left-0 z-30 flex max-h-[62dvh] flex-col overflow-hidden border-t border-white/12 bg-[#06070C]/88 backdrop-blur-2xl md:top-0 md:right-0 md:bottom-0 md:left-auto md:max-h-none md:w-[min(500px,45vw)] md:border-t-0 md:border-l"
@@ -1241,17 +1497,16 @@ export function EncoreCutSolarApp({
                 PLANET 01: CAPTURE & UPLOAD — UNIFIED EFFORTLESS FLOW
                ============================================================ */}
             {isCaptureWorkspace && (
-              <form
-                id="capture-render-form"
-                onSubmit={handleRenderClip}
-                className="space-y-5"
-              >
+              <div className="space-y-5">
                 <input
                   ref={fileInputRef}
                   type="file"
                   accept="video/*"
                   multiple
-                  onChange={(e) => handleFilesSelected(e.target.files)}
+                  onChange={(e) => {
+                    handleFilesSelected(e.target.files);
+                    e.currentTarget.value = "";
+                  }}
                   className="hidden"
                 />
                 <input
@@ -1307,13 +1562,19 @@ export function EncoreCutSolarApp({
                     </div>
                     <div className="font-mono-tech text-[11px] text-[#9CA3AF]">
                       {uploadedFiles.length > 0
-                        ? `${(uploadedFiles[0].size / (1024 * 1024)).toFixed(2)} MB`
+                        ? `${(uploadedFiles[0].size / (1024 * 1024)).toFixed(2)} MB${uploadedFiles.length > 1 ? ` · +${uploadedFiles.length - 1} more clip${uploadedFiles.length > 2 ? "s" : ""}` : ""}`
                         : `${activeSlot?.venue ?? activeStage?.name ?? "Main Stage"} · ${activeSlot?.bpm ?? 118} BPM`}
                     </div>
                     {uploadedFiles.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setUploadedFiles([])}
+                        onClick={() => {
+                          setUploadedFiles([]);
+                          if (fileInputRef.current) {
+                            fileInputRef.current.value = "";
+                          }
+                          setRenderError(null);
+                        }}
                         className="font-mono-tech text-[10px] font-bold uppercase text-[#FF4D1C] hover:underline cursor-pointer"
                       >
                         Remove File
@@ -1676,6 +1937,10 @@ export function EncoreCutSolarApp({
                           ? uploadedFiles[0].name
                           : detectedTrack
                     }
+                    isCustomAutoDetect={
+                      uploadedFiles.length > 0 && !selectedCatalogTrack
+                    }
+                    studioFallbackLabel={`${activeSlot?.artist ?? "The Motans"} — ${activeSlot?.track_title ?? "Weekend"}`}
                     energyRef={labAudioEnergyRef}
                   />
                 </div>
@@ -1703,7 +1968,10 @@ export function EncoreCutSolarApp({
                     <input
                       type="checkbox"
                       checked={ugcConsent}
-                      onChange={(e) => setUgcConsent(e.target.checked)}
+                      onChange={(e) => {
+                        setUgcConsent(e.target.checked);
+                        if (e.target.checked) setRenderError(null);
+                      }}
                       className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#D9FF00]"
                     />
                     <span>
@@ -1712,7 +1980,7 @@ export function EncoreCutSolarApp({
                     </span>
                   </label>
                 </div>
-              </form>
+              </div>
             )}
 
             {/* ============================================================
@@ -1764,7 +2032,7 @@ export function EncoreCutSolarApp({
                   <div className="space-y-4 py-2">
                     <div className="text-center">
                       <div className="font-mono-tech text-[10px] font-bold tracking-[0.24em] uppercase text-[#D9FF00]">
-                        FFMPEG 9:16 MASTER PIPELINE
+                        9:16 STUDIO MASTER PIPELINE
                       </div>
                       <h3 className="mt-1 text-base font-bold text-[#F7F7F2]">
                         {liveStageHeadline}
@@ -1773,8 +2041,16 @@ export function EncoreCutSolarApp({
                     <PhaseLockVisualizer
                       elapsedSec={renderElapsedSec}
                       syncOffsetSec={activeSlot?.default_sync_offset_sec ?? 4.2}
-                      artistHint={detectedArtist}
-                      trackHint={detectedTrack}
+                      artistHint={
+                        uploadedFiles.length > 0 && !selectedCatalogTrack
+                          ? "Custom Concert Clip"
+                          : detectedArtist
+                      }
+                      trackHint={
+                        uploadedFiles.length > 0 && !selectedCatalogTrack
+                          ? uploadedFiles[0].name
+                          : detectedTrack
+                      }
                       stageTag={activeStage?.name ?? "Main Stage"}
                       liveJob={liveRenderJob}
                     />
@@ -1784,7 +2060,7 @@ export function EncoreCutSolarApp({
                         onClick={resolveFallbackReel}
                         className="font-mono-tech text-[10px] tracking-[0.16em] uppercase text-[#9CA3AF] hover:text-[#D9FF00] cursor-pointer"
                       >
-                        Instant Stage Fallback (Ctrl+Shift+F)
+                        Preview Latest Ready Reel (Ctrl+Shift+F)
                       </button>
                     </div>
                   </div>
@@ -1840,6 +2116,80 @@ export function EncoreCutSolarApp({
                       }
                       onAudioSourceChange={handleAudioSourceChange}
                     />
+
+                    {/* 1-Click Publish to Pulse Feed Bar */}
+                    <div className="space-y-2.5 border-t border-white/10 pt-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-1.5 font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#00E5FF]">
+                          <Radio className="h-3.5 w-3.5" />
+                          <span>Pulse Feed Drop</span>
+                        </span>
+                        {(quickPublishedByJob[activeCinemaJob.job_id] ||
+                          activeCinemaJob.meta?.social_post_id) && (
+                          <span className="font-mono-tech text-[9px] font-bold uppercase text-[#D9FF00]">
+                            Published
+                          </span>
+                        )}
+                      </div>
+
+                      {quickPublishedByJob[activeCinemaJob.job_id] ||
+                      activeCinemaJob.meta?.social_post_id ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenPostInFeed(
+                              quickPublishedByJob[activeCinemaJob.job_id] ||
+                                activeCinemaJob.meta!.social_post_id!
+                            )
+                          }
+                          className="flex w-full items-center justify-between gap-2 rounded-full border border-[#00E5FF]/55 bg-[#00E5FF]/12 px-4 py-2.5 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] transition-colors hover:bg-[#00E5FF]/22 cursor-pointer"
+                        >
+                          <span>View Your Post in Pulse Feed</span>
+                          <ArrowRight className="h-4 w-4 shrink-0" />
+                        </button>
+                      ) : (
+                        <div className="space-y-2">
+                          <input
+                            type="text"
+                            maxLength={280}
+                            value={quickPublishCaption}
+                            onChange={(e) => {
+                              setQuickPublishCaption(e.target.value);
+                              if (quickPublishError) setQuickPublishError(null);
+                            }}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" && !quickPublishing) {
+                                e.preventDefault();
+                                void handleQuickPublishToFeed(activeCinemaJob);
+                              }
+                            }}
+                            placeholder="Add a caption for Pulse Feed (optional)..."
+                            aria-label="Pulse Feed caption"
+                            className="w-full border-b border-white/18 bg-transparent py-1.5 text-[16px] text-[#F7F7F2] placeholder:text-[#636878] focus:border-[#00E5FF] focus:outline-none sm:text-xs"
+                          />
+                          {quickPublishError && (
+                            <p className="text-[11px] text-[#FF4D1C]">
+                              {quickPublishError}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            disabled={quickPublishing}
+                            onClick={() =>
+                              void handleQuickPublishToFeed(activeCinemaJob)
+                            }
+                            className="flex w-full items-center justify-center gap-2 rounded-full border border-[#D9FF00]/55 bg-[#D9FF00]/12 px-4 py-2.5 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#D9FF00] transition-colors hover:bg-[#D9FF00] hover:text-[#07070A] disabled:opacity-50 cursor-pointer"
+                          >
+                            {quickPublishing ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" />
+                            )}
+                            <span>Publish to Pulse Feed</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </>
                 ) : (
                   <div className="space-y-3 py-8 text-center">
@@ -1867,13 +2217,56 @@ export function EncoreCutSolarApp({
             {activeMoon === "safezone-share" && (
               <div className="space-y-3">
                 {activeCinemaJob ? (
-                  <ReelResultPlayer
-                    key={`share-${activeCinemaJob.job_id}`}
-                    job={activeCinemaJob}
-                    focusMode="safezone-share"
-                    onReset={() => handleSelectMoon("capture", "sample-clips")}
-                    onAudioSourceChange={handleAudioSourceChange}
-                  />
+                  <>
+                    <ReelResultPlayer
+                      key={`share-${activeCinemaJob.job_id}`}
+                      job={activeCinemaJob}
+                      focusMode="safezone-share"
+                      onReset={() => handleSelectMoon("capture", "sample-clips")}
+                      onAudioSourceChange={handleAudioSourceChange}
+                    />
+                    <div className="border-t border-white/10 pt-3">
+                      {quickPublishedByJob[activeCinemaJob.job_id] ||
+                      activeCinemaJob.meta?.social_post_id ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleOpenPostInFeed(
+                              quickPublishedByJob[activeCinemaJob.job_id] ||
+                                activeCinemaJob.meta!.social_post_id!
+                            )
+                          }
+                          className="flex w-full items-center justify-between gap-2 rounded-full border border-[#00E5FF]/55 bg-[#00E5FF]/12 px-4 py-2.5 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] transition-colors hover:bg-[#00E5FF]/22 cursor-pointer"
+                        >
+                          <span>View in Pulse Feed</span>
+                          <ArrowRight className="h-4 w-4 shrink-0" />
+                        </button>
+                      ) : (
+                        <div className="space-y-2">
+                          {quickPublishError && (
+                            <p className="text-[11px] text-[#FF4D1C]">
+                              {quickPublishError}
+                            </p>
+                          )}
+                          <button
+                            type="button"
+                            disabled={quickPublishing}
+                            onClick={() =>
+                              void handleQuickPublishToFeed(activeCinemaJob)
+                            }
+                            className="flex w-full items-center justify-center gap-2 rounded-full border border-[#D9FF00]/55 bg-[#D9FF00]/12 px-4 py-2.5 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#D9FF00] transition-colors hover:bg-[#D9FF00] hover:text-[#07070A] disabled:opacity-50 cursor-pointer"
+                          >
+                            {quickPublishing ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Send className="h-3.5 w-3.5" />
+                            )}
+                            <span>Publish to Pulse Feed</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </>
                 ) : (
                   <div className="py-8 text-center text-sm text-[#9CA3AF]">
                     Render a reel first from Capture &amp; Upload to inspect
@@ -1971,11 +2364,17 @@ export function EncoreCutSolarApp({
                 )}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {filteredWarRoomJobs.map((job) => {
+                  {filteredWarRoomJobs.map((job, idx) => {
                     const isChecked = selectedIds.includes(job.job_id);
+                    const canMixClip =
+                      job.status !== "processing" &&
+                      job.status !== "failed" &&
+                      Boolean(job.outputs.rendered_reel_url);
                     const needsReview =
-                      job.status === "needs_review" ||
-                      job.outputs.artist_approval === "pending_review";
+                      job.status !== "processing" &&
+                      job.status !== "failed" &&
+                      (job.status === "needs_review" ||
+                        job.outputs.artist_approval === "pending_review");
                     return (
                       <article
                         key={job.job_id}
@@ -1992,7 +2391,7 @@ export function EncoreCutSolarApp({
                               muted
                               loop
                               playsInline
-                              preload="metadata"
+                              preload={idx < 8 ? "metadata" : "none"}
                               onMouseEnter={(e) => {
                                 e.currentTarget.play().catch(() => {});
                               }}
@@ -2003,16 +2402,25 @@ export function EncoreCutSolarApp({
                             />
                           ) : (
                             <div className="flex h-full items-center justify-center font-mono-tech text-[10px] text-[#9CA3AF]">
-                              PROCESSING
+                              {job.status === "failed"
+                                ? "FAILED"
+                                : "PROCESSING"}
                             </div>
                           )}
 
-                          <label className="absolute top-2 left-2 flex items-center gap-1 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer">
+                          <label
+                            className={`absolute top-2 left-2 flex items-center gap-1 bg-black/75 px-2 py-0.5 text-[10px] font-semibold ${
+                              canMixClip
+                                ? "text-white cursor-pointer"
+                                : "text-[#636878] cursor-not-allowed opacity-60"
+                            }`}
+                          >
                             <input
                               type="checkbox"
                               checked={isChecked}
+                              disabled={!canMixClip}
                               onChange={() => toggleSelectClip(job.job_id)}
-                              className="h-3 w-3 accent-[#D9FF00]"
+                              className="h-3 w-3 accent-[#D9FF00] disabled:cursor-not-allowed"
                             />
                             <span>Mix</span>
                           </label>
@@ -2096,8 +2504,8 @@ export function EncoreCutSolarApp({
               )}
 
               <button
-                type="submit"
-                form="capture-render-form"
+                type="button"
+                onClick={() => void handleRenderClip()}
                 disabled={isRendering}
                 className="liquid-cta flex w-full items-center justify-center gap-2 py-3 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-50"
               >

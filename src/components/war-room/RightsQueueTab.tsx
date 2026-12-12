@@ -26,17 +26,26 @@ export function RightsQueueTab({
 }: RightsQueueTabProps) {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [busyArtist, setBusyArtist] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const reviewQueue = jobs.filter(
     (j) =>
-      j.status === "needs_review" ||
-      (j.outputs.artist_approval === "pending_review" && !j.meta?.rejected)
+      !j.meta?.rejected &&
+      j.status !== "processing" &&
+      j.status !== "failed" &&
+      (j.status === "needs_review" ||
+        j.outputs.artist_approval === "pending_review")
   );
 
   const handleArtistToggle = async (artist: ArtistSetting) => {
     setBusyArtist(artist.artist);
+    setActionError(null);
     try {
       await onToggleArtistReview(artist.artist, !artist.manual_review_required);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to update artist approval rule."
+      );
     } finally {
       setBusyArtist(null);
     }
@@ -44,8 +53,13 @@ export function RightsQueueTab({
 
   const handleAction = async (jobId: string, action: "approve" | "reject") => {
     setBusyId(jobId);
+    setActionError(null);
     try {
       await onModerationAction(jobId, action);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Failed to update clip moderation state."
+      );
     } finally {
       setBusyId(null);
     }
@@ -53,6 +67,14 @@ export function RightsQueueTab({
 
   return (
     <div className={compact ? "space-y-5" : "space-y-8"}>
+      {actionError && (
+        <div
+          role="alert"
+          className="rounded-2xl border border-[#FB7185]/45 bg-[#FB7185]/12 px-4 py-2.5 text-xs text-[#FDA4AF]"
+        >
+          {actionError}
+        </div>
+      )}
       {/* Artist Approval Rules */}
       <section className={`glass-panel ${compact ? "p-4 sm:p-5" : "p-6"}`}>
         <div className={compact ? "mb-3.5" : "mb-5"}>
@@ -109,8 +131,8 @@ export function RightsQueueTab({
                   aria-label={`Toggle manual review for ${art.artist}`}
                 >
                   <span
-                    className={`block h-4 w-4 rounded-full bg-white transition-transform ${
-                      active ? "translate-x-5.5" : "translate-x-0.5"
+                    className={`block h-5 w-5 rounded-full bg-white transition-transform ${
+                      active ? "translate-x-[22px]" : "translate-x-0.5"
                     }`}
                   />
                 </button>

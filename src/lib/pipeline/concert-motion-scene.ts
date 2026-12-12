@@ -36,6 +36,8 @@ const THEME_HASH = crypto
   .digest("hex")
   .slice(0, 10);
 
+const inFlightSceneRenders = new Map<string, Promise<string>>();
+
 /**
  * Generates (or reuses cached) 24fps beat-reactive animated dancing-crowd + custom artist
  * motion-graphic 1080x1920 concert video when no user upload, custom MP4, or stock MP4 exists.
@@ -47,6 +49,7 @@ export async function generateAnimatedConcertScene(
   const durationSec = Math.max(8, Math.min(25, params.durationSec ?? 14));
 
   if (params.outputPath) {
+    fs.mkdirSync(path.dirname(params.outputPath), { recursive: true });
     await renderAnimatedConcertSceneMp4({
       ffmpegBin: ffmpeg,
       artist: params.artist,
@@ -82,19 +85,49 @@ export async function generateAnimatedConcertScene(
     return cachedPath;
   }
 
-  await renderAnimatedConcertSceneMp4({
-    ffmpegBin: ffmpeg,
-    artist: params.artist,
-    trackTitle: params.trackTitle,
-    stageTag: params.stageTag ?? "MAIN STAGE",
-    sponsors: params.sponsors,
-    durationSec,
-    outputPath: cachedPath,
-    width: 1080,
-    height: 1920,
-    fps: 24,
-    loopSeconds: 2,
-  });
+  const existingRender = inFlightSceneRenders.get(cachedPath);
+  if (existingRender) {
+    return existingRender;
+  }
 
-  return cachedPath;
+  const renderPromise = (async () => {
+    const tmpOutputPath = path.join(
+      SCENE_CACHE_DIR,
+      `${artistSlug}-${THEME_HASH}-${trackHash}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp.mp4`
+    );
+    try {
+      await renderAnimatedConcertSceneMp4({
+        ffmpegBin: ffmpeg,
+        artist: params.artist,
+        trackTitle: params.trackTitle,
+        stageTag: params.stageTag ?? "MAIN STAGE",
+        sponsors: params.sponsors,
+        durationSec,
+        outputPath: tmpOutputPath,
+        width: 1080,
+        height: 1920,
+        fps: 24,
+        loopSeconds: 2,
+      });
+
+      try {
+        fs.renameSync(tmpOutputPath, cachedPath);
+      } catch {
+        if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 100_000) {
+          fs.rmSync(tmpOutputPath, { force: true });
+        } else {
+          fs.copyFileSync(tmpOutputPath, cachedPath);
+          fs.rmSync(tmpOutputPath, { force: true });
+        }
+      }
+
+      return cachedPath;
+    } finally {
+      fs.rmSync(tmpOutputPath, { force: true });
+      inFlightSceneRenders.delete(cachedPath);
+    }
+  })();
+
+  inFlightSceneRenders.set(cachedPath, renderPromise);
+  return renderPromise;
 }

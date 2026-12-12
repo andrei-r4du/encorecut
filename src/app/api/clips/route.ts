@@ -1,10 +1,23 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FanChannelSchema } from "@/lib/schema";
-import { listClipJobs } from "@/lib/store";
+import { listClipJobs, updateClipJob } from "@/lib/store";
 import { processClipSubmission } from "@/lib/pipeline/orchestrator";
+import { getSessionFromRequest } from "@/lib/social/auth";
+import { createSocialPost } from "@/lib/social/store";
+import { AudioModeBadgeSchema, type AudioModeBadge } from "@/lib/social/schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+// Upload size caps: route handlers do not apply the Pages-API 4MB limit, so
+// without these a single multi-GB body would be buffered in RAM (OOM / trivial DoS).
+const MAX_TOTAL_UPLOAD_BYTES = 400 * 1024 * 1024; // 400 MB across all attachments
+const MAX_VIDEO_FILE_BYTES = 150 * 1024 * 1024; // 150 MB per concert clip
+const MAX_STUDIO_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB for the studio track
+
+function tooLargeError(message: string): NextResponse {
+  return NextResponse.json({ error: message }, { status: 413 });
+}
 
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
@@ -39,6 +52,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    // Cheap pre-gate before any body parsing happens: reject oversized bodies
+    // based on Content-Length (approximate; enforced again per-file below).
+    const contentLength = Number(req.headers.get("content-length") ?? "0");
+    if (Number.isFinite(contentLength) && contentLength > MAX_TOTAL_UPLOAD_BYTES) {
+      return tooLargeError(
+        "Upload too large. Maximum total upload size is 400 MB."
+      );
+    }
+
     const contentType = req.headers.get("content-type") || "";
     let contact = "";
     let channelRaw = "whatsapp";
@@ -56,6 +78,12 @@ export async function POST(req: NextRequest) {
     let overrideCoverMedium: string | undefined;
     let overrideCoverXl: string | undefined;
     let overrideStreamUrl: string | undefined;
+    let publishToFeed = false;
+    let postCaption: string | undefined;
+    let postTags: string[] | undefined;
+    let postAudioModeBadge: AudioModeBadge | undefined;
+    let guestHandle: string | undefined;
+    let guestDisplayName: string | undefined;
     const uploadedFiles: Array<{ buffer: Buffer; originalName: string }> = [];
     let studioAudioFile: { buffer: Buffer; originalName: string } | undefined;
 
@@ -111,8 +139,38 @@ export async function POST(req: NextRequest) {
       const ovStream = String(formData.get("override_stream_url") || "").trim();
       if (ovStream) overrideStreamUrl = ovStream;
 
+      publishToFeed =
+        String(formData.get("publish_to_feed") || "").toLowerCase() === "true";
+      const captionVal = String(formData.get("caption") || "").trim();
+      if (captionVal) postCaption = captionVal;
+      const tagsRaw = formData.get("tags");
+      if (tagsRaw && String(tagsRaw).trim()) {
+        const s = String(tagsRaw).trim();
+        try {
+          const parsedTags = JSON.parse(s);
+          if (Array.isArray(parsedTags)) {
+            postTags = parsedTags.map((t) => String(t));
+          }
+        } catch {
+          postTags = s.split(",").map((t) => t.trim()).filter(Boolean);
+        }
+      }
+      const badgeParsed = AudioModeBadgeSchema.safeParse(
+        String(formData.get("audio_mode_badge") || "").trim()
+      );
+      if (badgeParsed.success) postAudioModeBadge = badgeParsed.data;
+      const gHandle = String(formData.get("guest_handle") || "").trim();
+      if (gHandle) guestHandle = gHandle;
+      const gDisplay = String(formData.get("guest_display_name") || "").trim();
+      if (gDisplay) guestDisplayName = gDisplay;
+
       const studioAudioEntry = formData.get("studio_audio");
       if (studioAudioEntry instanceof File && studioAudioEntry.size > 0) {
+        if (studioAudioEntry.size > MAX_STUDIO_AUDIO_BYTES) {
+          return tooLargeError(
+            "Studio audio exceeds the 50 MB limit."
+          );
+        }
         const audioBuf = await studioAudioEntry.arrayBuffer();
         studioAudioFile = {
           buffer: Buffer.from(audioBuf),
@@ -123,9 +181,29 @@ export async function POST(req: NextRequest) {
       const fileEntries = [
         ...formData.getAll("files"),
         ...formData.getAll("file"),
-      ];
+      ].filter((entry): entry is File => entry instanceof File);
+
+      if (fileEntries.length > 0 && fileEntries.every((f) => f.size === 0)) {
+        return NextResponse.json(
+          { error: "Uploaded video file is empty." },
+          { status: 400 }
+        );
+      }
+
+      let totalUploadBytes = 0;
       for (const entry of fileEntries) {
-        if (entry instanceof File && entry.size > 0) {
+        if (entry.size > 0) {
+          if (entry.size > MAX_VIDEO_FILE_BYTES) {
+            return tooLargeError(
+              `"${entry.name}" exceeds the 150 MB per-clip limit.`
+            );
+          }
+          totalUploadBytes += entry.size;
+          if (totalUploadBytes > MAX_TOTAL_UPLOAD_BYTES) {
+            return tooLargeError(
+              "Upload too large. Maximum total upload size is 400 MB."
+            );
+          }
           const arrayBuf = await entry.arrayBuffer();
           uploadedFiles.push({
             buffer: Buffer.from(arrayBuf),
@@ -134,7 +212,7 @@ export async function POST(req: NextRequest) {
         }
       }
     } else {
-      const body = (await req.json()) as {
+      let body: {
         contact?: string;
         channel?: string;
         stage_qr?: string;
@@ -151,7 +229,21 @@ export async function POST(req: NextRequest) {
         override_cover_medium?: string;
         override_cover_xl?: string;
         override_stream_url?: string;
+        publish_to_feed?: boolean;
+        caption?: string;
+        tags?: string[];
+        audio_mode_badge?: string;
+        guest_handle?: string;
+        guest_display_name?: string;
       };
+      try {
+        body = (await req.json()) as typeof body;
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid JSON request body." },
+          { status: 400 }
+        );
+      }
       contact = String(body.contact || "").trim();
       channelRaw = String(body.channel || "whatsapp").trim();
       stageQr = String(body.stage_qr || "main_stage").trim();
@@ -184,6 +276,17 @@ export async function POST(req: NextRequest) {
       overrideCoverMedium = body.override_cover_medium?.trim() || undefined;
       overrideCoverXl = body.override_cover_xl?.trim() || undefined;
       overrideStreamUrl = body.override_stream_url?.trim() || undefined;
+      publishToFeed = Boolean(body.publish_to_feed);
+      postCaption = body.caption?.trim() || undefined;
+      if (Array.isArray(body.tags)) {
+        postTags = body.tags.map((t) => String(t));
+      }
+      const badgeParsed = AudioModeBadgeSchema.safeParse(
+        body.audio_mode_badge?.trim()
+      );
+      if (badgeParsed.success) postAudioModeBadge = badgeParsed.data;
+      guestHandle = body.guest_handle?.trim() || undefined;
+      guestDisplayName = body.guest_display_name?.trim() || undefined;
     }
 
     if (!ugcConsent) {
@@ -211,7 +314,7 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const job = await processClipSubmission({
+    let finalJob = await processClipSubmission({
       uploadedFiles: uploadedFiles.length > 0 ? uploadedFiles : undefined,
       studioAudioFile,
       sampleSlotId,
@@ -232,7 +335,30 @@ export async function POST(req: NextRequest) {
       overrideStreamUrl,
     });
 
-    return NextResponse.json({ job }, { status: 201 });
+    if (publishToFeed && finalJob.outputs.rendered_reel_url) {
+      const session = getSessionFromRequest(req);
+      const socialPost = await createSocialPost(
+        {
+          job: finalJob,
+          caption: postCaption,
+          tags: postTags,
+          audioModeBadge: postAudioModeBadge,
+          guestHandle,
+          guestDisplayName,
+        },
+        session?.userId ?? null
+      );
+      finalJob = await updateClipJob({
+        ...finalJob,
+        meta: {
+          ...finalJob.meta,
+          social_post_id: socialPost.id,
+        },
+      });
+      return NextResponse.json({ job: finalJob, socialPost }, { status: 201 });
+    }
+
+    return NextResponse.json({ job: finalJob }, { status: 201 });
   } catch (err) {
     const message =
       err instanceof Error ? err.message : "Failed to process concert clip.";

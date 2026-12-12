@@ -1,4 +1,4 @@
-export type PlanetId = "capture" | "cinema" | "war-room";
+export type PlanetId = "capture" | "cinema" | "war-room" | "feed";
 
 export type CaptureMoonId = "sample-clips" | "upload-video";
 export type CinemaMoonId = "watch-ab" | "safezone-share";
@@ -7,17 +7,20 @@ export type WarRoomMoonId =
   | "approvals"
   | "sponsors-roi"
   | "fan-crm";
+export type FeedMoonId = "for-you" | "following" | "post-reel";
 
 export type MoonId =
   | CaptureMoonId
   | CinemaMoonId
-  | WarRoomMoonId;
+  | WarRoomMoonId
+  | FeedMoonId;
 
 export type PlanetShaderStyle =
   | "volcanic_volt"
   | "liquid_cyan"
   | "ringed_soundwave"
-  | "metallic_ember";
+  | "metallic_ember"
+  | "pulse_feed";
 
 export interface SolarMoonConfig {
   id: MoonId;
@@ -70,9 +73,9 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
     secondaryAccent: "#181C24",
     atmosphereColor: "#D9FF00",
     shaderStyle: "volcanic_volt",
-    orbitRadius: 6.8,
+    orbitRadius: 6.5,
     radius: 1.06,
-    initialAngle: 6.1,
+    initialAngle: 0.72,
     orbitSpeed: 0.026,
     orbitTilt: 0.04,
     axialTilt: 0.22,
@@ -114,9 +117,9 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
     secondaryAccent: "#00E5FF",
     atmosphereColor: "#FF2A85",
     shaderStyle: "ringed_soundwave",
-    orbitRadius: 9.8,
-    radius: 1.32,
-    initialAngle: 1.9,
+    orbitRadius: 9.3,
+    radius: 1.3,
+    initialAngle: 2.38,
     orbitSpeed: 0.022,
     orbitTilt: 0.06,
     axialTilt: 0.34,
@@ -169,9 +172,9 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
     secondaryAccent: "#1D202A",
     atmosphereColor: "#FF4D1C",
     shaderStyle: "metallic_ember",
-    orbitRadius: 13.2,
-    radius: 1.22,
-    initialAngle: 4.92,
+    orbitRadius: 12.1,
+    radius: 1.2,
+    initialAngle: 3.92,
     orbitSpeed: 0.019,
     orbitTilt: -0.04,
     axialTilt: -0.22,
@@ -247,6 +250,74 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         angleOffset: 4.85,
         orbitSpeed: 0.14,
         inclination: -0.22,
+      },
+    ],
+  },
+  {
+    id: "feed",
+    code: "04",
+    label: "PULSE FEED",
+    subtitle: "Community Reels & Live Drops",
+    accent: "#00E5FF",
+    secondaryAccent: "#D9FF00",
+    atmosphereColor: "#00E5FF",
+    shaderStyle: "pulse_feed",
+    orbitRadius: 14.9,
+    radius: 1.24,
+    initialAngle: 5.52,
+    orbitSpeed: 0.017,
+    orbitTilt: 0.05,
+    axialTilt: 0.26,
+    rings: [
+      {
+        innerRadius: 1.52,
+        outerRadius: 2.34,
+        tiltX: 1.22,
+        tiltZ: 0.22,
+        colorA: "#00E5FF",
+        colorB: "#D9FF00",
+        opacity: 0.78,
+      },
+    ],
+    moons: [
+      {
+        id: "for-you",
+        planetId: "feed",
+        label: "FOR YOU",
+        shortTag: "04A",
+        subtitle: "Curated vertical concert drops",
+        accent: "#D9FF00",
+        orbitRadius: 2.75,
+        radius: 0.27,
+        angleOffset: 0.3,
+        orbitSpeed: 0.26,
+        inclination: 0.18,
+      },
+      {
+        id: "following",
+        planetId: "feed",
+        label: "FOLLOWING",
+        shortTag: "04B",
+        subtitle: "Reels from creators you follow",
+        accent: "#00E5FF",
+        orbitRadius: 3.45,
+        radius: 0.25,
+        angleOffset: 2.4,
+        orbitSpeed: 0.2,
+        inclination: -0.16,
+      },
+      {
+        id: "post-reel",
+        planetId: "feed",
+        label: "POST REEL",
+        shortTag: "04C",
+        subtitle: "Publish a mastered reel to feed",
+        accent: "#FF4D1C",
+        orbitRadius: 4.1,
+        radius: 0.24,
+        angleOffset: 4.5,
+        orbitSpeed: 0.16,
+        inclination: 0.2,
       },
     ],
   },

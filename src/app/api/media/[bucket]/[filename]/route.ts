@@ -30,17 +30,30 @@ function nodeStreamToWeb(
           typeof chunk === "string"
             ? Buffer.from(chunk)
             : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-        controller.enqueue(bytes);
+        try {
+          controller.enqueue(bytes);
+        } catch {
+          closed = true;
+          stream.destroy();
+        }
       });
       stream.on("end", () => {
         if (closed) return;
         closed = true;
-        controller.close();
+        try {
+          controller.close();
+        } catch {
+          // Stream already cancelled by client
+        }
       });
       stream.on("error", (err) => {
         if (closed) return;
         closed = true;
-        controller.error(err);
+        try {
+          controller.error(err);
+        } catch {
+          // Stream already cancelled by client
+        }
       });
     },
     cancel() {
@@ -57,15 +70,26 @@ async function resolveFile(
   if (!isValidBucket(bucket)) {
     return NextResponse.json({ error: "Invalid media bucket" }, { status: 400 });
   }
-  const filePath = resolveBucketFilePath(bucket, filename);
-  if (!filePath || !fs.existsSync(filePath)) {
+  if (!filename || filename === "." || filename === ".." || filename.includes("..")) {
     return NextResponse.json({ error: "Media file not found" }, { status: 404 });
   }
-  const stat = fs.statSync(filePath);
+  const filePath = resolveBucketFilePath(bucket, filename);
+  // Single guarded stat instead of existsSync + statSync: the file can vanish
+  // between the two calls, and an unguarded statSync throw would crash the
+  // handler into a generic 500 HTML page instead of a clean JSON 404.
+  let stat: fs.Stats;
+  try {
+    stat = fs.statSync(filePath!);
+  } catch {
+    return NextResponse.json({ error: "Media file not found" }, { status: 404 });
+  }
+  if (!stat.isFile()) {
+    return NextResponse.json({ error: "Media file not found" }, { status: 404 });
+  }
   return {
-    filePath,
+    filePath: filePath!,
     size: stat.size,
-    contentType: getContentType(filePath),
+    contentType: getContentType(filePath!),
   };
 }
 
@@ -98,7 +122,7 @@ export async function GET(
   const rangeHeader = req.headers.get("range");
 
   if (rangeHeader) {
-    const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+    const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
     if (!match) {
       return new NextResponse("Invalid Range", {
         status: 416,

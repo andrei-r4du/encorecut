@@ -10,21 +10,29 @@ export async function GET() {
 }
 
 export async function PATCH(req: NextRequest) {
+  let body: {
+    artist?: string;
+    manual_review_required?: boolean;
+  };
   try {
-    const body = (await req.json()) as {
-      artist?: string;
-      manual_review_required?: boolean;
-    };
-
-    if (!body.artist || typeof body.manual_review_required !== "boolean") {
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
+  try {
+    const artistName = typeof body.artist === "string" ? body.artist.trim() : "";
+    if (!artistName || typeof body.manual_review_required !== "boolean") {
       return NextResponse.json(
-        { error: "artist (string) and manual_review_required (boolean) required." },
+        { error: "artist (non-empty string) and manual_review_required (boolean) required." },
         { status: 400 }
       );
     }
 
     const updated = await setArtistManualReview(
-      body.artist,
+      artistName,
       body.manual_review_required
     );
     return NextResponse.json({ artist: updated });
