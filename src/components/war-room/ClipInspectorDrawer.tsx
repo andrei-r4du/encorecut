@@ -26,6 +26,10 @@ export function ClipInspectorDrawer({
     "replace"
   );
   const [crowdBedPct, setCrowdBedPct] = useState(10);
+  const [useManualSyncOffset, setUseManualSyncOffset] = useState(false);
+  const [manualSyncOffset, setManualSyncOffset] = useState(
+    job?.audio_match.sync_offset_sec ?? 0
+  );
   const [reprocessing, setReprocessing] = useState(false);
   const [reprocessError, setReprocessError] = useState<string | null>(null);
   const [reprocessSuccess, setReprocessSuccess] = useState<string | null>(null);
@@ -59,6 +63,12 @@ export function ClipInspectorDrawer({
           action: "reprocess",
           audio_mode: remasterMode,
           crowd_bed_pct: crowdBedPct,
+          sync_offset_sec:
+            remasterMode === "replace" && useManualSyncOffset
+              ? manualSyncOffset
+              : undefined,
+          force_studio_replace:
+            remasterMode === "replace" && useManualSyncOffset,
           override_artist: remasterTrack?.artist,
           override_track_title: remasterTrack?.track_title,
           override_preview_url:
@@ -140,6 +150,11 @@ export function ClipInspectorDrawer({
               >
                 {job.status.replace("_", " ")}
               </span>
+              {job.meta?.adapters?.video === "gemini_live" && (
+                <span className="rounded-full border border-[#D9FF00]/40 bg-[#D9FF00]/12 px-2 py-0.5 font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00]">
+                  Gemini Live
+                </span>
+              )}
             </div>
             <div className="mt-1 font-mono-tech text-xs text-[#9AA3B2]">
               {job.job_id} • {job.meta?.stage_label ?? job.fan.stage_qr} •{" "}
@@ -193,6 +208,62 @@ export function ClipInspectorDrawer({
               </div>
             </div>
           </div>
+
+          {/* Acoustic Proof Telemetry (Measured FFmpeg Before/After dB + DSP Chain + Sync Verification) */}
+          {(typeof job.meta?.raw_mean_db === "number" ||
+            typeof job.meta?.mastered_mean_db === "number" ||
+            job.meta?.mastering_chain ||
+            job.meta?.sync_note) && (
+            <div className="glass-inset space-y-2.5 px-4 py-3 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#D9FF00]">
+                    Acoustic Rescue &amp; Phase-Lock Telemetry
+                  </div>
+                  <div className="mt-1 font-mono-tech text-[11px] text-[#00E5FF]">
+                    {job.meta?.mastering_chain ??
+                      "highpass+acompressor+loudnorm+alimiter"}
+                  </div>
+                </div>
+                <div className="flex items-center gap-4 font-mono-tech text-xs">
+                  {typeof job.meta?.raw_mean_db === "number" && (
+                    <div>
+                      <div className="text-[9px] uppercase text-[#9AA3B2]">
+                        Raw Mic
+                      </div>
+                      <div className="font-bold text-[#FF4D1C]">
+                        {job.meta.raw_mean_db.toFixed(1)} dB
+                      </div>
+                    </div>
+                  )}
+                  {typeof job.meta?.mastered_mean_db === "number" && (
+                    <div>
+                      <div className="text-[9px] uppercase text-[#9AA3B2]">
+                        Mastered
+                      </div>
+                      <div className="font-bold text-[#D9FF00]">
+                        {job.meta.mastered_mean_db.toFixed(1)} dB
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+              {job.meta?.sync_note && (
+                <div className="border-t border-white/10 pt-2 text-[11px] leading-relaxed text-[#CBD5E1]">
+                  <span className="font-mono-tech font-bold uppercase text-[#00E5FF]">
+                    {job.meta.sync_status === "locked"
+                      ? "PHASE LOCKED: "
+                      : job.meta.sync_status === "outside_preview_window"
+                        ? "SMART SYNC GUARD: "
+                        : job.meta.sync_status === "manual_offset"
+                          ? "MANUAL SYNC: "
+                          : "LIVE SYNC: "}
+                  </span>
+                  {job.meta.sync_note}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Side-by-Side Comparison (always bg-black object-contain) */}
           <div>
@@ -307,6 +378,45 @@ export function ClipInspectorDrawer({
                 onSelect={setRemasterTrack}
                 placeholder="Search any song to replace or tag..."
               />
+
+              {remasterMode === "replace" && (
+                <div className="space-y-2 rounded-xl border border-white/10 bg-black/30 p-3 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="flex items-center gap-2 text-[#CBD5E1] cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={useManualSyncOffset}
+                        onChange={(e) => setUseManualSyncOffset(e.target.checked)}
+                        className="h-3.5 w-3.5 accent-[#7DD3FC]"
+                      />
+                      <span>Manual Studio Sync Offset Override</span>
+                    </label>
+                    <span className="font-mono-tech text-[11px] text-[#7DD3FC]">
+                      {useManualSyncOffset
+                        ? `+${manualSyncOffset.toFixed(2)}s`
+                        : "Auto Phase-Lock"}
+                    </span>
+                  </div>
+                  {useManualSyncOffset && (
+                    <div className="flex items-center gap-3 pt-1">
+                      <input
+                        type="range"
+                        min={0}
+                        max={28}
+                        step={0.05}
+                        value={manualSyncOffset}
+                        onChange={(e) =>
+                          setManualSyncOffset(Number(e.target.value))
+                        }
+                        className="flex-1 accent-[#7DD3FC]"
+                      />
+                      <span className="font-mono-tech w-14 text-right text-[#F5F7FB]">
+                        {manualSyncOffset.toFixed(2)}s
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
 
               {reprocessError && (
                 <p className="text-xs text-[#FB7185]">{reprocessError}</p>

@@ -6,22 +6,26 @@ import {
   AlertTriangle,
   ArrowLeft,
   ArrowRight,
+  Camera,
   Check,
   CheckCircle2,
+  ChevronDown,
   Eye,
   Film,
   Layers,
   Loader2,
   Music,
   QrCode,
+  SlidersHorizontal,
   Sparkles,
   Upload,
   Waves,
 } from "lucide-react";
 import type { ArtistSetting, ClipJob, SupercutRecord } from "@/lib/schema";
 import type { StageTimetable } from "@/lib/timetable";
-import type { SystemStatusSnapshot } from "@/components/war-room/WarRoomDashboard";
+import type { SystemStatusSnapshot } from "@/lib/server-bootstrap";
 import {
+  SOLAR_PLANETS,
   getMoonConfig,
   getPlanetConfig,
   type MoonId,
@@ -173,7 +177,7 @@ export function EncoreCutSolarApp({
     () =>
       timetable.slots.find((s) => s.stage_qr === initialStageQr)?.id ??
       timetable.slots[0]?.id ??
-      "slot_motans_main"
+      "slot_the_motans_main"
   );
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(
@@ -190,11 +194,16 @@ export function EncoreCutSolarApp({
   const [crowdBedPct, setCrowdBedPct] = useState(14);
   const [selectedCatalogTrack, setSelectedCatalogTrack] =
     useState<SelectedCatalogTrack | null>(null);
+  const [studioAudioFile, setStudioAudioFile] = useState<File | null>(null);
+  const [studioAudioPreviewUrl, setStudioAudioPreviewUrl] = useState<
+    string | null
+  >(null);
   const [contact, setContact] = useState("+40722123456");
   const [ugcConsent, setUgcConsent] = useState(true);
 
   // === RENDER & CINEMA STATE ===
   const [isRendering, setIsRendering] = useState(false);
+  const [liveRenderJob, setLiveRenderJob] = useState<ClipJob | null>(null);
   const [processingStage, setProcessingStage] = useState(0);
   const [renderElapsedSec, setRenderElapsedSec] = useState(0);
   const [renderError, setRenderError] = useState<string | null>(null);
@@ -227,8 +236,12 @@ export function EncoreCutSolarApp({
   const labAudioEnergyRef = useRef<number>(0);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement | null>(null);
+  const studioAudioInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const isRenderingRef = useRef(false);
+  isRenderingRef.current = isRendering;
 
   // Clean blob URL lifecycle for uploaded video preview (zero memory leaks)
   useEffect(() => {
@@ -244,6 +257,19 @@ export function EncoreCutSolarApp({
       URL.revokeObjectURL(url);
     };
   }, [uploadedFiles]);
+
+  // Clean blob URL lifecycle for optional full studio audio upload
+  useEffect(() => {
+    if (!studioAudioFile) {
+      setStudioAudioPreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(studioAudioFile);
+    setStudioAudioPreviewUrl(url);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [studioAudioFile]);
 
   const activeStage = useMemo(
     () =>
@@ -263,20 +289,23 @@ export function EncoreCutSolarApp({
   const activePreviewVideoSrc = useMemo(() => {
     if (uploadedPreviewUrl) return uploadedPreviewUrl;
     if (activeSlot?.sample_raw_filename) {
-      return `/seed/raw/${activeSlot.sample_raw_filename}`;
+      return `/api/media/raw/${activeSlot.sample_raw_filename}`;
     }
-    return "/seed/raw/the-motans-raw.mp4";
+    return "/api/media/raw/the-motans-raw.mp4";
   }, [activeSlot, uploadedPreviewUrl]);
 
   const activeStudioPreviewSrc = useMemo(() => {
+    if (studioAudioPreviewUrl) {
+      return studioAudioPreviewUrl;
+    }
     if (selectedCatalogTrack?.preview_url) {
       return selectedCatalogTrack.preview_url;
     }
     if (activeSlot?.preview_filename) {
-      return `/seed/previews/${activeSlot.preview_filename}`;
+      return `/api/media/previews/${activeSlot.preview_filename}`;
     }
-    return "/seed/previews/the-motans.mp3";
-  }, [activeSlot, selectedCatalogTrack]);
+    return "/api/media/previews/the-motans.mp3";
+  }, [activeSlot, selectedCatalogTrack, studioAudioPreviewUrl]);
 
   const activeJobs = useMemo(
     () => jobs.filter((j) => !j.meta?.rejected),
@@ -325,9 +354,11 @@ export function EncoreCutSolarApp({
     [activeJobs]
   );
 
-  // === LIVE SSE SUBSCRIPTION (ONLY OPEN ON ACTIVE VISIBLE WAR ROOM SO HTTP/1.1 SOCKETS NEVER STARVE) ===
+  // === LIVE SSE SUBSCRIPTION (ACTIVE ON WAR ROOM, DURING RENDERING, OR WHILE AWAITING ARTIST APPROVAL) ===
+  const needsLiveApprovalStream = activeCinemaJob?.status === "needs_review";
   useEffect(() => {
-    const shouldStream = activePlanet === "war-room";
+    const shouldStream =
+      activePlanet === "war-room" || isRendering || needsLiveApprovalStream;
     if (!shouldStream) {
       setConnectionState("live");
       return;
@@ -374,6 +405,9 @@ export function EncoreCutSolarApp({
             setInspectedJob((cur) =>
               cur?.job_id === job.job_id ? job : cur
             );
+            if (isRenderingRef.current) {
+              setLiveRenderJob(job);
+            }
           } else if (
             (msg.type === "artist:update" || msg.type === "artist:updated") &&
             msg.payload
@@ -427,7 +461,7 @@ export function EncoreCutSolarApp({
       window.removeEventListener("pagehide", closeStream);
       closeStream();
     };
-  }, [activePlanet]);
+  }, [activePlanet, isRendering, needsLiveApprovalStream]);
 
   // === STEP BACK ONE LEVEL (MOON -> PLANET -> SOLAR SYSTEM) ===
   const handleStepBack = useCallback(() => {
@@ -566,6 +600,7 @@ export function EncoreCutSolarApp({
 
     setActivePlanet("cinema");
     setActiveMoon("watch-ab");
+    setLiveRenderJob(null);
     setIsRendering(true);
 
     if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
@@ -614,6 +649,10 @@ export function EncoreCutSolarApp({
         fd.set("sample_slot_id", selectedSlotId);
       }
 
+      if (studioAudioFile) {
+        fd.set("studio_audio", studioAudioFile);
+      }
+
       const res = await fetch("/api/clips", {
         method: "POST",
         body: fd,
@@ -631,10 +670,12 @@ export function EncoreCutSolarApp({
       if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
       setJobs((prev) => upsertJob(prev, payload.job!));
       setActiveCinemaJobId(payload.job.job_id);
+      setLiveRenderJob(null);
       setIsRendering(false);
     } catch (err) {
       if ((err as Error).name === "AbortError") return;
       if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+      setLiveRenderJob(null);
       setIsRendering(false);
       setRenderError(
         err instanceof Error ? err.message : "Could not render clip."
@@ -864,6 +905,26 @@ export function EncoreCutSolarApp({
   const isCaptureWorkspace =
     activeMoon === "sample-clips" || activeMoon === "upload-video";
 
+  const adapterPills = useMemo(
+    () =>
+      [
+        systemStatus.adapters.gemini,
+        systemStatus.adapters.acrcloud,
+        systemStatus.adapters.deepgram,
+        systemStatus.adapters.deezer,
+        systemStatus.adapters.ffmpeg,
+        systemStatus.adapters.stock_footage,
+      ].filter((a): a is { label: string; status: string } => Boolean(a)),
+    [systemStatus.adapters]
+  );
+
+  const liveStageHeadline =
+    liveRenderJob?.meta?.pipeline_stage === "stage_3_ffmpeg_compositor"
+      ? "Rendering 9:16 H.264 + mastered audio"
+      : liveRenderJob?.meta?.pipeline_stage === "stage_1_2_parallel_ai"
+        ? "Running parallel audio ID & video analysis"
+        : PROCESSING_STEPS[processingStage];
+
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#05060B] text-[#F7F7F2]">
       {/* CINEMA-GRADE 3D SOLAR SYSTEM NAVIGATION */}
@@ -956,9 +1017,9 @@ export function EncoreCutSolarApp({
           )}
         </nav>
 
-        {/* Minimal borderless top-right signal (hidden behind side panel when docked on desktop) */}
+        {/* Top-right live signal, Pipeline Telemetry Inspector & Stage QR */}
         {!activeMoonCfg && (
-          <div className="pointer-events-auto flex items-center gap-4">
+          <div className="pointer-events-auto flex items-center gap-3 sm:gap-4">
             <span
               className="hidden items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF] sm:inline-flex"
               title={`Realtime: ${systemStatus.realtime_mode}`}
@@ -976,6 +1037,43 @@ export function EncoreCutSolarApp({
                   ? "LIVE"
                   : "SYNC"}
             </span>
+
+            <details className="group relative">
+              <summary className="glass-pill inline-flex list-none items-center gap-1.5 rounded-full px-2.5 py-1 font-mono-tech text-[10px] font-semibold tracking-[0.14em] uppercase text-[#9CA3AF] hover:text-[#F7F7F2] cursor-pointer">
+                <SlidersHorizontal className="h-3 w-3 text-[#00E5FF]" />
+                <span className="hidden sm:inline">Pipeline</span>
+                <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
+              </summary>
+              <div className="glass-modal absolute right-0 z-50 mt-2.5 w-64 rounded-2xl p-4">
+                <div className="mb-2.5 flex items-center justify-between font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#9CA3AF]">
+                  <span>Pipeline Adapters</span>
+                  <span className="text-[#00E5FF]">
+                    {systemStatus.realtime_mode === "supabase" ? "SUPABASE" : "LOCAL SSE"}
+                  </span>
+                </div>
+                <div className="space-y-2">
+                  {adapterPills.map((pill) => {
+                    const isLive = pill.status.startsWith("LIVE");
+                    return (
+                      <div
+                        key={pill.label}
+                        className="flex items-center justify-between gap-2 text-xs"
+                      >
+                        <span className="truncate text-[#F7F7F2]">{pill.label}</span>
+                        <span
+                          className={`shrink-0 font-mono-tech text-[10px] font-bold ${
+                            isLive ? "text-[#D9FF00]" : "text-[#9CA3AF]"
+                          }`}
+                        >
+                          {pill.status}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </details>
+
             <button
               type="button"
               onClick={() => setQrOpen(true)}
@@ -989,11 +1087,42 @@ export function EncoreCutSolarApp({
         )}
       </header>
 
-      {/* SUBTLE EDITORIAL WHISPER IN SYSTEM OR PLANET ORBIT (ZERO BOXES, ZERO BOTTOM DOCKS) */}
+      {/* EDITORIAL HERO VALUE PROP + 1-CLICK CTAs IN SOLAR SYSTEM OVERVIEW */}
       {!activePlanet && (
-        <div className="pointer-events-none fixed right-0 bottom-5 left-0 z-20 flex justify-center px-4 text-center">
+        <div className="pointer-events-none fixed right-0 bottom-20 left-0 z-20 flex flex-col items-center gap-2.5 px-4 text-center">
+          <div className="max-w-xl space-y-1">
+            <div
+              className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase text-[#D9FF00]"
+              style={{ textShadow: "0 2px 14px rgba(0,0,0,0.95)" }}
+            >
+              {timetable.event_series.name}
+            </div>
+            <p
+              className="text-xs font-medium text-[#F7F7F2]/88 sm:text-sm"
+              style={{ textShadow: "0 2px 16px rgba(0,0,0,0.95)" }}
+            >
+              Turn noisy concert phone clips into studio-synced 9:16 reels — zero app install.
+            </p>
+          </div>
+          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => handleSelectMoon("capture", "sample-clips")}
+              className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
+            >
+              <span>Start Studio</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectMoon("war-room", "live-clips")}
+              className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] hover:border-[#FF4D1C]/70 hover:text-[#FF4D1C] transition-colors cursor-pointer"
+            >
+              <span>War Room ({activeJobs.length})</span>
+            </button>
+          </div>
           <span
-            className="font-mono-tech text-[10px] tracking-[0.22em] uppercase text-[#9CA3AF]/75 sm:tracking-[0.26em]"
+            className="font-mono-tech text-[9px] tracking-[0.22em] uppercase text-[#9CA3AF]/75 sm:tracking-[0.26em]"
             style={{ textShadow: "0 2px 12px rgba(0,0,0,0.9)" }}
           >
             <span className="sm:hidden">
@@ -1007,7 +1136,7 @@ export function EncoreCutSolarApp({
       )}
 
       {activePlanetCfg && !activeMoon && (
-        <div className="pointer-events-none fixed right-0 bottom-6 left-0 z-20 flex flex-col items-center gap-1 px-4 text-center">
+        <div className="pointer-events-none fixed right-0 bottom-20 left-0 z-20 flex flex-col items-center gap-1 px-4 text-center">
           <div
             className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase"
             style={{
@@ -1028,6 +1157,59 @@ export function EncoreCutSolarApp({
           </div>
         </div>
       )}
+
+      {/* ALWAYS-ACCESSIBLE 1-CLICK PIPELINE STEPPER (NEVER CHASE MOVING 3D ORBS ON STAGE) */}
+      <nav
+        aria-label="Quick Pipeline Stepper"
+        className={`pointer-events-auto fixed bottom-4 z-25 transition-all ${
+          activeMoonCfg
+            ? "hidden md:flex md:left-5"
+            : "right-0 left-0 flex justify-center px-3"
+        }`}
+      >
+        <div className="liquid-nav inline-flex items-center gap-1 rounded-full p-1">
+          {SOLAR_PLANETS.map((planet) => {
+            const isCurrent = activePlanet === planet.id;
+            const defaultMoon = planet.moons[0]?.id;
+            return (
+              <button
+                key={planet.id}
+                type="button"
+                onClick={() => {
+                  if (defaultMoon) {
+                    handleSelectMoon(planet.id, defaultMoon);
+                  } else {
+                    handleSelectPlanet(planet.id);
+                  }
+                }}
+                style={
+                  isCurrent
+                    ? { backgroundColor: planet.accent, color: "#07070A" }
+                    : undefined
+                }
+                className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 font-mono-tech text-[10px] font-bold tracking-[0.12em] uppercase transition-all cursor-pointer ${
+                  isCurrent
+                    ? ""
+                    : "text-[#9CA3AF] hover:bg-white/[0.06] hover:text-[#F7F7F2]"
+                }`}
+              >
+                <span
+                  style={{ color: isCurrent ? "#07070A" : planet.accent }}
+                >
+                  {planet.code}
+                </span>
+                <span className="hidden sm:inline">
+                  {planet.id === "capture"
+                    ? "Capture & Sound"
+                    : planet.id === "cinema"
+                      ? "Cinema"
+                      : "War Room"}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
 
       {/* SINGLE CLEAN EDGE-DOCKED WORKSPACE (BORDERLESS HAIRLINE PANEL — NEVER FLOATING POPUPS) */}
       {activePlanetCfg && activeMoonCfg && (
@@ -1103,6 +1285,14 @@ export function EncoreCutSolarApp({
                   }}
                   className="hidden"
                 />
+                <input
+                  ref={cameraInputRef}
+                  type="file"
+                  accept="video/*"
+                  capture="environment"
+                  onChange={(e) => handleFilesSelected(e.target.files)}
+                  className="hidden"
+                />
 
                 {/* Immediate Live Thumbnail & Duration Preview */}
                 <div className="flex items-center gap-4 border-b border-white/10 pb-5">
@@ -1169,8 +1359,9 @@ export function EncoreCutSolarApp({
                   </div>
                 </div>
 
-                {/* Single Clean Drag-and-Drop / Tap-to-Upload Zone */}
+                {/* Drag-and-Drop / Tap-to-Upload + Mobile Camera Film Live */}
                 <div
+                  className="grid grid-cols-1 gap-2 sm:grid-cols-12"
                   onDragOver={(e) => {
                     e.preventDefault();
                     setIsDragOver(true);
@@ -1185,7 +1376,7 @@ export function EncoreCutSolarApp({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className={`flex w-full items-center gap-3.5 border border-dashed px-4 py-4 text-left transition-colors cursor-pointer ${
+                    className={`flex w-full items-center gap-3 border border-dashed px-4 py-3.5 text-left transition-colors cursor-pointer sm:col-span-8 ${
                       isDragOver || activeMoon === "upload-video"
                         ? "border-[#D9FF00] bg-[#D9FF00]/[0.06]"
                         : "border-white/20 bg-white/[0.02] hover:border-[#D9FF00]/70"
@@ -1194,12 +1385,23 @@ export function EncoreCutSolarApp({
                     <Upload className="h-5 w-5 shrink-0 text-[#D9FF00]" />
                     <div className="min-w-0">
                       <div className="text-sm font-bold text-[#F7F7F2]">
-                        Drop or Tap to Upload Concert Video
+                        Upload Concert Video
                       </div>
-                      <div className="text-xs text-[#9CA3AF]">
-                        MP4, MOV, or WebM · Any song works automatically
+                      <div className="text-[11px] text-[#9CA3AF]">
+                        MP4, MOV, WebM · Up to 3 clips
                       </div>
                     </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => cameraInputRef.current?.click()}
+                    className="flex w-full items-center justify-center gap-2 border border-[#00E5FF]/40 bg-[#00E5FF]/[0.07] px-3 py-3.5 text-center transition-colors hover:border-[#00E5FF] hover:bg-[#00E5FF]/15 cursor-pointer sm:col-span-4 sm:flex-col sm:gap-1"
+                  >
+                    <Camera className="h-4 w-4 shrink-0 text-[#00E5FF]" />
+                    <span className="font-mono-tech text-[10px] font-bold tracking-[0.12em] uppercase text-[#F7F7F2]">
+                      Film Live
+                    </span>
                   </button>
                 </div>
 
@@ -1343,6 +1545,58 @@ export function EncoreCutSolarApp({
                     placeholder="Search any song or artist..."
                     hideSelectedBanner
                   />
+
+                  {/* Optional Full-Length Studio Master Upload (.mp3 / .wav) for syncing beyond 30s Deezer previews */}
+                  <div className="border border-white/12 bg-white/[0.025] px-3.5 py-2.5">
+                    <input
+                      ref={studioAudioInputRef}
+                      type="file"
+                      accept="audio/*,.mp3,.wav,.m4a,.flac"
+                      onChange={(e) => {
+                        const f = e.target.files?.[0] ?? null;
+                        setStudioAudioFile(f);
+                        if (f) setAudioMode("replace");
+                      }}
+                      className="hidden"
+                    />
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#00E5FF]">
+                          {studioAudioFile
+                            ? "FULL STUDIO STEM ATTACHED"
+                            : "OPTIONAL · FULL STUDIO TRACK (.MP3 / .WAV)"}
+                        </div>
+                        <div className="truncate text-[11px] text-[#9CA3AF]">
+                          {studioAudioFile
+                            ? `${studioAudioFile.name} (${(studioAudioFile.size / (1024 * 1024)).toFixed(2)} MB)`
+                            : "Deezer streams 30s previews. Attach a full studio file to phase-lock any verse or finale."}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        {studioAudioFile && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStudioAudioFile(null);
+                              if (studioAudioInputRef.current) {
+                                studioAudioInputRef.current.value = "";
+                              }
+                            }}
+                            className="font-mono-tech text-[10px] font-bold uppercase text-[#FF4D1C] hover:underline cursor-pointer"
+                          >
+                            Remove
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => studioAudioInputRef.current?.click()}
+                          className="glass-pill shrink-0 rounded-full px-3 py-1 font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00] hover:border-[#D9FF00]/60 cursor-pointer"
+                        >
+                          {studioAudioFile ? "Swap" : "Upload Audio"}
+                        </button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
 
                 {/* Audio Processing Mode + Live A/B Studio Visualizer */}
@@ -1546,7 +1800,7 @@ export function EncoreCutSolarApp({
                         9:16 STUDIO MASTER PIPELINE
                       </div>
                       <h3 className="mt-1 text-base font-bold text-[#F7F7F2]">
-                        {PROCESSING_STEPS[processingStage]}
+                        {liveStageHeadline}
                       </h3>
                     </div>
                     <PhaseLockVisualizer
@@ -1563,6 +1817,7 @@ export function EncoreCutSolarApp({
                           : detectedTrack
                       }
                       stageTag={activeStage?.name ?? "Main Stage"}
+                      liveJob={liveRenderJob}
                     />
                     <div className="flex justify-center">
                       <button
@@ -1818,8 +2073,11 @@ export function EncoreCutSolarApp({
                             <span>Mix</span>
                           </label>
 
-                          <span className="absolute top-2 right-2 bg-black/75 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#D9FF00]">
-                            {job.video_analysis.viral_score}
+                          <span
+                            title="AI Viral Score (0–100): predicts drop energy & organic reel shareability"
+                            className="absolute top-2 right-2 bg-black/80 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#D9FF00]"
+                          >
+                            VIRAL {job.video_analysis.viral_score}
                           </span>
 
                           {needsReview && (
@@ -1869,7 +2127,15 @@ export function EncoreCutSolarApp({
             )}
 
             {activeMoon === "sponsors-roi" && (
-              <SponsorRoiTab jobs={jobs} compact />
+              <SponsorRoiTab
+                jobs={jobs}
+                compact
+                onSelectSponsor={(brand) => {
+                  setSponsorFilter(brand);
+                  setArtistFilter("ALL");
+                  handleSelectMoon("war-room", "live-clips");
+                }}
+              />
             )}
 
             {activeMoon === "fan-crm" && <FanCrmTab jobs={jobs} compact />}
@@ -1919,9 +2185,9 @@ export function EncoreCutSolarApp({
       <ClipInspectorDrawer
         job={inspectedJob}
         onClose={() => setInspectedJob(null)}
-        onJobUpdated={(updated) => {
-          setJobs((prev) => upsertJob(prev, updated));
-          setInspectedJob(updated);
+        onJobUpdated={(updatedJob) => {
+          setJobs((prev) => upsertJob(prev, updatedJob));
+          setInspectedJob(updatedJob);
         }}
       />
 

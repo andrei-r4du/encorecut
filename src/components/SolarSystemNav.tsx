@@ -2082,6 +2082,15 @@ export function SolarSystemNav({
         fpsFrames = 0;
         fpsWindowStart = nowMs;
       }
+      // Mobile adaptive power-save: throttle 3D redraws & tone down bloom while a bottom sheet is open on small viewports
+      const isMobileDrawerOpen =
+        Boolean(propsRef.current.activeMoon) &&
+        (container.clientWidth || window.innerWidth) < 768;
+      if (isMobileDrawerOpen && frameCounter % 3 !== 0) {
+        return;
+      }
+      bloomPass.strength = isMobileDrawerOpen ? 0.16 : 0.4;
+
       const dt = Math.min(Math.max(0, (nowMs - lastFrameMs) / 1000), 0.05);
       lastFrameMs = nowMs;
       elapsedSec += dt;

@@ -216,9 +216,9 @@ async function renderStageLedHeaderPng(params, outputPath) {
             style: {
               position: "absolute",
               left: "104px",
-              top: "364px",
+              top: "420px",
               width: "872px",
-              height: "338px",
+              height: "312px",
               display: "flex",
               flexDirection: "column",
               alignItems: "center",

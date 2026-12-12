@@ -109,5 +109,9 @@ describe("ACRCloud HMAC-SHA1 signing & <0.70 hybrid fallback routing", () => {
 
     expect(parseFilenameTrackHint("IMG_4821.mp4")).toBeNull();
     expect(parseFilenameTrackHint("PXL_20270708_211022.mp4")).toBeNull();
+    expect(
+      parseFilenameTrackHint("WhatsApp Video 2025-08-15 at 22.14.30.mp4")
+    ).toBeNull();
+    expect(parseFilenameTrackHint("ScreenRecording_08-15-2026.mov")).toBeNull();
   });
 });

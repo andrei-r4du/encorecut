@@ -7,6 +7,10 @@ import { getClipJob, updateClipJob } from "@/lib/store";
 import { getSlotByArtist, getSlotByStageQr, getStageByQr } from "@/lib/timetable";
 import { resolveStudioPreview } from "@/lib/pipeline/audio-match";
 import {
+  alignRawWithStudioPreview,
+  type AcousticSyncStatus,
+} from "@/lib/pipeline/audio-sync";
+import {
   renderVerticalReel,
   type AudioMixMode,
 } from "@/lib/pipeline/render-reel";
@@ -57,6 +61,8 @@ export async function PATCH(
     action?: "approve" | "reject" | "reprocess";
     audio_mode?: AudioMixMode;
     crowd_bed_pct?: number;
+    sync_offset_sec?: number;
+    force_studio_replace?: boolean;
     override_artist?: string;
     override_track_title?: string;
     override_preview_url?: string;
@@ -102,18 +108,71 @@ export async function PATCH(
         }
       );
 
-      const audioMode: AudioMixMode =
+      const requestedMode: AudioMixMode =
         body.audio_mode === "eq_master" ||
         body.audio_mode === "replace" ||
         body.audio_mode === "blend"
           ? body.audio_mode
           : "replace";
-      const crowdBedPct =
+      let effectiveMode: AudioMixMode = requestedMode;
+      let crowdBedPct =
         typeof body.crowd_bed_pct === "number" && Number.isFinite(body.crowd_bed_pct)
           ? Math.max(0, Math.min(25, Math.round(body.crowd_bed_pct)))
-          : audioMode === "blend"
+          : requestedMode === "blend"
             ? 15
             : 0;
+
+      let peakStartSec = existing.video_analysis.peak_start_sec;
+      let peakEndSec = existing.video_analysis.peak_end_sec;
+      let syncOffsetSec = existing.audio_match.sync_offset_sec || 0;
+      let syncStatus: AcousticSyncStatus = "eq_original";
+      let syncConfidence = 1.0;
+      let syncNote =
+        "Original live concert audio preserved in exact 1:1 lip-sync with 5-band Rescue EQ & -14 LUFS mastering.";
+      let syncTempoRatio = 1.0;
+      let allowShortOverlap = false;
+
+      if (effectiveMode !== "eq_master") {
+        if (
+          typeof body.sync_offset_sec === "number" &&
+          Number.isFinite(body.sync_offset_sec) &&
+          body.sync_offset_sec >= 0
+        ) {
+          syncOffsetSec = Number(body.sync_offset_sec.toFixed(2));
+          syncStatus = "manual_offset";
+          syncConfidence = 0.9;
+          syncNote = `Manual studio sync offset applied at +${syncOffsetSec.toFixed(2)}s.`;
+        } else {
+          const syncRes = await alignRawWithStudioPreview({
+            rawVideoPath,
+            studioPreviewPath: preview.filePath,
+            desiredPeakStartSec: existing.video_analysis.peak_start_sec,
+            desiredPeakEndSec: existing.video_analysis.peak_end_sec,
+          });
+          syncConfidence = syncRes.confidence;
+          syncNote = syncRes.note;
+          syncTempoRatio = syncRes.tempoRatio;
+
+          if (syncRes.matched) {
+            syncStatus = "locked";
+            peakStartSec = syncRes.recommendedPeakStartSec;
+            peakEndSec = syncRes.recommendedPeakEndSec;
+            syncOffsetSec = syncRes.syncOffsetSec;
+            allowShortOverlap = true;
+          } else if (body.force_studio_replace) {
+            syncStatus = "manual_offset";
+            syncOffsetSec = Math.max(0, syncRes.syncOffsetSec);
+            syncNote = `Forced studio preview swap at +${syncOffsetSec.toFixed(2)}s (low overlap confidence ${(syncRes.confidence * 100).toFixed(0)}%).`;
+          } else {
+            syncStatus = "outside_preview_window";
+            effectiveMode = "eq_master";
+            crowdBedPct = 100;
+            syncOffsetSec = 0;
+          }
+        }
+      } else {
+        syncOffsetSec = 0;
+      }
 
       const reelsDir = path.join(process.cwd(), "data", "runtime", "reels");
       fs.mkdirSync(reelsDir, { recursive: true });
@@ -127,15 +186,17 @@ export async function PATCH(
         artist: targetArtist,
         trackTitle: targetTrack,
         stageTag: stage.short_tag,
-        peakStartSec: existing.video_analysis.peak_start_sec,
-        peakEndSec: existing.video_analysis.peak_end_sec,
-        syncOffsetSec: existing.audio_match.sync_offset_sec || 2.0,
+        peakStartSec,
+        peakEndSec,
+        syncOffsetSec,
         kineticCaptions: existing.meta?.kinetic_captions ?? [],
         allowStockBroll: false,
         isUserUpload: true,
-        audioMode,
+        audioMode: effectiveMode,
         crowdBedPct,
         audioMastering: true,
+        allowShortOverlap,
+        studioTempoRatio: syncTempoRatio,
       });
 
       const now = new Date().toISOString();
@@ -147,7 +208,13 @@ export async function PATCH(
           artist: targetArtist,
           track_title: targetTrack,
           confidence: 0.96,
+          sync_offset_sec: syncOffsetSec,
           studio_preview_url: preview.url,
+        },
+        video_analysis: {
+          ...existing.video_analysis,
+          peak_start_sec: peakStartSec,
+          peak_end_sec: peakEndSec,
         },
         outputs: {
           ...existing.outputs,
@@ -166,6 +233,14 @@ export async function PATCH(
           crowd_bed_pct: rendered.crowdBedPct,
           audio_mastering: true,
           mastering_chain: rendered.masteringChain,
+          raw_mean_db: rendered.rawMeanDb,
+          raw_peak_db: rendered.rawPeakDb,
+          mastered_mean_db: rendered.masteredMeanDb,
+          mastered_peak_db: rendered.masteredPeakDb,
+          sync_status: syncStatus,
+          sync_confidence: syncConfidence,
+          sync_note: syncNote,
+          sync_tempo_ratio: syncTempoRatio,
           track_override_used: true,
           detection_source: "war_room_live_search_override",
         },
@@ -204,6 +279,7 @@ export async function PATCH(
           meta: {
             ...existing.meta,
             updated_at: now,
+            approved_at: now,
             rejected: false,
             review_reason: undefined,
           },

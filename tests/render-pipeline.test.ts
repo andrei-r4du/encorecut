@@ -58,6 +58,8 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
 
       expect(fs.existsSync(result.outputPath)).toBe(true);
       expect(fs.statSync(result.outputPath).size).toBeGreaterThan(50_000);
+      expect(typeof result.rawMeanDb).toBe("number");
+      expect(typeof result.masteredMeanDb).toBe("number");
 
       const probe = await probeVideoFile(result.outputPath);
       expect(probe.width).toBe(1080);
@@ -88,10 +90,12 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
       hasRawAudio: true,
       audioMode: "replace",
       audioMastering: true,
+      studioTempoRatio: 1.02,
     });
     const replaceStr = replace.filters.join(";");
     expect(replaceStr).not.toContain("amix=");
     expect(replaceStr).toContain("[1:a]");
+    expect(replaceStr).toContain("atempo=1.0200");
     expect(replaceStr).toContain("highpass=");
     expect(replaceStr).toContain("acompressor=");
     expect(replaceStr).toContain("loudnorm=");

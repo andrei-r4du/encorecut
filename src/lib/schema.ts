@@ -88,6 +88,23 @@ export const ClipJobMetaSchema = z
     crowd_bed_pct: z.number().min(0).max(100).optional(),
     audio_mastering: z.boolean().optional(),
     mastering_chain: z.string().optional(),
+    raw_mean_db: z.number().optional(),
+    raw_peak_db: z.number().optional(),
+    mastered_mean_db: z.number().optional(),
+    mastered_peak_db: z.number().optional(),
+    approved_at: z.string().optional(),
+    sync_status: z
+      .enum([
+        "locked",
+        "outside_preview_window",
+        "eq_original",
+        "manual_offset",
+      ])
+      .optional(),
+    sync_confidence: z.number().min(0).max(1).optional(),
+    sync_note: z.string().optional(),
+    sync_tempo_ratio: z.number().optional(),
+    custom_studio_audio: z.boolean().optional(),
     track_override_used: z.boolean().optional(),
     detection_source: z.string().optional(),
     adapters: z

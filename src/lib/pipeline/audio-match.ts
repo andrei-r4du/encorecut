@@ -202,6 +202,8 @@ const GENERIC_MEDIA_WORDS = new Set([
   "upload",
   "uploaded",
   "screen",
+  "screenrecording",
+  "screenrecord",
   "pxl",
   "dcim",
   "mp4",
@@ -249,16 +251,15 @@ const GENERIC_MEDIA_WORDS = new Set([
   "snapchat",
   "tiktok",
   "instagram",
-  "screen",
-  "recording",
+  "ig",
+  "facebook",
+  "messenger",
   "at",
   "am",
   "pm",
   "wa",
   "wa0",
   "copy",
-  "trim",
-  "trimmed",
   "story",
   "stories",
   "hd",
@@ -300,12 +301,13 @@ export function parseFilenameTrackHint(
     .trim();
   if (!base) return null;
 
-  // Reject purely generic camera/phone/WhatsApp/test filenames like IMG_4821, MOV_0042, PXL_20270708_211022, WhatsApp Video 2026-12-12 at 11.44.10 PM, Screen Recording ...
+  // Reject purely generic camera/phone/WhatsApp/test filenames like IMG_4821, MOV_0042, PXL_20270708_211022,
+  // WhatsApp Video 2026-12-12 at 11.44.10 PM, ScreenRecording_..., clip_9f2a1, short-silent
   if (
-    /^(img|vid|mov|pxl|dcim|clip|video|concert|custom|test|upload|raw|short|silent)[-_.\s\da-f]*$/i.test(
+    /^(img|vid|mov|pxl|dcim|clip|video|concert|custom|test|upload|raw|short|silent|whatsapp|screen[-_\s]?recording|rp[-_\s]?replay)[-_.\s\da-f]*$/i.test(
       base
     ) ||
-    /^(whatsapp\s+(video|audio|image)|screen\s+recording|received_|messenger_)/i.test(
+    /^(whatsapp\s+(video|audio|image)|screen[-_\s]?recording|received_|messenger_)/i.test(
       base
     )
   ) {
@@ -317,7 +319,10 @@ export function parseFilenameTrackHint(
   const cleanPart = (raw: string) =>
     raw
       .replace(/[_]+/g, " ")
-      .replace(/\b(live|raw|concert|capture|phone|hd|4k|official|audio|video|clip|reel)\b/gi, " ")
+      .replace(
+        /\b(live|raw|concert|capture|phone|hd|4k|official|audio|video|clip|reel|whatsapp|screen|recording)\b/gi,
+        " "
+      )
       .replace(/\s+/g, " ")
       .trim();
 
@@ -327,6 +332,8 @@ export function parseFilenameTrackHint(
     if (
       artist.length >= 2 &&
       trackTitle.length >= 2 &&
+      !/^[\d.:/\-\s]+$/.test(artist) &&
+      !/^[\d.:/\-\s]+$/.test(trackTitle) &&
       hasMeaningfulTrackWord(artist) &&
       hasMeaningfulTrackWord(trackTitle)
     ) {
@@ -344,7 +351,7 @@ export function parseFilenameTrackHint(
     .filter(
       (t) =>
         t.length >= 2 &&
-        !/^\d+$/.test(t) &&
+        !/^[\d.:/]+$/.test(t) &&
         !/^wa\d+$/i.test(t) &&
         !GENERIC_MEDIA_WORDS.has(t.toLowerCase())
     );
@@ -683,7 +690,10 @@ async function tryGeminiLiveSongIdentify(
       response = await callModel(preferredModel);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (
+      if (/503|unavailable|overloaded|high demand/i.test(msg)) {
+        await new Promise((r) => setTimeout(r, 1500));
+        response = await callModel(preferredModel);
+      } else if (
         preferredModel !== "gemini-2.5-flash" &&
         /not found|unsupported|404/i.test(msg)
       ) {
@@ -1425,54 +1435,67 @@ export async function runAudioMatch(params: {
         const searchRes = await searchDeezerCatalog(searchQuery, 5);
         const topMatch = searchRes.tracks[0];
 
-        const detectedArtist =
-          hint.artist || topMatch?.artist || fallbackSlot.artist;
-        const detectedTrack =
-          hint.trackTitle || topMatch?.track_title || fallbackSlot.track_title;
-        const matchedSlot = getSlotByArtist(detectedArtist) ?? fallbackSlot;
+        // Only claim a filename/metadata match when Deezer actually returned a real track
+        // OR container metadata explicitly provided artist + title. Otherwise fall through to
+        // timetable_fallback so Gemini multimodal Song ID can identify the recording!
+        const hasVerifiedHint =
+          Boolean(topMatch) ||
+          (hint.source === "container_metadata" &&
+            Boolean(hint.artist && hint.trackTitle));
 
-        const preview = await resolveStudioPreview(
-          detectedArtist,
-          detectedTrack,
-          matchedSlot,
-          topMatch?.source === "deezer_live" ? topMatch.preview_url : undefined,
-          {
-            albumCoverMedium: topMatch?.album_cover_medium,
-            albumCoverXl: topMatch?.album_cover_xl,
-            streamUrl: topMatch?.stream_url,
-          }
-        );
+        if (hasVerifiedHint) {
+          const detectedArtist =
+            hint.artist || topMatch?.artist || fallbackSlot.artist;
+          const detectedTrack =
+            hint.trackTitle || topMatch?.track_title || fallbackSlot.track_title;
+          const matchedSlot = getSlotByArtist(detectedArtist) ?? fallbackSlot;
 
-        const offsetSec = samplePath
-          ? (await estimateAcousticOffsetAndLevel(samplePath, 2.0)).offsetSec
-          : 2.0;
-        return {
-          artist: topMatch?.artist && !hint.artist ? topMatch.artist : detectedArtist,
-          track_title:
-            topMatch?.track_title && !hint.trackTitle
-              ? topMatch.track_title
-              : detectedTrack,
-          match_method: "deepgram_timetable_fallback",
-          confidence: hint.source === "container_metadata" ? 0.92 : 0.85,
-          sync_offset_sec: offsetSec,
-          studio_preview_url: preview.url,
-          studio_preview_path: preview.filePath,
-          album_cover_xl: preview.albumCoverXl,
-          album_cover_medium: preview.albumCoverMedium,
-          stream_url: preview.streamUrl,
-          detection_source:
-            hint.source === "container_metadata"
-              ? "embedded_metadata_deezer"
-              : "filename_cue_deezer",
-          slot: matchedSlot,
-          adapters: {
-            audio:
+          const preview = await resolveStudioPreview(
+            detectedArtist,
+            detectedTrack,
+            matchedSlot,
+            topMatch?.source === "deezer_live" ? topMatch.preview_url : undefined,
+            {
+              albumCoverMedium: topMatch?.album_cover_medium,
+              albumCoverXl: topMatch?.album_cover_xl,
+              streamUrl: topMatch?.stream_url,
+            }
+          );
+
+          const offsetSec = samplePath
+            ? (await estimateAcousticOffsetAndLevel(samplePath, 2.0)).offsetSec
+            : 2.0;
+          return {
+            artist:
+              topMatch?.artist && !hint.artist
+                ? topMatch.artist
+                : detectedArtist,
+            track_title:
+              topMatch?.track_title && !hint.trackTitle
+                ? topMatch.track_title
+                : detectedTrack,
+            match_method: "deepgram_timetable_fallback",
+            confidence: hint.source === "container_metadata" ? 0.92 : 0.85,
+            sync_offset_sec: offsetSec,
+            studio_preview_url: preview.url,
+            studio_preview_path: preview.filePath,
+            album_cover_xl: preview.albumCoverXl,
+            album_cover_medium: preview.albumCoverMedium,
+            stream_url: preview.streamUrl,
+            detection_source:
               hint.source === "container_metadata"
-                ? "metadata_deezer_match"
-                : "filename_deezer_match",
-            preview: preview.adapter,
-          },
-        };
+                ? "embedded_metadata_deezer"
+                : "filename_cue_deezer",
+            slot: matchedSlot,
+            adapters: {
+              audio:
+                hint.source === "container_metadata"
+                  ? "metadata_deezer_match"
+                  : "filename_deezer_match",
+              preview: preview.adapter,
+            },
+          };
+        }
       }
     }
 

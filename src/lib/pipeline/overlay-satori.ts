@@ -52,6 +52,32 @@ export function loadOverlayFonts(): LoadedFont[] {
     },
   ];
 
+  // Load Latin-Extended subset fallback for Romanian diacritics (Ă, Â, Î, Ș, Ț)
+  try {
+    fonts.push(
+      {
+        name: "Space Grotesk Ext",
+        data: readFontFile(
+          "@fontsource/space-grotesk",
+          "space-grotesk-latin-ext-500-normal.woff"
+        ),
+        weight: 500,
+        style: "normal",
+      },
+      {
+        name: "Space Grotesk Ext",
+        data: readFontFile(
+          "@fontsource/space-grotesk",
+          "space-grotesk-latin-ext-700-normal.woff"
+        ),
+        weight: 700,
+        style: "normal",
+      }
+    );
+  } catch {
+    // Latin subset remains available
+  }
+
   // Include JetBrains Mono for technical timecodes/sync badges
   try {
     fonts.push({
@@ -108,8 +134,16 @@ export async function renderStageBadgePng(params: {
   stageTag: string;
   outputPath: string;
   headerOverride?: string;
+  badgePillText?: string;
 }): Promise<string> {
-  const { artist, trackTitle, stageTag, outputPath, headerOverride } = params;
+  const {
+    artist,
+    trackTitle,
+    stageTag,
+    outputPath,
+    headerOverride,
+    badgePillText = "STUDIO SYNCED",
+  } = params;
 
   const node = {
     type: "div",
@@ -120,7 +154,7 @@ export async function renderStageBadgePng(params: {
         display: "flex",
         flexDirection: "column",
         backgroundColor: "transparent",
-        fontFamily: "Space Grotesk",
+        fontFamily: "Space Grotesk, Space Grotesk Ext",
       },
       children: [
         {
@@ -243,7 +277,7 @@ export async function renderStageBadgePng(params: {
                                       fontSize: "14px",
                                       fontWeight: 700,
                                     },
-                                    children: "STUDIO SYNCED",
+                                    children: badgePillText,
                                   },
                                 },
                               ],
@@ -295,10 +329,11 @@ export async function renderKineticCaptionPng(params: {
   const highlightTarget = caption.highlight_word.trim().toUpperCase();
 
   const wordNodes = words.map((word, i) => {
-    const cleanWord = word.replace(/[^A-Z0-9]/g, "");
+    const cleanWord = word.replace(/[^\p{L}\p{N}]/gu, "");
+    const cleanHighlight = highlightTarget.replace(/[^\p{L}\p{N}]/gu, "");
     const isHighlight =
-      Boolean(highlightTarget) &&
-      (cleanWord === highlightTarget || word === highlightTarget);
+      Boolean(cleanHighlight) &&
+      (cleanWord === cleanHighlight || word === highlightTarget);
     return {
       type: "span",
       key: `w-${i}`,
@@ -324,7 +359,7 @@ export async function renderKineticCaptionPng(params: {
         height: "1920px",
         display: "flex",
         backgroundColor: "transparent",
-        fontFamily: "Space Grotesk",
+        fontFamily: "Space Grotesk, Space Grotesk Ext",
       },
       children: [
         {

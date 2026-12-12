@@ -48,6 +48,7 @@ export async function POST(req: NextRequest) {
     let audioMode: "eq_master" | "replace" | "blend" = "replace";
     let crowdBedPct: number | undefined;
     let audioMastering = true;
+    let manualSyncOffsetSec: number | undefined;
     let overrideSlotId: string | undefined;
     let overrideArtist: string | undefined;
     let overrideTrackTitle: string | undefined;
@@ -56,6 +57,7 @@ export async function POST(req: NextRequest) {
     let overrideCoverXl: string | undefined;
     let overrideStreamUrl: string | undefined;
     const uploadedFiles: Array<{ buffer: Buffer; originalName: string }> = [];
+    let studioAudioFile: { buffer: Buffer; originalName: string } | undefined;
 
     if (contentType.includes("multipart/form-data")) {
       const formData = await req.formData();
@@ -87,6 +89,13 @@ export async function POST(req: NextRequest) {
       if (masterVal !== null && String(masterVal).toLowerCase() === "false") {
         audioMastering = false;
       }
+      const manualSyncRaw = formData.get("manual_sync_offset_sec");
+      if (manualSyncRaw !== null && String(manualSyncRaw).trim() !== "") {
+        const parsedSync = Number(manualSyncRaw);
+        if (Number.isFinite(parsedSync) && parsedSync >= 0) {
+          manualSyncOffsetSec = parsedSync;
+        }
+      }
       const ovSlot = String(formData.get("override_slot_id") || "").trim();
       if (ovSlot) overrideSlotId = ovSlot;
       const ovArtist = String(formData.get("override_artist") || "").trim();
@@ -101,6 +110,15 @@ export async function POST(req: NextRequest) {
       if (ovCoverXl) overrideCoverXl = ovCoverXl;
       const ovStream = String(formData.get("override_stream_url") || "").trim();
       if (ovStream) overrideStreamUrl = ovStream;
+
+      const studioAudioEntry = formData.get("studio_audio");
+      if (studioAudioEntry instanceof File && studioAudioEntry.size > 0) {
+        const audioBuf = await studioAudioEntry.arrayBuffer();
+        studioAudioFile = {
+          buffer: Buffer.from(audioBuf),
+          originalName: studioAudioEntry.name || "studio.mp3",
+        };
+      }
 
       const fileEntries = [
         ...formData.getAll("files"),
@@ -133,6 +151,7 @@ export async function POST(req: NextRequest) {
         audio_mode?: string;
         crowd_bed_pct?: number;
         audio_mastering?: boolean;
+        manual_sync_offset_sec?: number;
         override_slot_id?: string;
         override_artist?: string;
         override_track_title?: string;
@@ -166,6 +185,13 @@ export async function POST(req: NextRequest) {
       }
       if (typeof body.audio_mastering === "boolean") {
         audioMastering = body.audio_mastering;
+      }
+      if (
+        typeof body.manual_sync_offset_sec === "number" &&
+        Number.isFinite(body.manual_sync_offset_sec) &&
+        body.manual_sync_offset_sec >= 0
+      ) {
+        manualSyncOffsetSec = body.manual_sync_offset_sec;
       }
       overrideSlotId = body.override_slot_id?.trim() || undefined;
       overrideArtist = body.override_artist?.trim() || undefined;
@@ -203,6 +229,7 @@ export async function POST(req: NextRequest) {
 
     const job = await processClipSubmission({
       uploadedFiles: uploadedFiles.length > 0 ? uploadedFiles : undefined,
+      studioAudioFile,
       sampleSlotId,
       contact,
       channel: parsedChannel.data,
@@ -211,6 +238,7 @@ export async function POST(req: NextRequest) {
       audioMode,
       crowdBedPct,
       audioMastering,
+      manualSyncOffsetSec,
       overrideSlotId,
       overrideArtist,
       overrideTrackTitle,

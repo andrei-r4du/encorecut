@@ -1,6 +1,7 @@
 "use client";
 
-import { Check, Film, Music2, Sparkles } from "lucide-react";
+import { Award, Check, Film, Music2, Sparkles } from "lucide-react";
+import type { ClipJob } from "@/lib/schema";
 
 interface PhaseLockVisualizerProps {
   elapsedSec: number;
@@ -8,6 +9,8 @@ interface PhaseLockVisualizerProps {
   trackHint: string;
   stageTag: string;
   syncOffsetSec: number;
+  /** Live SSE-streamed ClipJob from /api/events/stream?v=2 showing real stage milestones */
+  liveJob?: ClipJob | null;
 }
 
 const RAW_BARS = [
@@ -25,59 +28,95 @@ export function PhaseLockVisualizer({
   trackHint,
   stageTag,
   syncOffsetSec,
+  liveJob,
 }: PhaseLockVisualizerProps) {
-  const stageIdx = elapsedSec < 2.2 ? 0 : elapsedSec < 4.8 ? 1 : 2;
-  const phaseLocked = elapsedSec >= 2.2;
+  const pipelineStage = liveJob?.meta?.pipeline_stage;
+
+  // Prefer genuine SSE pipeline milestones over elapsed-time estimation
+  let stageIdx = elapsedSec < 1.8 ? 0 : elapsedSec < 4.0 ? 1 : 2;
+  if (pipelineStage === "stage_1_2_parallel_ai") {
+    stageIdx = 0;
+  } else if (pipelineStage === "stage_3_ffmpeg_compositor") {
+    stageIdx = 2;
+  } else if (pipelineStage === "done" || liveJob?.status === "completed") {
+    stageIdx = 3;
+  }
+
+  const aiAnalysisComplete = stageIdx >= 2;
+  const resolvedArtist =
+    (aiAnalysisComplete && liveJob?.audio_match.artist) || artistHint;
+  const resolvedTrack =
+    (aiAnalysisComplete && liveJob?.audio_match.track_title) || trackHint;
+  const resolvedOffset =
+    (aiAnalysisComplete && liveJob?.audio_match.sync_offset_sec) ||
+    syncOffsetSec;
+  const resolvedViral =
+    aiAnalysisComplete && liveJob?.video_analysis.viral_score
+      ? liveJob.video_analysis.viral_score
+      : null;
+  const resolvedConfidence =
+    aiAnalysisComplete && liveJob?.audio_match.confidence
+      ? Math.round(liveJob.audio_match.confidence * 100)
+      : null;
+  const resolvedSponsors =
+    aiAnalysisComplete && liveJob?.video_analysis.detected_sponsors?.length
+      ? liveJob.video_analysis.detected_sponsors
+      : [];
 
   const steps = [
     {
-      label: "Syncing live clip with studio master",
+      label: "Stage 1 · Track ID & Deezer 30s studio lock",
       icon: Music2,
+      detail: resolvedConfidence
+        ? `${resolvedConfidence}% match · +${resolvedOffset.toFixed(1)}s`
+        : undefined,
     },
     {
-      label: "Selecting the peak stage highlight",
+      label: "Stage 2 · Drop peak, viral score & sponsor audit",
       icon: Sparkles,
+      detail: resolvedViral ? `Viral ${resolvedViral}/100` : undefined,
     },
     {
-      label: "Rendering vertical 9:16 master reel",
+      label: "Stage 3 · Satori safe-zone PNGs & FFmpeg 9:16 master",
       icon: Film,
+      detail: pipelineStage === "stage_3_ffmpeg_compositor" ? "Encoding H.264" : undefined,
     },
   ];
 
   return (
-    <div className="glass-panel mx-auto max-w-2xl p-6 sm:p-8">
+    <div className="glass-panel mx-auto max-w-2xl p-5 sm:p-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div className="text-[11px] font-medium tracking-[0.2em] uppercase text-[#7DD3FC]">
-            {stageTag} • Audio Sync
+        <div className="min-w-0">
+          <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
+            {stageTag} • {liveJob ? `LIVE SSE · ${liveJob.job_id}` : "AUDIO SYNC"}
           </div>
-          <h2 className="mt-1 text-2xl font-bold tracking-tight text-[#F5F7FB]">
-            {artistHint} — {trackHint}
+          <h2 className="mt-1 truncate text-xl font-bold tracking-tight text-[#F7F7F2]">
+            {resolvedArtist} — {resolvedTrack}
           </h2>
         </div>
-        <span className="glass-pill font-mono-tech rounded-full px-3 py-1 text-xs text-[#F5F7FB]">
+        <span className="glass-pill font-mono-tech rounded-full px-3 py-1 text-xs font-bold text-[#D9FF00]">
           {elapsedSec.toFixed(1)}s
         </span>
       </div>
 
-      {/* Liquid Glass Dual Waveform Visualizer */}
-      <div className="glass-inset mt-6 p-4 sm:p-5">
-        <div className="mb-2.5 flex items-center justify-between text-xs">
-          <span className="font-medium text-[#9AA3B2]">Original Phone Mic</span>
+      {/* Live Dual Waveform Phase-Lock Visualizer */}
+      <div className="glass-inset mt-4 p-4">
+        <div className="mb-2 flex items-center justify-between text-xs">
+          <span className="font-medium text-[#9CA3AF]">Original Phone Mic</span>
           <span
             className={`font-mono-tech rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-              phaseLocked
-                ? "bg-[#7DD3FC]/15 text-[#7DD3FC]"
-                : "bg-[#FBBF24]/15 text-[#FBBF24]"
+              aiAnalysisComplete
+                ? "bg-[#D9FF00]/15 text-[#D9FF00]"
+                : "bg-[#FF4D1C]/15 text-[#FF4D1C]"
             }`}
           >
-            {phaseLocked
-              ? `Synced +${syncOffsetSec.toFixed(2)}s`
-              : "Aligning audio..."}
+            {aiAnalysisComplete
+              ? `Locked +${resolvedOffset.toFixed(2)}s`
+              : "Aligning phase..."}
           </span>
         </div>
 
-        <div className="relative h-11 overflow-hidden rounded-xl bg-black/45 px-2 py-1.5">
+        <div className="relative h-10 overflow-hidden rounded-xl bg-black/45 px-2 py-1.5">
           <div className="phase-lock-anim flex h-full items-end justify-between gap-1">
             {RAW_BARS.map((h, i) => (
               <div
@@ -86,21 +125,21 @@ export function PhaseLockVisualizer({
                   height: `${h}%`,
                   animationDelay: `${(i % 7) * 80}ms`,
                 }}
-                className="vu-bar flex-1 rounded-t-sm bg-[#FB7185]/70"
+                className="vu-bar flex-1 rounded-t-sm bg-[#FF4D1C]/75"
               />
             ))}
           </div>
-          <div className="pointer-events-none absolute inset-y-0 left-[38%] w-0.5 bg-[#7DD3FC]" />
+          <div className="pointer-events-none absolute inset-y-0 left-[38%] w-0.5 bg-[#00E5FF]" />
         </div>
 
-        <div className="mt-4 mb-2 flex items-center justify-between text-xs">
-          <span className="font-medium text-[#F5F7FB]">Studio Master Track</span>
-          <span className="font-mono-tech text-[11px] text-[#9AA3B2]">
-            1080×1920 HD
+        <div className="mt-3.5 mb-2 flex items-center justify-between text-xs">
+          <span className="font-medium text-[#F7F7F2]">Studio Master Track</span>
+          <span className="font-mono-tech text-[11px] text-[#9CA3AF]">
+            1080×1920 • -14 LUFS
           </span>
         </div>
 
-        <div className="relative h-11 overflow-hidden rounded-xl bg-black/45 px-2 py-1.5">
+        <div className="relative h-10 overflow-hidden rounded-xl bg-black/45 px-2 py-1.5">
           <div className="flex h-full items-end justify-between gap-1">
             {STUDIO_BARS.map((h, i) => (
               <div
@@ -109,16 +148,34 @@ export function PhaseLockVisualizer({
                   height: `${h}%`,
                   animationDelay: `${(i % 5) * 110}ms`,
                 }}
-                className="vu-bar flex-1 rounded-t-sm bg-[#7DD3FC]/85"
+                className="vu-bar flex-1 rounded-t-sm bg-[#00E5FF]/85"
               />
             ))}
           </div>
-          <div className="pointer-events-none absolute inset-y-0 left-[38%] w-0.5 bg-[#7DD3FC]" />
+          <div className="pointer-events-none absolute inset-y-0 left-[38%] w-0.5 bg-[#D9FF00]" />
         </div>
       </div>
 
-      {/* Step Milestones */}
-      <div className="mt-6 space-y-2.5">
+      {/* Live Discovered Telemetry Banner once Stage 1+2 complete */}
+      {resolvedSponsors.length > 0 && (
+        <div className="mt-3.5 flex flex-wrap items-center gap-1.5 rounded-xl border border-[#D9FF00]/30 bg-[#D9FF00]/[0.06] px-3 py-2">
+          <Award className="h-3.5 w-3.5 shrink-0 text-[#D9FF00]" />
+          <span className="font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00]">
+            Sponsors Spotted:
+          </span>
+          {resolvedSponsors.map((sp) => (
+            <span
+              key={sp.brand}
+              className="rounded-full bg-black/50 px-2 py-0.5 font-mono-tech text-[10px] text-[#F7F7F2]"
+            >
+              {sp.brand} ({sp.visible_sec}s)
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Real-Time Pipeline Milestones */}
+      <div className="mt-4 space-y-2">
         {steps.map((step, idx) => {
           const Icon = step.icon;
           const done = idx < stageIdx;
@@ -126,39 +183,46 @@ export function PhaseLockVisualizer({
           return (
             <div
               key={step.label}
-              className={`flex items-center justify-between rounded-2xl border px-4 py-3 transition-colors ${
+              className={`flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 transition-colors ${
                 active
-                  ? "border-[#7DD3FC]/50 bg-[#7DD3FC]/10"
+                  ? "border-[#00E5FF]/55 bg-[#00E5FF]/10"
                   : done
-                    ? "border-white/14 bg-white/[0.05]"
+                    ? "border-[#D9FF00]/30 bg-[#D9FF00]/[0.05]"
                     : "border-white/[0.07] bg-white/[0.02]"
               }`}
             >
-              <div className="flex items-center gap-3">
+              <div className="flex min-w-0 items-center gap-2.5">
                 {done ? (
-                  <Check className="h-4 w-4 text-[#7DD3FC]" />
+                  <Check className="h-4 w-4 shrink-0 text-[#D9FF00]" />
                 ) : (
                   <Icon
-                    className={`h-4 w-4 ${
-                      active ? "text-[#F5F7FB]" : "text-[#667085]"
+                    className={`h-4 w-4 shrink-0 ${
+                      active ? "text-[#00E5FF]" : "text-[#636878]"
                     }`}
                   />
                 )}
-                <span
-                  className={`text-sm font-medium ${
-                    active || done ? "text-[#F5F7FB]" : "text-[#667085]"
-                  }`}
-                >
-                  {step.label}
-                </span>
+                <div className="min-w-0">
+                  <div
+                    className={`truncate text-xs font-medium ${
+                      active || done ? "text-[#F7F7F2]" : "text-[#636878]"
+                    }`}
+                  >
+                    {step.label}
+                  </div>
+                  {step.detail && (
+                    <div className="font-mono-tech text-[10px] text-[#D9FF00]">
+                      {step.detail}
+                    </div>
+                  )}
+                </div>
               </div>
               <span
-                className={`font-mono-tech text-[11px] font-semibold uppercase ${
+                className={`shrink-0 font-mono-tech text-[10px] font-bold uppercase ${
                   done
-                    ? "text-[#7DD3FC]"
+                    ? "text-[#D9FF00]"
                     : active
-                      ? "text-[#FBBF24]"
-                      : "text-[#667085]"
+                      ? "text-[#00E5FF]"
+                      : "text-[#636878]"
                 }`}
               >
                 {done ? "Done" : active ? "Live" : "Next"}
