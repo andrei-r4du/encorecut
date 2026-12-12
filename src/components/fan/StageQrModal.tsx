@@ -69,6 +69,7 @@ export function StageQrModal({
       role="dialog"
       aria-modal="true"
       aria-label={`Stage QR for ${stageName}`}
+      data-covers-scene="mobile"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-md"
     >
       <div className="glass-modal w-full max-w-md rounded-3xl p-6">

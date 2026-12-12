@@ -177,13 +177,18 @@ export function AudioStudioVisualizer({
     }
 
     const rig = dspRigRef.current;
-    if (rig && studio && studioIsSameOrigin && !rig.studioAttachedEl) {
+    if (rig && studio && studioIsSameOrigin && rig.studioAttachedEl !== studio) {
       try {
         const studioSource = rig.ctx.createMediaElementSource(studio);
         const studioGain = rig.ctx.createGain();
         studioGain.gain.value = 0;
         studioSource.connect(studioGain);
         studioGain.connect(rig.analyser);
+        // The previous studio element (replaced after a local↔remote remount)
+        // is gone — disconnect its graph gain so only the live one is fed.
+        if (rig.studioGain) {
+          rig.studioGain.disconnect();
+        }
         rig.studioGain = studioGain;
         rig.studioAttachedEl = studio;
       } catch {
@@ -212,14 +217,23 @@ export function AudioStudioVisualizer({
         param.setTargetAtTime(target, now, 0.025);
       };
 
+      // Studio audio only flows through the Web Audio graph when the CURRENT
+      // studio element is the graph-attached one (same-origin). A remote Deezer
+      // preview must play natively: routing it through a MediaElementSourceNode
+      // outputs spec-mandated silence (no CORS), which used to leave the
+      // PROCESSED side permanently silent after switching tracks.
+      const studioViaGraph = Boolean(
+        rig.studioGain && rig.studioAttachedEl === studio
+      );
+
       raw.muted = false;
       raw.volume = 1.0;
 
       if (auditionSide === "raw") {
         ramp(rig.rawBypassGain.gain, 1.0);
         ramp(rig.eqProcessedGain.gain, 0.0);
-        if (rig.studioGain) {
-          ramp(rig.studioGain.gain, 0.0);
+        if (studioViaGraph) {
+          ramp(rig.studioGain!.gain, 0.0);
           studio.muted = false;
         } else {
           studio.muted = true;
@@ -227,8 +241,8 @@ export function AudioStudioVisualizer({
       } else if (mode === "eq_master") {
         ramp(rig.rawBypassGain.gain, 0.0);
         ramp(rig.eqProcessedGain.gain, 1.0);
-        if (rig.studioGain) {
-          ramp(rig.studioGain.gain, 0.0);
+        if (studioViaGraph) {
+          ramp(rig.studioGain!.gain, 0.0);
           studio.muted = false;
         } else {
           studio.muted = true;
@@ -236,8 +250,8 @@ export function AudioStudioVisualizer({
       } else {
         ramp(rig.rawBypassGain.gain, 0.0);
         ramp(rig.eqProcessedGain.gain, bed);
-        if (rig.studioGain) {
-          ramp(rig.studioGain.gain, 1.0);
+        if (studioViaGraph) {
+          ramp(rig.studioGain!.gain, 1.0);
           studio.muted = false;
           studio.volume = 1.0;
         } else {
@@ -553,8 +567,12 @@ export function AudioStudioVisualizer({
         loop
         preload="metadata"
       />
-      {/* Local studio/blob uses CORS for FFT; remote Deezer previews stay un-CORS'd for zero errors */}
+      {/* Local studio/blob uses CORS for FFT; remote Deezer previews stay un-CORS'd for zero errors.
+          The key remounts the element when the origin class changes: an element once attached to
+          the Web Audio graph stays bound forever, and re-using it for a remote (un-CORS'd) src
+          would output spec-mandated silence. */}
       <audio
+        key={studioIsSameOrigin ? "studio-local" : "studio-remote"}
         ref={studioAudioRef}
         src={studioPreviewUrl}
         crossOrigin={studioIsSameOrigin ? "anonymous" : undefined}

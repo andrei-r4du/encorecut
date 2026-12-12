@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft, Orbit, Radio, Users } from "lucide-react";
+import { ArrowLeft, Orbit, Play, Radio, Users } from "lucide-react";
 import type { LiveConcert } from "@/modules/live-concerts/types";
+import { LiveStatusChip } from "@/modules/live-concerts/client/live-ui";
 import { computeOrbitSlots } from "@/modules/live-concerts/shared";
 import {
   SOURCE_LABEL,
+  liveWatchUrl,
   openConcert,
   startGoLive,
   useCatalog,
@@ -27,6 +29,7 @@ function ConcertCard({ c, inOrbit }: { c: LiveConcert; inOrbit: boolean }) {
             alt=""
             onError={(e) => (e.currentTarget.style.display = "none")}
             loading="lazy"
+            decoding="async"
             className="h-full w-full object-cover opacity-80 transition-transform duration-500 group-hover:scale-[1.03]"
           />
         ) : (
@@ -39,9 +42,7 @@ function ConcertCard({ c, inOrbit }: { c: LiveConcert; inOrbit: boolean }) {
         )}
         <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-black/10 to-transparent" />
         <div className="absolute left-2 top-2 flex flex-wrap gap-1.5">
-          <span className="inline-flex items-center gap-1 rounded-full bg-[#FF2A85] px-2 py-0.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#07070A]">
-            <span className="lc-dot h-1.5 w-1.5 rounded-full bg-[#07070A]" /> Live
-          </span>
+          <LiveStatusChip concert={c} />
           {inOrbit && (
             <span className="inline-flex items-center gap-1 rounded-full bg-[#D9FF00] px-2 py-0.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#07070A]">
               <Orbit className="h-2.5 w-2.5" /> In orbit
@@ -181,10 +182,20 @@ export function LiveConcertsPage() {
         </Link>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 font-mono-tech text-[10px] font-bold tracking-[0.24em] uppercase text-[#FF2A85]">
-            <span className="lc-dot h-2 w-2 rounded-full bg-[#FF2A85]" /> On air now
+            <span className="lc-dot h-2 w-2 rounded-full bg-[#FF2A85]" />{" "}
+            {concerts.some((c) => !c.recorded) ? "On air now" : "Live & recorded"}
           </div>
           <h1 className="truncate text-xl font-bold md:text-2xl">Live Concerts</h1>
         </div>
+        {concerts.length > 0 && (
+          <Link
+            href={liveWatchUrl()}
+            aria-label="Watch lives"
+            className="glass-pill inline-flex h-10 shrink-0 items-center gap-1.5 rounded-full px-3 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] sm:px-3.5"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" /> <span className="hidden sm:inline">Watch</span>
+          </Link>
+        )}
         <button
           type="button"
           onClick={() => setPicker(true)}

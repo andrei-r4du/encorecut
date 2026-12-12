@@ -1,6 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import {
   ArrowLeft,
@@ -67,6 +75,12 @@ function formatRelativeTime(iso: string): string {
 interface FeedPostSlideProps {
   post: EnrichedSocialPost;
   isActive: boolean;
+  /**
+   * Active slide or a direct neighbour. Only these mount a real <video>: phones
+   * (iOS especially) cap how many media players can be live at once, and every
+   * mounted element holds a network connection + decoder memory.
+   */
+  nearActive: boolean;
   isMuted: boolean;
   currentUserId: string | null;
   onToggleMute: () => void;
@@ -87,9 +101,10 @@ interface FeedPostSlideProps {
   ) => void;
 }
 
-function FeedPostSlide({
+const FeedPostSlide = memo(function FeedPostSlide({
   post,
   isActive,
+  nearActive,
   isMuted,
   currentUserId,
   onToggleMute,
@@ -133,20 +148,23 @@ function FeedPostSlide({
 
     if (isActive) {
       if (!userPaused) {
+        vid.muted = isMuted;
         vid.play().catch(() => {});
       }
     } else {
       vid.pause();
       setUserPaused(false);
     }
-  }, [isActive, userPaused]);
+    // isMuted is applied here only for a freshly mounted element; the effect below owns mute changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isActive, userPaused, nearActive]);
 
   // Keep muted state synced cleanly
   useEffect(() => {
     const vid = videoRef.current;
     if (!vid) return;
     vid.muted = isMuted;
-  }, [isMuted]);
+  }, [isMuted, nearActive]);
 
   // Sync playback timestamp, mute state, and playback cleanly after A/B audio src switch
   useEffect(() => {
@@ -278,15 +296,19 @@ function FeedPostSlide({
           onClick={handleVideoTap}
           className="relative h-full w-full cursor-pointer bg-black select-none"
         >
-          <video
-            ref={videoRef}
-            src={activeSrc}
-            loop
-            playsInline
-            muted={isMuted}
-            preload={isActive ? "auto" : "metadata"}
-            className="h-full w-full bg-black object-contain"
-          />
+          {nearActive ? (
+            <video
+              ref={videoRef}
+              src={activeSrc}
+              loop
+              playsInline
+              muted={isMuted}
+              preload={isActive ? "auto" : "metadata"}
+              className="h-full w-full bg-black object-contain"
+            />
+          ) : (
+            <div className="h-full w-full bg-black" aria-hidden="true" />
+          )}
 
           {/* Subtle top & bottom readability vignettes */}
           <div className="pointer-events-none absolute inset-x-0 top-0 h-28 bg-gradient-to-b from-black/70 via-black/25 to-transparent" />
@@ -578,7 +600,7 @@ function FeedPostSlide({
       </div>
     </article>
   );
-}
+});
 
 export function SocialFeedView({
   initialTab = "foryou",
@@ -1129,6 +1151,56 @@ export function SocialFeedView({
     showToast("PUBLISHED TO PULSE FEED");
   };
 
+  // Slides are memoized, so hand them callbacks that never change identity and
+  // always reach the latest handlers (which close over current feed state).
+  const slideHandlersRef = useRef({
+    handleLike,
+    handleEnsureLike,
+    handleBookmark,
+    handleFollow,
+    handleShare,
+    showToast,
+  });
+  useLayoutEffect(() => {
+    slideHandlersRef.current = {
+      handleLike,
+      handleEnsureLike,
+      handleBookmark,
+      handleFollow,
+      handleShare,
+      showToast,
+    };
+  });
+  const slideCallbacks = useMemo(
+    () => ({
+      onToggleMute: () => setIsMuted((m) => !m),
+      onEnsureUnmuted: () => setIsMuted(false),
+      onAudioSideChange: (side: "master" | "raw", autoUnmuted: boolean) => {
+        const label =
+          side === "raw"
+            ? "A/B AUDIO · RAW CONCERT MIC"
+            : "A/B AUDIO · STUDIO MASTER";
+        slideHandlersRef.current.showToast(
+          autoUnmuted ? `${label} (UNMUTED)` : label
+        );
+      },
+      onLike: (p: EnrichedSocialPost) =>
+        void slideHandlersRef.current.handleLike(p),
+      onEnsureLike: (p: EnrichedSocialPost) =>
+        slideHandlersRef.current.handleEnsureLike(p),
+      onBookmark: (p: EnrichedSocialPost) =>
+        void slideHandlersRef.current.handleBookmark(p),
+      onFollow: (p: EnrichedSocialPost) =>
+        void slideHandlersRef.current.handleFollow(p),
+      onOpenComments: (p: EnrichedSocialPost) => setCommentsPost(p),
+      onShare: (p: EnrichedSocialPost) =>
+        void slideHandlersRef.current.handleShare(p),
+      onEnterFullscreen: (p: EnrichedSocialPost, side: "master" | "raw") =>
+        setFullscreenState({ post: p, audioSide: side }),
+    }),
+    []
+  );
+
   const fullscreenPortal =
     fullscreenState && typeof document !== "undefined"
       ? createPortal(
@@ -1405,27 +1477,13 @@ export function SocialFeedView({
             <FeedPostSlide
               key={post.id}
               post={post}
-              isActive={idx === activeIndex}
+              // The fullscreen player has its own <video>: pause the slide underneath
+              // so the phone isn't decoding (and possibly playing audio) twice.
+              isActive={idx === activeIndex && !fullscreenState}
+              nearActive={Math.abs(idx - activeIndex) <= 1}
               isMuted={isMuted}
               currentUserId={currentUser?.id ?? null}
-              onToggleMute={() => setIsMuted((m) => !m)}
-              onEnsureUnmuted={() => setIsMuted(false)}
-              onAudioSideChange={(side, autoUnmuted) => {
-                const label =
-                  side === "raw"
-                    ? "A/B AUDIO · RAW CONCERT MIC"
-                    : "A/B AUDIO · STUDIO MASTER";
-                showToast(autoUnmuted ? `${label} (UNMUTED)` : label);
-              }}
-              onLike={(p) => void handleLike(p)}
-              onEnsureLike={handleEnsureLike}
-              onBookmark={(p) => void handleBookmark(p)}
-              onFollow={(p) => void handleFollow(p)}
-              onOpenComments={(p) => setCommentsPost(p)}
-              onShare={(p) => void handleShare(p)}
-              onEnterFullscreen={(p, side) =>
-                setFullscreenState({ post: p, audioSide: side })
-              }
+              {...slideCallbacks}
             />
           ))
         )}

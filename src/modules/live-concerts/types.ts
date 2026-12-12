@@ -1,5 +1,5 @@
 export type ConcertScope = "local" | "international";
-export type ConcertSource = "ticketmaster" | "youtube" | "fan_live" | "demo";
+export type ConcertSource = "ticketmaster" | "youtube" | "recording" | "fan_live" | "demo";
 
 export type ConcertStream =
   | { kind: "youtube"; videoId: string }
@@ -25,6 +25,8 @@ export interface LiveConcert {
   povCount: number;
   hottestPovId: string | null;
   demo?: boolean;
+  /** Set for real concerts that were recorded earlier (not on air now): when, e.g. "2025". */
+  recorded?: string;
 }
 
 export interface PovSummary {

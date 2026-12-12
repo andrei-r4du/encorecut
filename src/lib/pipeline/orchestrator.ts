@@ -77,8 +77,10 @@ async function prepareRawInputVideo(params: {
         tempPaths.push(filePath);
         const probe = await probeVideoFile(filePath);
         if (probe.durationSec > 32) {
+          // 32s = 30s limit + 2s ffprobe container-tolerance; say so in the
+          // message instead of promising 30s while accepting 30-32s clips.
           throw new Error(
-            `Clip "${uploadedFiles[i].originalName}" is ${probe.durationSec.toFixed(1)}s — maximum allowed length is 30 seconds.`
+            `Clip "${uploadedFiles[i].originalName}" is ${probe.durationSec.toFixed(1)}s — maximum allowed length is 30 seconds (up to 32s accepted as ffprobe container tolerance).`
           );
         }
         tempProbes.push({ durationSec: probe.durationSec, hasAudio: probe.hasAudio });
@@ -575,13 +577,14 @@ export async function processClipSubmission(
       peakEndSec: finalPeakEndSec,
       syncOffsetSec: finalSyncOffsetSec,
       kineticCaptions: effectiveCaptions,
-      allowStockBroll: Boolean(resolvedSampleSlotId),
-      isUserUpload,
+      allowStockBroll: false,
+      isUserUpload: true,
       audioMode: effectiveAudioMode,
       crowdBedPct: effectiveCrowdBedPct,
       audioMastering: requestedMastering,
       allowShortOverlap,
       studioTempoRatio: syncTempoRatio,
+      cropXRatio: resolvedSampleSlotId ? audioRes.slot.crop_x_ratio : 0.5,
     });
 
     // Confidence & Rights Gate

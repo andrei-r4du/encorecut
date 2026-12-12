@@ -423,16 +423,16 @@ describe("Chaos media pipeline edge cases (silent, short, odd-res, concurrency, 
       "data",
       "runtime",
       "reels",
-      "clip_seed_motans.mp4"
+      "clip_show_01_coldplay-viva-la-vida.mp4"
     );
     const totalSize = fs.statSync(reelPath).size;
 
     // Suffix byte range bytes=-256
     const suffixRes = await getMedia(
-      new NextRequest("http://127.0.0.1:3000/api/media/reels/clip_seed_motans.mp4", {
+      new NextRequest("http://127.0.0.1:3000/api/media/reels/clip_show_01_coldplay-viva-la-vida.mp4", {
         headers: { range: "bytes=-256" },
       }),
-      { params: Promise.resolve({ bucket: "reels", filename: "clip_seed_motans.mp4" }) }
+      { params: Promise.resolve({ bucket: "reels", filename: "clip_show_01_coldplay-viva-la-vida.mp4" }) }
     );
     expect(suffixRes.status).toBe(206);
     expect(suffixRes.headers.get("content-range")).toBe(
@@ -442,10 +442,10 @@ describe("Chaos media pipeline edge cases (silent, short, odd-res, concurrency, 
 
     // Case-insensitive BYTES=0-511
     const upperRes = await getMedia(
-      new NextRequest("http://127.0.0.1:3000/api/media/reels/clip_seed_motans.mp4", {
+      new NextRequest("http://127.0.0.1:3000/api/media/reels/clip_show_01_coldplay-viva-la-vida.mp4", {
         headers: { range: "BYTES=0-511" },
       }),
-      { params: Promise.resolve({ bucket: "reels", filename: "clip_seed_motans.mp4" }) }
+      { params: Promise.resolve({ bucket: "reels", filename: "clip_show_01_coldplay-viva-la-vida.mp4" }) }
     );
     expect(upperRes.status).toBe(206);
     expect((await upperRes.arrayBuffer()).byteLength).toBe(512);
@@ -458,10 +458,10 @@ describe("Chaos media pipeline edge cases (silent, short, odd-res, concurrency, 
       "items=0-100",
     ]) {
       const r416 = await getMedia(
-        new NextRequest("http://127.0.0.1:3000/api/media/reels/clip_seed_motans.mp4", {
+        new NextRequest("http://127.0.0.1:3000/api/media/reels/clip_show_01_coldplay-viva-la-vida.mp4", {
           headers: { range: badRange },
         }),
-        { params: Promise.resolve({ bucket: "reels", filename: "clip_seed_motans.mp4" }) }
+        { params: Promise.resolve({ bucket: "reels", filename: "clip_show_01_coldplay-viva-la-vida.mp4" }) }
       );
       expect(r416.status).toBe(416);
       expect(r416.headers.get("content-range")).toBe(`bytes */${totalSize}`);

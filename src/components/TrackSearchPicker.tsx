@@ -106,6 +106,8 @@ export function TrackSearchPicker({
                 src={selectedTrack.album_cover_medium}
                 alt={`${selectedTrack.artist} — ${selectedTrack.track_title}`}
                 className="h-8 w-8 shrink-0 rounded-lg border border-white/15 object-cover"
+                loading="lazy"
+                decoding="async"
               />
             ) : (
               <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white/10 text-[#7DD3FC]">
@@ -243,6 +245,9 @@ export function TrackSearchPicker({
                   key={track.id}
                   type="button"
                   onClick={() => {
+                    // Kill any in-flight search so its late response can't
+                    // re-open the stale results panel under the picked track.
+                    abortRef.current?.abort();
                     onSelect(track);
                     setResults([]);
                     setHasSearched(false);
@@ -261,6 +266,8 @@ export function TrackSearchPicker({
                         src={track.album_cover_medium}
                         alt={`${track.artist} — ${track.track_title}`}
                         className="h-9 w-9 shrink-0 rounded-lg border border-white/10 object-cover"
+                        loading="lazy"
+                        decoding="async"
                       />
                     ) : (
                       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white/8 text-[#7DD3FC]">

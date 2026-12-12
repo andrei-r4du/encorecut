@@ -47,9 +47,12 @@ export function PhaseLockVisualizer({
     (aiAnalysisComplete && liveJob?.audio_match.artist) || artistHint;
   const resolvedTrack =
     (aiAnalysisComplete && liveJob?.audio_match.track_title) || trackHint;
+  // sync_offset_sec === 0 is a legal, meaningful value (schema z.number().min(0)):
+  // a perfect lock at offset 0 must not fall through to the estimated syncOffsetSec.
   const resolvedOffset =
-    (aiAnalysisComplete && liveJob?.audio_match.sync_offset_sec) ||
-    syncOffsetSec;
+    aiAnalysisComplete && liveJob?.audio_match.sync_offset_sec !== undefined
+      ? liveJob.audio_match.sync_offset_sec
+      : syncOffsetSec;
   const resolvedViral =
     aiAnalysisComplete && liveJob?.video_analysis.viral_score
       ? liveJob.video_analysis.viral_score
@@ -163,9 +166,9 @@ export function PhaseLockVisualizer({
           <span className="font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00]">
             Sponsors Spotted:
           </span>
-          {resolvedSponsors.map((sp) => (
+          {resolvedSponsors.map((sp, i) => (
             <span
-              key={sp.brand}
+              key={`${sp.brand}-${i}`}
               className="rounded-full bg-black/50 px-2 py-0.5 font-mono-tech text-[10px] text-[#F7F7F2]"
             >
               {sp.brand} ({sp.visible_sec}s)

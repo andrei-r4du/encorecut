@@ -27,6 +27,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
+import { releaseAudioRig } from "@/lib/audio-rig";
 
 interface ReelResultPlayerProps {
   job: ClipJob;
@@ -48,11 +49,18 @@ function computeRawTarget(
   peakStart: number,
   mainTime: number
 ): number {
-  const desired = Math.max(0, peakStart + mainTime);
-  if (Number.isFinite(raw.duration) && raw.duration > 0.2) {
-    return desired % raw.duration;
+  if (!Number.isFinite(raw.duration) || raw.duration <= 0.2) {
+    return Math.max(0, peakStart + mainTime);
   }
-  return desired;
+  // Mirror the server-side startSec rule (render-reel.ts): short raws are cut
+  // from 0, longer ones start at peakStart clamped so ~2s of tail remain.
+  // Seeking (5 + t) on a 9s clip cut from 0 played the raw mic ~5s ahead of the
+  // picture and jumped again on loop wrap.
+  const start =
+    raw.duration <= 10.5
+      ? 0
+      : Math.max(0, Math.min(peakStart, raw.duration - 2));
+  return Math.max(0, start + mainTime) % raw.duration;
 }
 
 export function ReelResultPlayer({
@@ -96,6 +104,12 @@ export function ReelResultPlayer({
       prevNeedsReviewRef.current = needsReview;
       return () => clearTimeout(t);
     }
+    if (needsReview) {
+      // Re-locked while the "unlocked" banner was still up: the previous effect
+      // pass ran its cleanup (killing the reset timer), so nothing would ever
+      // clear justUnlocked and the contradictory banner would stick forever.
+      setJustUnlocked(false);
+    }
     prevNeedsReviewRef.current = needsReview;
   }, [needsReview]);
 
@@ -117,6 +131,10 @@ export function ReelResultPlayer({
   useEffect(() => {
     return () => {
       onAudioSourceChange?.(null, false);
+      // Player is unmounting: its two <video> elements go away with it, so the
+      // AudioContexts pinned to them must be closed or they leak for good.
+      releaseAudioRig(mainVideoRef.current);
+      releaseAudioRig(rawAudioVideoRef.current);
     };
   }, [onAudioSourceChange]);
 
@@ -812,7 +830,7 @@ export function ReelResultPlayer({
       {/* Minimal Focused Actions Panel */}
       {focusMode === "watch-ab" ? (
         <div className="w-full space-y-2.5">
-          {justUnlocked && (
+          {justUnlocked && !needsReview && (
             <div className="flex items-center gap-2 rounded-xl border border-[#D9FF00]/50 bg-[#D9FF00]/10 px-3 py-2 text-xs font-semibold text-[#D9FF00]">
               <CheckCircle2 className="h-4 w-4 shrink-0" />
               <span>Cleared by Artist Desk! HD download &amp; delivery unlocked live.</span>

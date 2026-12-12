@@ -5,9 +5,13 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const activeStreamCleanups: Array<() => void> = [];
-// Server-wide cap (every fan phone + War Room screen shares it), so it must sit
-// well above the expected audience or viewers evict each other in a reconnect loop.
-const MAX_CONCURRENT_SSE = 150;
+// Server-capacity safety bound only. Do NOT evict other clients' live streams:
+// with >8 concurrent fans (concert scale) the old global cap force-closed the
+// oldest healthy stream on every new connection, whose client reconnected 2.5s
+// later and evicted the next one — a permanent reconnect churn. Browsers already
+// cap themselves at ~6 streams per host; each stream cleans up via req.signal
+// "abort" when its client disconnects.
+const MAX_CONCURRENT_SSE = 250;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);
@@ -59,10 +63,13 @@ export async function GET(req: Request) {
         }
       };
 
-      // Evict the oldest SSE connection once the server-wide cap is reached
-      while (activeStreamCleanups.length >= MAX_CONCURRENT_SSE) {
-        const oldest = activeStreamCleanups.shift();
-        oldest?.();
+      // Shed the NEW connection (client retries with backoff) instead of
+      // murdering a healthy stream that belongs to another fan.
+      if (activeStreamCleanups.length >= MAX_CONCURRENT_SSE) {
+        clearInterval(heartbeat);
+        unsubscribe();
+        controller.close();
+        return;
       }
       activeStreamCleanups.push(cleanup);
 

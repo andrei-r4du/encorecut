@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { preconnect } from "react-dom";
 import "@fontsource/space-grotesk/400.css";
 import "@fontsource/space-grotesk/500.css";
 import "@fontsource/space-grotesk/600.css";
@@ -26,6 +27,9 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Album covers come from Deezer's CDN: open the TLS connection while the
+  // page is still parsing so the first cover paints sooner.
+  preconnect("https://cdn-images.dzcdn.net");
   return (
     <html lang="en" className="dark">
       <body className="liquid-canvas min-h-screen text-[#F5F7FB] antialiased selection:bg-[#7DD3FC] selection:text-[#090B10]">

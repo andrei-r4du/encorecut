@@ -44,6 +44,18 @@ export interface MediaProbeInfo {
 }
 
 const analysisCache = new Map<string, VideoAnalysisResult>();
+const ANALYSIS_CACHE_MAX = 32;
+
+// Simple LRU: re-inserting on access moves the key to the newest position,
+// eviction drops the oldest entry so the map cannot grow without bound.
+function analysisCacheSet(key: string, value: VideoAnalysisResult): void {
+  analysisCache.delete(key);
+  analysisCache.set(key, value);
+  if (analysisCache.size > ANALYSIS_CACHE_MAX) {
+    const oldestKey = analysisCache.keys().next().value;
+    if (oldestKey !== undefined) analysisCache.delete(oldestKey);
+  }
+}
 
 export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
   const { ffprobe } = resolveFfmpegBinaries();
@@ -69,8 +81,19 @@ export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
     proc.stderr.on("data", (d: Buffer) => {
       stderr += d.toString("utf-8");
     });
-    proc.on("error", reject);
+    // Mirror runFfprobeJson: a wedged probe on a corrupt/truncated upload must not
+    // hang the whole submission (and its HTTP request) indefinitely.
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      reject(new Error("ffprobe timed out"));
+    }, 10_000);
+    const finish = () => clearTimeout(timer);
+    proc.on("error", (err) => {
+      finish();
+      reject(err);
+    });
     proc.on("close", (code) => {
+      finish();
       if (code !== 0) {
         reject(new Error(`ffprobe failed (${code}): ${stderr}`));
         return;
@@ -118,7 +141,7 @@ function clampPeakWindow(
     return { start: 0, end: Number(total.toFixed(2)) };
   }
   const start = Math.max(0, Math.min(rawStart, total - 10));
-  const desiredLen = Math.min(25, Math.max(10, rawEnd - start));
+  const desiredLen = Math.min(28, Math.max(10, rawEnd - start));
   const end = Math.min(total, start + desiredLen);
   const adjustedStart = Math.max(0, end - desiredLen);
   return {
@@ -298,7 +321,13 @@ async function tryGeminiAnalysis(
     );
 
     const sponsors: DetectedSponsor[] = (parsed.detected_sponsors ?? [])
-      .filter((s) => s.brand && s.confidence > 0)
+      .filter(
+        (s) =>
+          s.brand &&
+          Number.isFinite(s.confidence) &&
+          Number.isFinite(s.visible_sec) &&
+          s.confidence > 0
+      )
       .map((s) => ({
         brand: s.brand,
         visible_sec: Number(Math.max(0.5, Math.min(probe.durationSec, s.visible_sec)).toFixed(1)),
@@ -334,13 +363,20 @@ async function tryGeminiAnalysis(
 
     const detectedArtist = parsed.detected_artist?.trim() || undefined;
     const detectedTrack = parsed.detected_track_title?.trim() || undefined;
+    // The model must obey the enum, but an off-schema string would otherwise
+    // throw in ClipJobSchema.parse and discard the whole analysis.
+    const sentiment: CrowdSentiment = ["euphoric", "high_energy", "chill"].includes(
+      parsed.crowd_sentiment ?? ""
+    )
+      ? parsed.crowd_sentiment
+      : "euphoric";
 
     return {
       peak_start_sec: window.start,
       peak_end_sec: window.end,
       viral_score: Math.round(Math.max(0, Math.min(100, parsed.viral_score ?? 88))),
       brand_safe: Boolean(parsed.brand_safe ?? true),
-      crowd_sentiment: parsed.crowd_sentiment ?? "euphoric",
+      crowd_sentiment: sentiment,
       detected_sponsors: isUserUpload
         ? sponsors
         : sponsors.length > 0
@@ -430,17 +466,24 @@ export async function runVideoAnalysis(params: {
     (sampleSlotId ? getSlotById(sampleSlotId) : undefined) ??
     getSlotByStageQr(stageQr);
 
-  // Deterministic file hash cache when GEMINI_API_KEY is absent
+  // Deterministic file hash cache when GEMINI_API_KEY is absent.
+  // Key on content identity (size + mtime), NOT the path: rawVideoPath embeds the
+  // unique job_id, so a path-based key never repeats across submissions (cache
+  // never hits for user uploads) and leaks entries for the process lifetime.
   const stat = fs.statSync(rawVideoPath);
   const cacheKey = crypto
     .createHash("sha256")
     .update(
-      `${rawVideoPath}:${stat.size}:${stageQr}:${slot.id}:${isUserUpload}:${Boolean(process.env.GEMINI_API_KEY)}`
+      `${stat.size}:${stat.mtimeMs}:${stageQr}:${slot.id}:${isUserUpload}:${Boolean(process.env.GEMINI_API_KEY)}`
     )
     .digest("hex");
 
   const cached = analysisCache.get(cacheKey);
-  if (cached) return cached;
+  if (cached) {
+    // Refresh recency for LRU purposes.
+    analysisCacheSet(cacheKey, cached);
+    return cached;
+  }
 
   const probe = await probeVideoFile(rawVideoPath);
 
@@ -452,7 +495,7 @@ export async function runVideoAnalysis(params: {
     isUserUpload
   );
   if (geminiResult) {
-    analysisCache.set(cacheKey, geminiResult);
+    analysisCacheSet(cacheKey, geminiResult);
     return geminiResult;
   }
 
@@ -481,6 +524,6 @@ export async function runVideoAnalysis(params: {
     adapter: "ffprobe_astats_fallback",
   };
 
-  analysisCache.set(cacheKey, result);
+  analysisCacheSet(cacheKey, result);
   return result;
 }

@@ -70,7 +70,9 @@ export async function upsertSupabaseJob(job: ClipJob): Promise<ClipJob> {
   const validated = ClipJobSchema.parse(job);
   const client = getSupabaseAdmin();
   if (!client) return validated;
-  await client.from("clip_jobs").upsert(
+  // supabase-js resolves with { error } instead of rejecting on API errors —
+  // surface it so the resilience fallback in store/index.ts can actually fire.
+  const { error } = await client.from("clip_jobs").upsert(
     {
       job_id: validated.job_id,
       status: validated.status,
@@ -83,6 +85,7 @@ export async function upsertSupabaseJob(job: ClipJob): Promise<ClipJob> {
     },
     { onConflict: "job_id" }
   );
+  if (error) throw error;
   return validated;
 }
 
@@ -104,9 +107,10 @@ export async function upsertSupabaseArtistSetting(
 ): Promise<ArtistSetting> {
   const client = getSupabaseAdmin();
   if (!client) return setting;
-  await client
+  const { error } = await client
     .from("artist_settings")
     .upsert(setting, { onConflict: "artist" });
+  if (error) throw error;
   return setting;
 }
 
@@ -132,6 +136,7 @@ export async function insertSupabaseSupercut(
 ): Promise<SupercutRecord> {
   const client = getSupabaseAdmin();
   if (!client) return record;
-  await client.from("supercuts").insert(record);
+  const { error } = await client.from("supercuts").insert(record);
+  if (error) throw error;
   return record;
 }

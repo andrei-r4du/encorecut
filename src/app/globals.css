@@ -437,3 +437,90 @@ video:-webkit-full-screen {
     animation: none;
   }
 }
+
+/*
+ * Phone / tablet performance profile.
+ * backdrop-filter over the live WebGL canvas has to re-sample and re-blur every
+ * frame the 3D scene draws, which makes it the most expensive compositor work on
+ * mobile GPUs (the 62dvh workspace sheet alone was a 40px blur). On touch devices
+ * the glass surfaces trade the live blur for a denser tint of the same colours,
+ * which reads the same on the dark stage, and the off-screen ambient light-pool
+ * layer stops animating (it sits under the opaque 3D canvas anyway).
+ */
+@media (pointer: coarse), (prefers-reduced-transparency: reduce) {
+  .liquid-nav,
+  .glass-panel,
+  .glass-inset,
+  .glass-pill,
+  .glass-overlay-pill,
+  .glass-modal,
+  [class*="backdrop-blur"] {
+    -webkit-backdrop-filter: none !important;
+    backdrop-filter: none !important;
+  }
+
+  /*
+   * Keep a token 1px backdrop blur on the mobile workspace sheet. With no
+   * backdrop-filter at all, Chromium can leave stale (black) regions of the
+   * reduced-rate WebGL canvas on screen above the sheet; any backdrop-filter
+   * avoids it, and 1px costs a fraction of the original 40px blur.
+   */
+  aside[data-moon-workspace] {
+    -webkit-backdrop-filter: blur(1px) !important;
+    backdrop-filter: blur(1px) !important;
+  }
+
+  .liquid-nav {
+    background: linear-gradient(
+      180deg,
+      rgba(40, 42, 52, 0.94) 0%,
+      rgba(22, 23, 31, 0.94) 52%,
+      rgba(14, 15, 21, 0.95) 100%
+    );
+  }
+
+  .glass-panel {
+    background: linear-gradient(
+      155deg,
+      rgba(34, 36, 46, 0.95) 0%,
+      rgba(16, 17, 24, 0.95) 52%,
+      rgba(8, 8, 11, 0.96) 100%
+    );
+  }
+
+  .glass-pill {
+    background: linear-gradient(
+      180deg,
+      rgba(44, 46, 56, 0.92) 0%,
+      rgba(16, 17, 24, 0.92) 100%
+    );
+  }
+
+  .glass-overlay-pill {
+    background: linear-gradient(
+      180deg,
+      rgba(18, 19, 27, 0.88) 0%,
+      rgba(7, 7, 10, 0.92) 100%
+    );
+  }
+
+  .glass-modal {
+    background: linear-gradient(
+      162deg,
+      rgba(22, 23, 33, 0.97) 0%,
+      rgba(7, 7, 10, 0.98) 100%
+    );
+  }
+
+  .liquid-canvas::before {
+    animation: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .liquid-canvas::before,
+  .ticker-track,
+  .pulse-ticker-track {
+    animation: none;
+  }
+}

@@ -1,6 +1,6 @@
 "use client";
 
-import { GLOBAL_UI } from "@/modules/lego/installed";
+import { GLOBAL_UI } from "@/modules/lego/installed-ui";
 
 /** Renders every installed module's always-on UI (buttons, sheets, toasts). */
 export function LegoGlobalUi() {

@@ -16,6 +16,7 @@ import {
   getSlotById,
   getSlotByStageQr,
   loadStageTimetable,
+  normalizeStageQr,
   type TimetableSlot,
 } from "@/lib/timetable";
 
@@ -788,10 +789,16 @@ async function tryDeepgramTimetableMatch(
     const tt = loadStageTimetable();
     let bestSlot = getSlotByStageQr(stageQr);
     let bestScore = 0;
-    let matchedOffset = bestSlot.default_sync_offset_sec;
+    let bestOffset = bestSlot.default_sync_offset_sec;
 
     for (const slot of tt.slots) {
-      let score = slot.stage_qr === stageQr ? 0.5 : 0;
+      // Compare against the canonical stage_qr: the raw stageQr may be an alias
+      // ("main_stage_beach_please"), which would otherwise make the +0.5 stage
+      // bonus dead for every aliased QR.
+      let score = slot.stage_qr === normalizeStageQr(stageQr) ? 0.5 : 0;
+      // Compute the offset per slot; only adopt it if this slot ends up winning,
+      // otherwise a losing slot's timing would leak into the winning slot's sync.
+      let slotOffset = slot.default_sync_offset_sec;
       for (const line of slot.chorus_lyrics) {
         const lineTokens = line.text
           .toLowerCase()
@@ -807,7 +814,7 @@ async function tryDeepgramTimetableMatch(
             lineTokens.includes(w.word.toLowerCase())
           );
           if (firstWord) {
-            matchedOffset = Number(
+            slotOffset = Number(
               Math.max(
                 0,
                 slot.default_sync_offset_sec +
@@ -820,6 +827,7 @@ async function tryDeepgramTimetableMatch(
       if (score > bestScore) {
         bestScore = score;
         bestSlot = slot;
+        bestOffset = slotOffset;
       }
     }
 
@@ -868,7 +876,7 @@ async function tryDeepgramTimetableMatch(
       confidence: Number(
         Math.min(0.95, Math.max(0.62, avgWordConf)).toFixed(2)
       ),
-      sync_offset_sec: Math.min(12, Math.max(0, matchedOffset)),
+      sync_offset_sec: Math.min(12, Math.max(0, bestOffset)),
     };
   } catch {
     return null;
@@ -1195,6 +1203,7 @@ export async function resolveStudioPreview(
       albumCoverXl?: string;
       albumCoverMedium?: string;
       streamUrl?: string;
+      previewSourceUrl?: string;
     } = {};
     try {
       if (fs.existsSync(cachedMetaPath)) {
@@ -1203,25 +1212,36 @@ export async function resolveStudioPreview(
     } catch {
       // Ignore metadata cache parse error
     }
-    return {
-      url: `/api/media/previews/${cachedFilename}`,
-      filePath: cachedPath,
-      resolvedArtist: savedMeta.artist || artist,
-      resolvedTrackTitle: savedMeta.trackTitle || trackTitle,
-      albumCoverXl:
-        savedMeta.albumCoverXl ??
-        explicitMeta?.albumCoverXl ??
-        fallbackSlot.album_cover_xl,
-      albumCoverMedium:
-        savedMeta.albumCoverMedium ??
-        explicitMeta?.albumCoverMedium ??
-        fallbackSlot.album_cover_medium,
-      streamUrl:
-        savedMeta.streamUrl ??
-        explicitMeta?.streamUrl ??
-        fallbackSlot.stream_url,
-      adapter: "deezer_live",
-    };
+
+    // An explicit override preview URL (War Room re-master / live-search pick)
+    // must not be shadowed by a previously cached MP3 for the same slug: bypass
+    // the cache unless the cached file was downloaded from that very URL.
+    const explicitOverride =
+      explicitPreviewUrl && explicitPreviewUrl.startsWith("http")
+        ? explicitPreviewUrl
+        : undefined;
+    if (!explicitOverride || savedMeta.previewSourceUrl === explicitOverride) {
+      return {
+        url: `/api/media/previews/${cachedFilename}`,
+        filePath: cachedPath,
+        resolvedArtist: savedMeta.artist || artist,
+        resolvedTrackTitle: savedMeta.trackTitle || trackTitle,
+        // Latest operator-provided metadata wins over what an earlier run saved.
+        albumCoverXl:
+          explicitMeta?.albumCoverXl ??
+          savedMeta.albumCoverXl ??
+          fallbackSlot.album_cover_xl,
+        albumCoverMedium:
+          explicitMeta?.albumCoverMedium ??
+          savedMeta.albumCoverMedium ??
+          fallbackSlot.album_cover_medium,
+        streamUrl:
+          explicitMeta?.streamUrl ??
+          savedMeta.streamUrl ??
+          fallbackSlot.stream_url,
+        adapter: "deezer_live",
+      };
+    }
   }
 
   // Try downloading explicit Deezer preview URL first, then live Deezer query
@@ -1274,6 +1294,9 @@ export async function resolveStudioPreview(
             const meta = {
               artist: resolvedArtist,
               trackTitle: resolvedTrackTitle,
+              // Remember where the audio came from so an identical explicit
+              // override can hit the cache while a different one bypasses it.
+              previewSourceUrl: downloadUrl,
               albumCoverXl:
                 explicitMeta?.albumCoverXl ??
                 hit?.album?.cover_xl ??

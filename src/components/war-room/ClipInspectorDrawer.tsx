@@ -47,7 +47,17 @@ export function ClipInspectorDrawer({
         ? job.meta.crowd_bed_pct
         : 10
     );
-  }, [job?.job_id, job?.meta?.audio_mode, job?.meta?.crowd_bed_pct]);
+    // Reset the manual sync offset AND the override switch, or the next
+    // reprocess would silently reuse the previous clip's offset and skip
+    // phase-lock detection for a clip whose checkbox was never ticked.
+    setManualSyncOffset(job?.audio_match.sync_offset_sec ?? 0);
+    setUseManualSyncOffset(false);
+  }, [
+    job?.job_id,
+    job?.meta?.audio_mode,
+    job?.meta?.crowd_bed_pct,
+    job?.audio_match.sync_offset_sec,
+  ]);
 
   if (!job) return null;
 
@@ -129,6 +139,7 @@ export function ClipInspectorDrawer({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      data-covers-scene="mobile"
       className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-md"
     >
       <div className="glass-modal flex h-full w-full max-w-2xl flex-col border-l border-white/15">
