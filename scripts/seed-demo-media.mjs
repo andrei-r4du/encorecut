@@ -147,8 +147,46 @@ async function renderPng(element, width, height, fonts, outputPath) {
 /**
  * Fetches real 30-second studio preview MP3 + official album cover from keyless Deezer Public API.
  */
+function normalizeForMatch(input) {
+  return String(input || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/\s(feat\.?|ft\.?|featuring|with)\s.*$/g, " ")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/^the\s+/, "")
+    .trim();
+}
+
+function wordPrefixMatch(a, b) {
+  if (!a || !b) return false;
+  return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+}
+
+/** Only accept a Deezer hit whose artist AND title really match the slot. */
+function isMatchingDeezerHit(hit, slot, artistAlreadyFiltered = false) {
+  const wantArtist = normalizeForMatch(slot.artist);
+  const wantTitle = normalizeForMatch(slot.track_title);
+  const gotArtist = normalizeForMatch(hit?.artist?.name);
+  const gotTitles = [hit?.title_short, hit?.title]
+    .filter(Boolean)
+    .map(normalizeForMatch);
+  const artistOk =
+    gotArtist === wantArtist ||
+    ` ${gotArtist} `.includes(` ${wantArtist} `) ||
+    ` ${wantArtist} `.includes(` ${gotArtist} `);
+  const titleOk = gotTitles.some((t) => wordPrefixMatch(t, wantTitle));
+  // Strict `artist:"…"` search also matches featured artists
+  // (e.g. Swae Lee on Post Malone's "Sunflower"), so the title is enough there.
+  if (artistAlreadyFiltered) return titleOk;
+  return Boolean(gotArtist) && artistOk && titleOk;
+}
+
 async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
   if (process.env.ENCORECUT_OFFLINE === "1") return null;
+  let deezerReachable = false;
 
   const urls = [
     `https://api.deezer.com/search/track?q=${encodeURIComponent(`artist:"${slot.artist}" track:"${slot.track_title}"`)}&limit=5`,
@@ -156,6 +194,7 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
   ];
 
   for (const url of urls) {
+    const strictArtistSearch = url.includes("/search/track?");
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 7000);
@@ -164,10 +203,12 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
       if (!res.ok) continue;
 
       const json = await res.json();
+      deezerReachable = true;
       const hit = (json.data || []).find(
         (item) =>
           typeof item?.preview === "string" &&
-          item.preview.trim().startsWith("http")
+          item.preview.trim().startsWith("http") &&
+          isMatchingDeezerHit(item, slot, strictArtistSearch)
       );
       if (!hit) continue;
 
@@ -195,7 +236,8 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
     }
   }
 
-  return null;
+  // Deezer answered but none of the hits is really this song.
+  return deezerReachable ? { noMatch: true } : null;
 }
 
 /**
@@ -575,7 +617,16 @@ async function main() {
     const outMp3Path = path.join(PREVIEWS_DIR, slot.preview_filename);
 
     const deezer = await fetchDeezerPreviewAndArtwork(slot, outMp3Path);
-    if (deezer) {
+    if (deezer?.noMatch) {
+      // Drop artwork that an earlier (unverified) seed run may have written for
+      // a different song; the UI then shows a neutral icon instead of a wrong cover.
+      delete slot.album_cover_xl;
+      delete slot.album_cover_medium;
+      await synthesizeOfflineFallbackMp3(ffmpeg, outMp3Path, i);
+      console.log(
+        `  ! No exact Deezer match for ${slot.artist} - ${slot.track_title}; artwork cleared, fallback MP3 synthesized`
+      );
+    } else if (deezer) {
       if (deezer.coverXl) slot.album_cover_xl = deezer.coverXl;
       if (deezer.coverMedium) slot.album_cover_medium = deezer.coverMedium;
       if (deezer.streamUrl) slot.stream_url = deezer.streamUrl;
