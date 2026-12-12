@@ -1,0 +1,179 @@
+import fs from "node:fs";
+import path from "node:path";
+import { NextRequest, NextResponse } from "next/server";
+import {
+  isValidBucket,
+  resolveBucketFilePath,
+} from "@/lib/media-paths";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+function getContentType(filePath: string): string {
+  const ext = path.extname(filePath).toLowerCase();
+  if (ext === ".mp4") return "video/mp4";
+  if (ext === ".mp3") return "audio/mpeg";
+  if (ext === ".webm") return "video/webm";
+  if (ext === ".mov") return "video/quicktime";
+  return "application/octet-stream";
+}
+
+function nodeStreamToWeb(
+  stream: fs.ReadStream
+): ReadableStream<Uint8Array> {
+  let closed = false;
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      stream.on("data", (chunk: Buffer | string) => {
+        if (closed) return;
+        const bytes =
+          typeof chunk === "string"
+            ? Buffer.from(chunk)
+            : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+        controller.enqueue(bytes);
+      });
+      stream.on("end", () => {
+        if (closed) return;
+        closed = true;
+        controller.close();
+      });
+      stream.on("error", (err) => {
+        if (closed) return;
+        closed = true;
+        controller.error(err);
+      });
+    },
+    cancel() {
+      closed = true;
+      stream.destroy();
+    },
+  });
+}
+
+async function resolveFile(
+  context: { params: Promise<{ bucket: string; filename: string }> }
+): Promise<{ filePath: string; size: number; contentType: string } | NextResponse> {
+  const { bucket, filename } = await context.params;
+  if (!isValidBucket(bucket)) {
+    return NextResponse.json({ error: "Invalid media bucket" }, { status: 400 });
+  }
+  const filePath = resolveBucketFilePath(bucket, filename);
+  if (!filePath || !fs.existsSync(filePath)) {
+    return NextResponse.json({ error: "Media file not found" }, { status: 404 });
+  }
+  const stat = fs.statSync(filePath);
+  return {
+    filePath,
+    size: stat.size,
+    contentType: getContentType(filePath),
+  };
+}
+
+export async function HEAD(
+  _req: NextRequest,
+  context: { params: Promise<{ bucket: string; filename: string }> }
+) {
+  const resolved = await resolveFile(context);
+  if (resolved instanceof NextResponse) return resolved;
+
+  return new NextResponse(null, {
+    status: 200,
+    headers: {
+      "Content-Type": resolved.contentType,
+      "Content-Length": String(resolved.size),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}
+
+export async function GET(
+  req: NextRequest,
+  context: { params: Promise<{ bucket: string; filename: string }> }
+) {
+  const resolved = await resolveFile(context);
+  if (resolved instanceof NextResponse) return resolved;
+
+  const { filePath, size, contentType } = resolved;
+  const rangeHeader = req.headers.get("range");
+
+  if (rangeHeader) {
+    const match = rangeHeader.match(/^bytes=(\d*)-(\d*)$/);
+    if (!match) {
+      return new NextResponse("Invalid Range", {
+        status: 416,
+        headers: {
+          "Content-Range": `bytes */${size}`,
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+
+    const startStr = match[1];
+    const endStr = match[2];
+
+    if (startStr === "" && endStr === "") {
+      return new NextResponse("Range Not Satisfiable", {
+        status: 416,
+        headers: {
+          "Content-Range": `bytes */${size}`,
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+
+    let start: number;
+    let end: number;
+
+    if (startStr === "" && endStr !== "") {
+      // Suffix byte range: bytes=-500
+      const suffixLen = Number.parseInt(endStr, 10);
+      start = Math.max(0, size - suffixLen);
+      end = size - 1;
+    } else {
+      start = Number.parseInt(startStr, 10);
+      end = endStr === "" ? size - 1 : Math.min(size - 1, Number.parseInt(endStr, 10));
+    }
+
+    if (
+      Number.isNaN(start) ||
+      Number.isNaN(end) ||
+      start < 0 ||
+      start >= size ||
+      end < start
+    ) {
+      return new NextResponse("Range Not Satisfiable", {
+        status: 416,
+        headers: {
+          "Content-Range": `bytes */${size}`,
+          "Accept-Ranges": "bytes",
+        },
+      });
+    }
+
+    const chunkSize = end - start + 1;
+    const stream = fs.createReadStream(filePath, { start, end });
+
+    return new NextResponse(nodeStreamToWeb(stream), {
+      status: 206,
+      headers: {
+        "Content-Type": contentType,
+        "Content-Length": String(chunkSize),
+        "Content-Range": `bytes ${start}-${end}/${size}`,
+        "Accept-Ranges": "bytes",
+        "Cache-Control": "public, max-age=3600",
+      },
+    });
+  }
+
+  const stream = fs.createReadStream(filePath);
+  return new NextResponse(nodeStreamToWeb(stream), {
+    status: 200,
+    headers: {
+      "Content-Type": contentType,
+      "Content-Length": String(size),
+      "Accept-Ranges": "bytes",
+      "Cache-Control": "public, max-age=3600",
+    },
+  });
+}

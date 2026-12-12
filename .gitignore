@@ -1,0 +1,12 @@
+node_modules/
+.next/
+out/
+.env
+.env.local
+data/runtime/*
+!data/runtime/.gitkeep
+public/seed/
+coverage/
+*.log
+tsconfig.tsbuildinfo
+.DS_Store

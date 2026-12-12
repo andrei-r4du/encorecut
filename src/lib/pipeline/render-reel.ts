@@ -1,0 +1,371 @@
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import type { KineticCaption } from "@/lib/schema";
+import { BRAND_THEME } from "@/lib/brand-theme";
+import { runFfmpegCommand } from "./audio-match";
+import {
+  renderKineticCaptionPng,
+  renderStageBadgePng,
+} from "./overlay-satori";
+import { generateAnimatedConcertScene } from "./concert-motion-scene";
+import { resolveConcertStockClips } from "./stock-footage";
+import { probeVideoFile } from "./video-analysis";
+
+export type AudioMixMode = "eq_master" | "replace" | "blend";
+
+export interface RenderReelParams {
+  rawVideoPath: string;
+  studioPreviewPath: string;
+  outputPath: string;
+  artist: string;
+  trackTitle: string;
+  stageTag: string;
+  peakStartSec: number;
+  peakEndSec: number;
+  syncOffsetSec: number;
+  kineticCaptions: KineticCaption[];
+  allowStockBroll?: boolean;
+  isUserUpload?: boolean;
+  audioMode?: AudioMixMode;
+  crowdBedPct?: number;
+  audioMastering?: boolean;
+}
+
+export interface RenderReelOutput {
+  outputPath: string;
+  durationSec: number;
+  audioMode: AudioMixMode;
+  crowdBedPct: number;
+  masteringChain: string;
+  visualSource:
+    | "user_upload"
+    | "custom_or_stock_multicut"
+    | "animated_concert_motion";
+}
+
+/**
+ * Builds the real FFmpeg audio processing filtergraph supporting:
+ * - Mode A (`eq_master`): Keeps uploaded clip's real original audio and runs full rescue EQ + mastering
+ *   (highpass=45Hz, lowpass=16.5kHz, 320Hz mud cut, 4.5kHz sibilance cut, 10kHz clarity lift, acompressor, loudnorm -14 LUFS, alimiter).
+ * - Mode B (`replace` / `blend`): Replaces raw audio with detected/searched studio master track,
+ *   optionally mixing a low crowd-bed (0%–25% via normalize=0), mastered through acompressor + loudnorm + alimiter.
+ */
+export function buildAudioFilterGraph(params: {
+  hasRawAudio: boolean;
+  audioMode?: AudioMixMode;
+  crowdBedPct?: number;
+  audioMastering?: boolean;
+}): { filters: string[]; masteringChain: string; resolvedCrowdBedPct: number } {
+  const mode: AudioMixMode =
+    params.audioMode === "eq_master" ||
+    params.audioMode === "replace" ||
+    params.audioMode === "blend"
+      ? params.audioMode
+      : "blend";
+  const mastering = params.audioMastering !== false;
+
+  // Mode A: Rescue & EQ Original Audio (never mutes or overwrites original track)
+  if (mode === "eq_master" && params.hasRawAudio) {
+    const eqRescueChain =
+      "highpass=f=45,lowpass=f=16500,equalizer=f=320:t=q:w=1.2:g=-4.5,equalizer=f=4500:t=q:w=1.8:g=-3.5,equalizer=f=10000:t=q:w=1.2:g=2.0,acompressor=threshold=-18dB:ratio=3:attack=12:release=180:makeup=2.5,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95";
+    return {
+      filters: [
+        `[0:a]aresample=48000,aformat=channel_layouts=stereo,${eqRescueChain}[aout]`,
+      ],
+      masteringChain:
+        "highpass+lowpass+eq(320Hz,-4.5dB;4.5kHz,-3.5dB;10kHz,+2dB)+acompressor+loudnorm+alimiter",
+      resolvedCrowdBedPct: 100,
+    };
+  }
+
+  // Mode B: Studio Replacement (optional 0%–25% crowd bed)
+  const rawPct =
+    typeof params.crowdBedPct === "number" && Number.isFinite(params.crowdBedPct)
+      ? Math.max(0, Math.min(25, Math.round(params.crowdBedPct)))
+      : mode === "blend"
+        ? 18
+        : 0;
+
+  const masterFilters = mastering
+    ? "highpass=f=35,acompressor=threshold=-16dB:ratio=2.5:attack=15:release=180:makeup=1.5,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95"
+    : "alimiter=limit=0.95";
+  const masteringChain = mastering
+    ? "highpass+acompressor+loudnorm+alimiter"
+    : "alimiter";
+
+  if (rawPct <= 0 || !params.hasRawAudio) {
+    return {
+      filters: [
+        `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0,${masterFilters}[aout]`,
+      ],
+      masteringChain,
+      resolvedCrowdBedPct: 0,
+    };
+  }
+
+  const crowdVol = (rawPct / 100).toFixed(2);
+  return {
+    filters: [
+      `[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,lowpass=f=7500,volume=${crowdVol}[crowd]`,
+      "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]",
+      `[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,${masterFilters}[aout]`,
+    ],
+    masteringChain,
+    resolvedCrowdBedPct: rawPct,
+  };
+}
+
+export async function renderVerticalReel(
+  params: RenderReelParams
+): Promise<RenderReelOutput> {
+  const {
+    rawVideoPath,
+    studioPreviewPath,
+    outputPath,
+    artist,
+    trackTitle,
+    stageTag,
+    peakStartSec,
+    peakEndSec,
+    syncOffsetSec,
+    kineticCaptions,
+    allowStockBroll = false,
+    isUserUpload = false,
+    audioMode = "blend",
+    crowdBedPct,
+    audioMastering = true,
+  } = params;
+
+  fs.mkdirSync(path.dirname(outputPath), { recursive: true });
+  const probe = await probeVideoFile(rawVideoPath);
+
+  const rawDuration = Math.max(2, probe.durationSec);
+  const startSec = Math.max(0, Math.min(peakStartSec, Math.max(0, rawDuration - 2)));
+  const clipDuration =
+    rawDuration <= 10.5
+      ? Number((rawDuration - startSec).toFixed(2))
+      : Number(
+          Math.min(
+            25,
+            Math.max(10, Math.min(rawDuration, peakEndSec) - startSec)
+          ).toFixed(2)
+        );
+
+  // Source video priority order:
+  // (1) user-uploaded MP4 -> (2) custom-concert-clips/*.mp4 -> (3) data/runtime/stock/*.mp4
+  // -> (4) 24fps animated dancing-crowd + custom artist motion-graphics concert scene
+  const stockClips =
+    !isUserUpload && allowStockBroll
+      ? await resolveConcertStockClips({ artistHint: artist, limit: 3 })
+      : [];
+
+  let motionFallbackPath: string | null = null;
+  if (!isUserUpload && allowStockBroll && stockClips.length === 0) {
+    motionFallbackPath = await generateAnimatedConcertScene({
+      artist,
+      trackTitle,
+      stageTag,
+      durationSec: Math.max(12, Math.ceil(clipDuration) + 1),
+    });
+  }
+
+  const tempDir = fs.mkdtempSync(
+    path.join(os.tmpdir(), `encorecut-render-${crypto.randomBytes(3).toString("hex")}-`)
+  );
+
+  try {
+    // 1. Render persistent safe-zone badge PNG via Satori + Resvg
+    const badgePath = path.join(tempDir, "badge.png");
+    await renderStageBadgePng({
+      artist,
+      trackTitle,
+      stageTag,
+      outputPath: badgePath,
+    });
+
+    // 2. Render timed kinetic lyric cards (up to 4) strictly inside Y: 1350..1490
+    const usableCaptions = kineticCaptions
+      .slice(0, 4)
+      .filter((c) => c.start_sec < clipDuration);
+    const captionPngs: Array<{ path: string; start: number; end: number }> = [];
+
+    for (let i = 0; i < usableCaptions.length; i++) {
+      const cap = usableCaptions[i];
+      const capPath = path.join(tempDir, `caption-${i}.png`);
+      await renderKineticCaptionPng({
+        caption: cap,
+        accentColor: i % 2 === 0 ? BRAND_THEME.volt : BRAND_THEME.coral,
+        outputPath: capPath,
+      });
+      captionPngs.push({
+        path: capPath,
+        start: Number(Math.max(0.2, cap.start_sec).toFixed(2)),
+        end: Number(
+          Math.min(
+            clipDuration - 0.15,
+            Math.max(cap.start_sec + 1.0, cap.end_sec)
+          ).toFixed(2)
+        ),
+      });
+    }
+
+    const safeOffset = Math.max(0, Math.min(18, syncOffsetSec));
+    const args: string[] = [
+      "-y",
+      "-ss",
+      String(startSec),
+      "-t",
+      String(clipDuration),
+      "-i",
+      rawVideoPath,
+      "-stream_loop",
+      "-1",
+      "-ss",
+      String(safeOffset),
+      "-t",
+      String(clipDuration),
+      "-i",
+      studioPreviewPath,
+      "-i",
+      badgePath,
+    ];
+
+    for (const cap of captionPngs) {
+      args.push("-i", cap.path);
+    }
+
+    const stockStartInputIdx = 3 + captionPngs.length;
+    const useStockMultiCut = stockClips.length > 0;
+    const useMotionScene = !useStockMultiCut && Boolean(motionFallbackPath);
+    const stockCutDur = useStockMultiCut
+      ? Number((clipDuration / (stockClips.length + 1)).toFixed(2))
+      : 0;
+
+    if (useStockMultiCut) {
+      for (const sc of stockClips) {
+        args.push(
+          "-stream_loop",
+          "-1",
+          "-t",
+          String(stockCutDur),
+          "-i",
+          sc.filePath
+        );
+      }
+    } else if (useMotionScene && motionFallbackPath) {
+      args.push(
+        "-stream_loop",
+        "-1",
+        "-t",
+        String(clipDuration),
+        "-i",
+        motionFallbackPath
+      );
+    }
+
+    const filterParts: string[] = [];
+
+    if (useStockMultiCut) {
+      // Priority 2/3: Multi-cut edit weaving real custom/stock concert footage + raw stage clip
+      const segLabels: string[] = [];
+      for (let s = 0; s < stockClips.length; s++) {
+        const idx = stockStartInputIdx + s;
+        filterParts.push(
+          `[${idx}:v]scale=1140:2026:force_original_aspect_ratio=increase,crop=1080:1920:x='30+16*sin(t*1.1)':y='53+18*cos(t*0.9)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12,setpts=PTS-STARTPTS[stk${s}]`
+        );
+        segLabels.push(`[stk${s}]`);
+      }
+      filterParts.push(
+        `[0:v]trim=0:${stockCutDur},scale=1140:2026:force_original_aspect_ratio=increase,crop=1080:1920:x='30+14*sin(t*1.2)':y='53+16*cos(t*1.0)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12,setpts=PTS-STARTPTS[stkraw]`
+      );
+      segLabels.push("[stkraw]");
+      filterParts.push(
+        `${segLabels.join("")}concat=n=${segLabels.length}:v=1:a=0[vbase]`
+      );
+    } else if (useMotionScene) {
+      // Priority 4: 24fps beat-reactive animated artist + dancing crowd concert motion-graphic scene
+      filterParts.push(
+        `[${stockStartInputIdx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=24,eq=contrast=1.05:saturation=1.10[vbase]`
+      );
+    } else {
+      // Priority 1: Real user-uploaded concert MP4 with subtle handheld motion polish
+      filterParts.push(
+        "[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='28+14*sin(t*0.95)+5*cos(t*3.1)':y='50+16*cos(t*0.8)+5*sin(t*2.6)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12[vbase]"
+      );
+    }
+
+    // Persistent safe-zone badge overlay
+    filterParts.push("[vbase][2:v]overlay=0:0[v0]");
+
+    // Timed kinetic caption overlays strictly inside 870x1360 safe zone
+    let prevLabel = "v0";
+    for (let i = 0; i < captionPngs.length; i++) {
+      const inputIdx = 3 + i;
+      const nextLabel = `v${i + 1}`;
+      const { start, end } = captionPngs[i];
+      filterParts.push(
+        `[${prevLabel}][${inputIdx}:v]overlay=0:0:enable='between(t,${start},${end})'[${nextLabel}]`
+      );
+      prevLabel = nextLabel;
+    }
+
+    // Audio mix & broadcast mastering chain (eq_master rescue vs replace+crowd-bed + mastering)
+    const audioGraph = buildAudioFilterGraph({
+      hasRawAudio: probe.hasAudio,
+      audioMode,
+      crowdBedPct,
+      audioMastering,
+    });
+    filterParts.push(...audioGraph.filters);
+
+    args.push(
+      "-filter_complex",
+      filterParts.join(";"),
+      "-map",
+      `[${prevLabel}]`,
+      "-map",
+      "[aout]",
+      "-c:v",
+      "libx264",
+      "-preset",
+      "veryfast",
+      "-threads",
+      "0",
+      "-crf",
+      "21",
+      "-pix_fmt",
+      "yuv420p",
+      "-movflags",
+      "+faststart",
+      "-c:a",
+      "aac",
+      "-b:a",
+      "192k",
+      "-ar",
+      "48000",
+      "-ac",
+      "2",
+      "-shortest",
+      outputPath
+    );
+
+    await runFfmpegCommand(args, 90_000);
+
+    return {
+      outputPath,
+      durationSec: clipDuration,
+      audioMode,
+      crowdBedPct: audioGraph.resolvedCrowdBedPct,
+      masteringChain: audioGraph.masteringChain,
+      visualSource: isUserUpload
+        ? "user_upload"
+        : useStockMultiCut
+          ? "custom_or_stock_multicut"
+          : "animated_concert_motion",
+    };
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+}

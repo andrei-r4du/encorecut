@@ -1,0 +1,282 @@
+{
+  "event_series": {
+    "name": "EncoreCut Live Season",
+    "dates": "2027 Live Tour & Concert Series",
+    "tickets_url": "https://www.deezer.com/en/channels/live"
+  },
+  "stages": [
+    {
+      "stage_qr": "main_stage",
+      "name": "Main Stage",
+      "short_tag": "MAIN STAGE",
+      "location": "Main Live Arena",
+      "dates": "Live Set • Night Session",
+      "default_sponsors": [
+        "Coca-Cola",
+        "Banca Transilvania",
+        "Ursus"
+      ]
+    },
+    {
+      "stage_qr": "arena_stage",
+      "name": "Arena Stage",
+      "short_tag": "ARENA STAGE",
+      "location": "Main Dome Hall",
+      "dates": "Live Set • Late Session",
+      "default_sponsors": [
+        "eMAG",
+        "Coca-Cola",
+        "Bumbu"
+      ]
+    },
+    {
+      "stage_qr": "side_stage",
+      "name": "Side Stage",
+      "short_tag": "SIDE STAGE",
+      "location": "Open-Air Stage Deck",
+      "dates": "Live Set • Encore Session",
+      "default_sponsors": [
+        "Bumbu",
+        "Ursus",
+        "Banca Transilvania"
+      ]
+    }
+  ],
+  "slots": [
+    {
+      "id": "slot_the_motans_main",
+      "stage_qr": "main_stage",
+      "slot_time": "22:15 LIVE",
+      "artist": "The Motans",
+      "track_title": "Weekend",
+      "bpm": 124,
+      "default_sync_offset_sec": 4.2,
+      "manual_review_required": false,
+      "preview_filename": "the-motans.mp3",
+      "sample_raw_filename": "the-motans-raw.mp4",
+      "sample_label": "The Motans — Weekend (14s Raw Phone Mic)",
+      "stream_url": "https://www.deezer.com/track/882086992",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/f46a935e4c3f1f6ce9532e4a48534c29/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/f46a935e4c3f1f6ce9532e4a48534c29/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Coca-Cola",
+          "visible_sec": 6.4,
+          "confidence": 0.91
+        },
+        {
+          "brand": "Banca Transilvania",
+          "visible_sec": 4.8,
+          "confidence": 0.86
+        },
+        {
+          "brand": "Ursus",
+          "visible_sec": 3.2,
+          "confidence": 0.82
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.4,
+          "end_sec": 2.9,
+          "text": "TOATA SALA CANTA ACUM CU NOI",
+          "highlight_word": "CANTA"
+        },
+        {
+          "start_sec": 3,
+          "end_sec": 5.6,
+          "text": "MAIN STAGE LIVE SUB LUMINI DE FOC",
+          "highlight_word": "FOC"
+        },
+        {
+          "start_sec": 5.7,
+          "end_sec": 8.4,
+          "text": "WEEKEND PANA IN ZORI PE SCENA",
+          "highlight_word": "WEEKEND"
+        },
+        {
+          "start_sec": 8.5,
+          "end_sec": 11.4,
+          "text": "BEATUL NE RIDICA PESTE TOTI",
+          "highlight_word": "BEATUL"
+        }
+      ]
+    },
+    {
+      "id": "slot_inna_arena",
+      "stage_qr": "arena_stage",
+      "slot_time": "23:30 LIVE",
+      "artist": "INNA",
+      "track_title": "Hot",
+      "bpm": 128,
+      "default_sync_offset_sec": 4.2,
+      "manual_review_required": false,
+      "preview_filename": "inna.mp3",
+      "sample_raw_filename": "inna-raw.mp4",
+      "sample_label": "INNA — Hot (14s Raw Phone Mic)",
+      "stream_url": "https://www.deezer.com/track/81661454",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/c108a55ba866c0b2ea17c07aba98d4bb/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/c108a55ba866c0b2ea17c07aba98d4bb/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "eMAG",
+          "visible_sec": 5.9,
+          "confidence": 0.89
+        },
+        {
+          "brand": "Coca-Cola",
+          "visible_sec": 4.5,
+          "confidence": 0.88
+        },
+        {
+          "brand": "Bumbu",
+          "visible_sec": 3.4,
+          "confidence": 0.84
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.4,
+          "end_sec": 2.9,
+          "text": "FLY LIKE YOU DO IT LIKE YOU ARE HIGH",
+          "highlight_word": "HIGH"
+        },
+        {
+          "start_sec": 3,
+          "end_sec": 5.6,
+          "text": "ARENA STAGE LIGHTS ALL THROUGH THE NIGHT",
+          "highlight_word": "ARENA"
+        },
+        {
+          "start_sec": 5.7,
+          "end_sec": 8.4,
+          "text": "FEEL THE BASS DROP ACROSS THE CROWD",
+          "highlight_word": "DROP"
+        },
+        {
+          "start_sec": 8.5,
+          "end_sec": 11.4,
+          "text": "KEEP IT HOT UNTIL THE SUNRISE",
+          "highlight_word": "HOT"
+        }
+      ]
+    },
+    {
+      "id": "slot_lil_uzi_side",
+      "stage_qr": "side_stage",
+      "slot_time": "00:45 LIVE",
+      "artist": "Lil Uzi Vert",
+      "track_title": "Just Wanna Rock",
+      "bpm": 150,
+      "default_sync_offset_sec": 4.2,
+      "manual_review_required": true,
+      "preview_filename": "lil-uzi-vert.mp3",
+      "sample_raw_filename": "lil-uzi-vert-raw.mp4",
+      "sample_label": "Lil Uzi Vert — Just Wanna Rock (14s Raw Phone Mic)",
+      "stream_url": "https://www.deezer.com/track/1965920237",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/50095c1df005d6f544431d23f6698f72/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/50095c1df005d6f544431d23f6698f72/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Bumbu",
+          "visible_sec": 6.1,
+          "confidence": 0.9
+        },
+        {
+          "brand": "Ursus",
+          "visible_sec": 5.2,
+          "confidence": 0.85
+        },
+        {
+          "brand": "Banca Transilvania",
+          "visible_sec": 3.1,
+          "confidence": 0.81
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.4,
+          "end_sec": 2.8,
+          "text": "I JUST WANNA ROCK BODY SHAKE THE FLOOR",
+          "highlight_word": "ROCK"
+        },
+        {
+          "start_sec": 2.9,
+          "end_sec": 5.5,
+          "text": "SIDE STAGE GOING CRAZY TONIGHT",
+          "highlight_word": "CRAZY"
+        },
+        {
+          "start_sec": 5.6,
+          "end_sec": 8.4,
+          "text": "PYRO FLAMES UP TURN THE CROWD TO GOLD",
+          "highlight_word": "PYRO"
+        },
+        {
+          "start_sec": 8.5,
+          "end_sec": 11.4,
+          "text": "HANDS IN THE AIR FOR THE ENCORE LIVE",
+          "highlight_word": "LIVE"
+        }
+      ]
+    },
+    {
+      "id": "slot_swae_lee_main",
+      "stage_qr": "main_stage",
+      "slot_time": "23:00 LIVE",
+      "artist": "Swae Lee",
+      "track_title": "Sunflower",
+      "bpm": 90,
+      "default_sync_offset_sec": 4.2,
+      "manual_review_required": false,
+      "preview_filename": "swae-lee.mp3",
+      "sample_raw_filename": "the-motans-raw.mp4",
+      "sample_label": "Swae Lee — Sunflower (14s Raw Phone Mic)",
+      "stream_url": "https://www.deezer.com/track/602456552",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/1aa3dfe91b3e5d3bc71eca6b6e9c8d39/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/1aa3dfe91b3e5d3bc71eca6b6e9c8d39/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Coca-Cola",
+          "visible_sec": 5.5,
+          "confidence": 0.88
+        },
+        {
+          "brand": "eMAG",
+          "visible_sec": 4.1,
+          "confidence": 0.84
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.4,
+          "end_sec": 2.9,
+          "text": "YOU ARE THE SUNFLOWER UNDER STAGE LIGHTS",
+          "highlight_word": "SUNFLOWER"
+        },
+        {
+          "start_sec": 3,
+          "end_sec": 5.6,
+          "text": "PHONE LIGHTS GLOWING TO THE HORIZON",
+          "highlight_word": "GLOWING"
+        },
+        {
+          "start_sec": 5.7,
+          "end_sec": 8.4,
+          "text": "MAIN STAGE SINGING TOGETHER ALL NIGHT",
+          "highlight_word": "NIGHT"
+        },
+        {
+          "start_sec": 8.5,
+          "end_sec": 11.4,
+          "text": "SING IT LOUDER FOR THE ENCORE",
+          "highlight_word": "ENCORE"
+        }
+      ]
+    }
+  ]
+}

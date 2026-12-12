@@ -1,0 +1,1683 @@
+"use client";
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  AlertTriangle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Eye,
+  Film,
+  Layers,
+  Loader2,
+  Music,
+  QrCode,
+  Sparkles,
+  Upload,
+  Waves,
+} from "lucide-react";
+import type { ArtistSetting, ClipJob, SupercutRecord } from "@/lib/schema";
+import type { StageTimetable } from "@/lib/timetable";
+import type { SystemStatusSnapshot } from "@/components/war-room/WarRoomDashboard";
+import {
+  getMoonConfig,
+  getPlanetConfig,
+  type MoonId,
+  type PlanetId,
+} from "@/lib/solar-system-config";
+import { SolarSystemNav } from "@/components/SolarSystemNav";
+import {
+  TrackSearchPicker,
+  type SelectedCatalogTrack,
+} from "@/components/TrackSearchPicker";
+
+// Lazy-load heavy Moon workspaces & modals to shrink the initial JS bundle
+const AudioStudioVisualizer = dynamic(
+  () =>
+    import("@/components/audio/AudioStudioVisualizer").then(
+      (m) => m.AudioStudioVisualizer
+    ),
+  { ssr: false }
+);
+const PhaseLockVisualizer = dynamic(
+  () =>
+    import("@/components/fan/PhaseLockVisualizer").then(
+      (m) => m.PhaseLockVisualizer
+    ),
+  { ssr: false }
+);
+const ReelResultPlayer = dynamic(
+  () =>
+    import("@/components/fan/ReelResultPlayer").then((m) => m.ReelResultPlayer),
+  { ssr: false }
+);
+const StageQrModal = dynamic(
+  () => import("@/components/fan/StageQrModal").then((m) => m.StageQrModal),
+  { ssr: false }
+);
+const ClipInspectorDrawer = dynamic(
+  () =>
+    import("@/components/war-room/ClipInspectorDrawer").then(
+      (m) => m.ClipInspectorDrawer
+    ),
+  { ssr: false }
+);
+const FanCrmTab = dynamic(
+  () => import("@/components/war-room/FanCrmTab").then((m) => m.FanCrmTab),
+  { ssr: false }
+);
+const RightsQueueTab = dynamic(
+  () =>
+    import("@/components/war-room/RightsQueueTab").then(
+      (m) => m.RightsQueueTab
+    ),
+  { ssr: false }
+);
+const SponsorRoiTab = dynamic(
+  () =>
+    import("@/components/war-room/SponsorRoiTab").then((m) => m.SponsorRoiTab),
+  { ssr: false }
+);
+const SupercutModal = dynamic(
+  () =>
+    import("@/components/war-room/SupercutModal").then((m) => m.SupercutModal),
+  { ssr: false }
+);
+
+interface EncoreCutSolarAppProps {
+  timetable: StageTimetable;
+  initialJobs: ClipJob[];
+  initialArtists: ArtistSetting[];
+  initialSupercuts: SupercutRecord[];
+  systemStatus: SystemStatusSnapshot;
+  initialStageQr?: string;
+  initialPlanet?: PlanetId | null;
+  initialMoon?: MoonId | null;
+}
+
+const PROCESSING_STEPS = [
+  "Extracting concert phone audio",
+  "Identifying track & studio master",
+  "Locating drop peak & stage framing",
+  "Rendering 9:16 H.264 + mastered audio",
+];
+
+function upsertJob(list: ClipJob[], incoming: ClipJob): ClipJob[] {
+  const idx = list.findIndex((j) => j.job_id === incoming.job_id);
+  if (idx === -1) return [incoming, ...list];
+  const next = [...list];
+  next[idx] = incoming;
+  return next;
+}
+
+export function EncoreCutSolarApp({
+  timetable,
+  initialJobs,
+  initialArtists,
+  initialSupercuts,
+  systemStatus,
+  initialStageQr = "main_stage",
+  initialPlanet = null,
+  initialMoon = null,
+}: EncoreCutSolarAppProps) {
+  // === SOLAR SYSTEM NAVIGATION STATE ===
+  const [activePlanet, setActivePlanet] = useState<PlanetId | null>(
+    initialPlanet
+  );
+  const [activeMoon, setActiveMoon] = useState<MoonId | null>(initialMoon);
+
+  // === REALTIME WAR ROOM & JOB STATE ===
+  const [jobs, setJobs] = useState<ClipJob[]>(initialJobs);
+  const [artists, setArtists] = useState<ArtistSetting[]>(initialArtists);
+  const [supercuts, setSupercuts] =
+    useState<SupercutRecord[]>(initialSupercuts);
+  const [connectionState, setConnectionState] = useState<
+    "connecting" | "live" | "reconnecting"
+  >("live");
+
+  // === CAPTURE & AUDIO LAB STATE ===
+  const [stageQr, setStageQr] = useState(initialStageQr);
+  const [selectedSlotId, setSelectedSlotId] = useState<string>(
+    () =>
+      timetable.slots.find((s) => s.stage_qr === initialStageQr)?.id ??
+      timetable.slots[0]?.id ??
+      "slot_motans_main"
+  );
+  const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
+  const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(
+    null
+  );
+  const [previewDurationSec, setPreviewDurationSec] = useState<number | null>(
+    14
+  );
+  const [isDragOver, setIsDragOver] = useState(false);
+
+  const [audioMode, setAudioMode] = useState<"replace" | "eq_master">(
+    "replace"
+  );
+  const [crowdBedPct, setCrowdBedPct] = useState(14);
+  const [selectedCatalogTrack, setSelectedCatalogTrack] =
+    useState<SelectedCatalogTrack | null>(null);
+  const [contact, setContact] = useState("+40722123456");
+  const [ugcConsent, setUgcConsent] = useState(true);
+
+  // === RENDER & CINEMA STATE ===
+  const [isRendering, setIsRendering] = useState(false);
+  const [processingStage, setProcessingStage] = useState(0);
+  const [renderElapsedSec, setRenderElapsedSec] = useState(0);
+  const [renderError, setRenderError] = useState<string | null>(null);
+  const [activeCinemaJobId, setActiveCinemaJobId] = useState<string | null>(
+    () =>
+      initialJobs.find(
+        (j) => j.outputs.rendered_reel_url && j.status !== "failed"
+      )?.job_id ?? null
+  );
+  const [fallbackArmed, setFallbackArmed] = useState(false);
+
+  // === WAR ROOM FILTERS & MODALS ===
+  const [artistFilter, setArtistFilter] = useState("ALL");
+  const [sponsorFilter, setSponsorFilter] = useState("ALL");
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [stitching, setStitching] = useState(false);
+  const [stitchError, setStitchError] = useState<string | null>(null);
+  const [activeSupercut, setActiveSupercut] = useState<SupercutRecord | null>(
+    null
+  );
+  const [inspectedJob, setInspectedJob] = useState<ClipJob | null>(null);
+  const [qrOpen, setQrOpen] = useState(false);
+
+  // === LIVE WEB AUDIO REACTIVITY HOOK TO CENTRAL SONIC STAR (REF-BASED, ZERO 60FPS RE-RENDERS) ===
+  const [liveAudioEl, setLiveAudioEl] = useState<HTMLMediaElement | null>(null);
+  const [liveAudioPlaying, setLiveAudioPlaying] = useState(false);
+  const labAudioEnergyRef = useRef<number>(0);
+
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Clean blob URL lifecycle for uploaded video preview (zero memory leaks)
+  useEffect(() => {
+    if (uploadedFiles.length === 0) {
+      setUploadedPreviewUrl(null);
+      setPreviewDurationSec(14);
+      return;
+    }
+    const url = URL.createObjectURL(uploadedFiles[0]);
+    setUploadedPreviewUrl(url);
+    setPreviewDurationSec(null);
+    return () => {
+      URL.revokeObjectURL(url);
+    };
+  }, [uploadedFiles]);
+
+  const activeStage = useMemo(
+    () =>
+      timetable.stages.find((s) => s.stage_qr === stageQr) ??
+      timetable.stages[0],
+    [stageQr, timetable.stages]
+  );
+
+  const activeSlot = useMemo(
+    () =>
+      timetable.slots.find((s) => s.id === selectedSlotId) ??
+      timetable.slots.find((s) => s.stage_qr === stageQr) ??
+      timetable.slots[0],
+    [selectedSlotId, stageQr, timetable.slots]
+  );
+
+  const activePreviewVideoSrc = useMemo(() => {
+    if (uploadedPreviewUrl) return uploadedPreviewUrl;
+    if (activeSlot?.sample_raw_filename) {
+      return `/seed/raw/${activeSlot.sample_raw_filename}`;
+    }
+    return "/seed/raw/the-motans-raw.mp4";
+  }, [activeSlot, uploadedPreviewUrl]);
+
+  const activeStudioPreviewSrc = useMemo(() => {
+    if (selectedCatalogTrack?.preview_url) {
+      return selectedCatalogTrack.preview_url;
+    }
+    if (activeSlot?.preview_filename) {
+      return `/seed/previews/${activeSlot.preview_filename}`;
+    }
+    return "/seed/previews/the-motans.mp3";
+  }, [activeSlot, selectedCatalogTrack]);
+
+  const playableJobs = useMemo(
+    () =>
+      jobs.filter(
+        (j) =>
+          Boolean(j.outputs.rendered_reel_url) &&
+          j.status !== "failed" &&
+          j.status !== "processing"
+      ),
+    [jobs]
+  );
+
+  const activeCinemaJob = useMemo(
+    () =>
+      playableJobs.find((j) => j.job_id === activeCinemaJobId) ??
+      playableJobs[0] ??
+      null,
+    [activeCinemaJobId, playableJobs]
+  );
+
+  const pendingReviewCount = useMemo(
+    () =>
+      jobs.filter(
+        (j) =>
+          j.status === "needs_review" ||
+          (j.outputs.artist_approval === "pending_review" && !j.meta?.rejected)
+      ).length,
+    [jobs]
+  );
+
+  const optedInCount = useMemo(
+    () => jobs.filter((j) => j.fan.ugc_consent).length,
+    [jobs]
+  );
+
+  // === LIVE SSE SUBSCRIPTION (ONLY OPEN ON ACTIVE VISIBLE WAR ROOM SO HTTP/1.1 SOCKETS NEVER STARVE) ===
+  useEffect(() => {
+    const shouldStream = activePlanet === "war-room";
+    if (!shouldStream) {
+      setConnectionState("live");
+      return;
+    }
+
+    let closed = false;
+    let es: EventSource | null = null;
+    let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const closeStream = () => {
+      if (reconnectTimer) {
+        clearTimeout(reconnectTimer);
+        reconnectTimer = null;
+      }
+      if (es) {
+        es.close();
+        es = null;
+      }
+    };
+
+    const connect = () => {
+      if (closed || document.visibilityState === "hidden") return;
+      closeStream();
+      setConnectionState("connecting");
+      es = new EventSource("/api/events/stream?v=2");
+      es.onopen = () => setConnectionState("live");
+      es.onmessage = (evt) => {
+        try {
+          const msg = JSON.parse(evt.data) as {
+            type: string;
+            payload?: unknown;
+          };
+          if (msg.type === "connected" || msg.type === "ping") {
+            setConnectionState("live");
+          } else if (
+            (msg.type === "job:insert" ||
+              msg.type === "job:update" ||
+              msg.type === "job:created" ||
+              msg.type === "job:updated") &&
+            msg.payload
+          ) {
+            const job = msg.payload as ClipJob;
+            setJobs((prev) => upsertJob(prev, job));
+            setInspectedJob((cur) =>
+              cur?.job_id === job.job_id ? job : cur
+            );
+          } else if (
+            (msg.type === "artist:update" || msg.type === "artist:updated") &&
+            msg.payload
+          ) {
+            const updated = msg.payload as ArtistSetting;
+            if (updated?.artist) {
+              setArtists((prev) => {
+                const idx = prev.findIndex(
+                  (a) => a.artist.toLowerCase() === updated.artist.toLowerCase()
+                );
+                if (idx === -1) return [...prev, updated];
+                const next = [...prev];
+                next[idx] = updated;
+                return next;
+              });
+            }
+          } else if (msg.type === "supercut:created" && msg.payload) {
+            const sc = msg.payload as SupercutRecord;
+            setSupercuts((prev) => [
+              sc,
+              ...prev.filter((item) => item.supercut_id !== sc.supercut_id),
+            ]);
+          }
+        } catch {
+          // Ignore malformed event
+        }
+      };
+      es.onerror = () => {
+        setConnectionState("reconnecting");
+        closeStream();
+        if (!closed && document.visibilityState === "visible") {
+          reconnectTimer = setTimeout(connect, 2500);
+        }
+      };
+    };
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "hidden") {
+        closeStream();
+      } else {
+        connect();
+      }
+    };
+
+    connect();
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    window.addEventListener("pagehide", closeStream);
+    return () => {
+      closed = true;
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      window.removeEventListener("pagehide", closeStream);
+      closeStream();
+    };
+  }, [activePlanet]);
+
+  // === STEP BACK ONE LEVEL (MOON -> PLANET -> SOLAR SYSTEM) ===
+  const handleStepBack = useCallback(() => {
+    if (activeMoon) {
+      setActiveMoon(null);
+    } else if (activePlanet) {
+      setActivePlanet(null);
+    }
+  }, [activeMoon, activePlanet]);
+
+  const resolveFallbackReel = useCallback(() => {
+    const match =
+      playableJobs.find((j) => j.fan.stage_qr === stageQr) ?? playableJobs[0];
+    if (!match) return;
+    abortRef.current?.abort();
+    setIsRendering(false);
+    setActiveCinemaJobId(match.job_id);
+    setActivePlanet("cinema");
+    setActiveMoon("watch-ab");
+  }, [playableJobs, stageQr]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        setFallbackArmed((prev) => {
+          const next = !prev;
+          if (next) resolveFallbackReel();
+          return next;
+        });
+        return;
+      }
+
+      if (e.key === "Escape") {
+        if (qrOpen) {
+          setQrOpen(false);
+          return;
+        }
+        if (inspectedJob) {
+          setInspectedJob(null);
+          return;
+        }
+        if (activeSupercut) {
+          setActiveSupercut(null);
+          return;
+        }
+        handleStepBack();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    activeSupercut,
+    handleStepBack,
+    inspectedJob,
+    qrOpen,
+    resolveFallbackReel,
+  ]);
+
+  useEffect(() => {
+    if (!isRendering) {
+      setRenderElapsedSec(0);
+      return;
+    }
+    setProcessingStage(0);
+    setRenderElapsedSec(0);
+    const start = Date.now();
+    const interval = setInterval(() => {
+      const elapsed = (Date.now() - start) / 1000;
+      setRenderElapsedSec(elapsed);
+      setProcessingStage(
+        Math.min(PROCESSING_STEPS.length - 1, Math.floor(elapsed / 1.4))
+      );
+    }, 250);
+    return () => clearInterval(interval);
+  }, [isRendering]);
+
+  const handleAudioSourceChange = useCallback(
+    (el: HTMLMediaElement | null, playing: boolean) => {
+      setLiveAudioEl(el);
+      setLiveAudioPlaying(playing);
+    },
+    []
+  );
+
+  // === NAVIGATION HANDLERS ===
+  const handleSelectPlanet = useCallback((planet: PlanetId | null) => {
+    setActivePlanet(planet);
+    setActiveMoon(null);
+  }, []);
+
+  const handleSelectMoon = useCallback((planet: PlanetId, moon: MoonId) => {
+    setActivePlanet(planet);
+    setActiveMoon(moon);
+  }, []);
+
+  // === STAGE & FILE HANDLERS ===
+  const handleSelectStage = (qr: string) => {
+    setStageQr(qr);
+    const foundSlot = timetable.slots.find((s) => s.stage_qr === qr);
+    if (foundSlot) setSelectedSlotId(foundSlot.id);
+    setUploadedFiles([]);
+    setRenderError(null);
+  };
+
+  const handleFilesSelected = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    const list = Array.from(files).slice(0, 3);
+    setUploadedFiles(list);
+    setRenderError(null);
+  };
+
+  // === REAL SERVER-SIDE FFMPEG RENDER ===
+  const handleRenderClip = async (e?: React.FormEvent) => {
+    e?.preventDefault();
+    setRenderError(null);
+
+    if (!ugcConsent) {
+      setRenderError("Please confirm clip clearance to generate your reel.");
+      return;
+    }
+
+    const cleanContact = contact.trim() || "+40722123456";
+    const inferredChannel: "whatsapp" | "email" = cleanContact.includes("@")
+      ? "email"
+      : "whatsapp";
+
+    setActivePlanet("cinema");
+    setActiveMoon("watch-ab");
+    setIsRendering(true);
+
+    if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+    const controller = new AbortController();
+    abortRef.current = controller;
+
+    if (fallbackArmed) {
+      fallbackTimerRef.current = setTimeout(() => {
+        resolveFallbackReel();
+      }, 12_000);
+    }
+
+    try {
+      const fd = new FormData();
+      fd.set("stage_qr", stageQr);
+      fd.set("contact", cleanContact);
+      fd.set("channel", inferredChannel);
+      fd.set("ugc_consent", "true");
+      fd.set("audio_mode", audioMode);
+      fd.set("crowd_bed_pct", String(crowdBedPct));
+      fd.set("audio_mastering", "true");
+
+      if (selectedCatalogTrack) {
+        fd.set("override_artist", selectedCatalogTrack.artist);
+        fd.set("override_track_title", selectedCatalogTrack.track_title);
+        fd.set("override_preview_url", selectedCatalogTrack.preview_url);
+        if (selectedCatalogTrack.album_cover_medium) {
+          fd.set(
+            "override_cover_medium",
+            selectedCatalogTrack.album_cover_medium
+          );
+        }
+        if (selectedCatalogTrack.album_cover_xl) {
+          fd.set("override_cover_xl", selectedCatalogTrack.album_cover_xl);
+        }
+        if (selectedCatalogTrack.stream_url) {
+          fd.set("override_stream_url", selectedCatalogTrack.stream_url);
+        }
+      }
+
+      if (uploadedFiles.length > 0) {
+        for (const f of uploadedFiles) {
+          fd.append("files", f);
+        }
+      } else {
+        fd.set("sample_slot_id", selectedSlotId);
+      }
+
+      const res = await fetch("/api/clips", {
+        method: "POST",
+        body: fd,
+        signal: controller.signal,
+      });
+
+      const payload = (await res.json()) as {
+        job?: ClipJob;
+        error?: string;
+      };
+      if (!res.ok || !payload.job) {
+        throw new Error(payload.error || `Render failed (${res.status})`);
+      }
+
+      if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+      setJobs((prev) => upsertJob(prev, payload.job!));
+      setActiveCinemaJobId(payload.job.job_id);
+      setIsRendering(false);
+    } catch (err) {
+      if ((err as Error).name === "AbortError") return;
+      if (fallbackTimerRef.current) clearTimeout(fallbackTimerRef.current);
+      setIsRendering(false);
+      setRenderError(
+        err instanceof Error ? err.message : "Could not render clip."
+      );
+    }
+  };
+
+  // === WAR ROOM HANDLERS ===
+  const warRoomArtists = useMemo(() => {
+    const s = new Set(jobs.map((j) => j.audio_match.artist));
+    return ["ALL", ...Array.from(s)];
+  }, [jobs]);
+
+  const warRoomSponsors = useMemo(() => {
+    const s = new Set<string>();
+    for (const j of jobs) {
+      for (const sp of j.video_analysis.detected_sponsors) s.add(sp.brand);
+    }
+    return ["ALL", ...Array.from(s)];
+  }, [jobs]);
+
+  const filteredWarRoomJobs = useMemo(() => {
+    return jobs
+      .filter((j) => {
+        if (artistFilter !== "ALL" && j.audio_match.artist !== artistFilter) {
+          return false;
+        }
+        if (
+          sponsorFilter !== "ALL" &&
+          !j.video_analysis.detected_sponsors.some(
+            (s) => s.brand === sponsorFilter
+          )
+        ) {
+          return false;
+        }
+        return true;
+      })
+      .sort(
+        (a, b) => b.video_analysis.viral_score - a.video_analysis.viral_score
+      );
+  }, [artistFilter, jobs, sponsorFilter]);
+
+  const selectedJobs = useMemo(
+    () => jobs.filter((j) => selectedIds.includes(j.job_id)),
+    [jobs, selectedIds]
+  );
+
+  const selectedTrackKey = useMemo(() => {
+    if (selectedJobs.length === 0) return null;
+    const keys = new Set(
+      selectedJobs.map(
+        (j) =>
+          `${j.audio_match.artist.toLowerCase()}::${j.audio_match.track_title.toLowerCase()}`
+      )
+    );
+    return keys.size === 1 ? Array.from(keys)[0] : "MISMATCH";
+  }, [selectedJobs]);
+
+  const canStitch =
+    selectedJobs.length >= 2 &&
+    selectedJobs.length <= 5 &&
+    selectedTrackKey !== "MISMATCH";
+
+  const toggleSelectClip = (jobId: string) => {
+    setStitchError(null);
+    setSelectedIds((prev) =>
+      prev.includes(jobId)
+        ? prev.filter((id) => id !== jobId)
+        : prev.length >= 5
+          ? prev
+          : [...prev, jobId]
+    );
+  };
+
+  const handleStitchSupercut = async () => {
+    if (!canStitch) return;
+    setStitching(true);
+    setStitchError(null);
+    try {
+      const res = await fetch("/api/supercut", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ job_ids: selectedIds }),
+      });
+      const data = (await res.json()) as {
+        supercut?: SupercutRecord;
+        error?: string;
+      };
+      if (!res.ok || !data.supercut) {
+        throw new Error(data.error || "Supercut failed.");
+      }
+      setSupercuts((prev) => [data.supercut!, ...prev]);
+      setActiveSupercut(data.supercut);
+      setSelectedIds([]);
+    } catch (err) {
+      setStitchError(err instanceof Error ? err.message : "Supercut failed.");
+    } finally {
+      setStitching(false);
+    }
+  };
+
+  const handleToggleArtistReview = async (artist: string, nextVal: boolean) => {
+    const res = await fetch("/api/artists", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ artist, manual_review_required: nextVal }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        artist?: ArtistSetting;
+        setting?: ArtistSetting;
+      };
+      const updated = data.artist ?? data.setting;
+      if (!updated?.artist) return;
+      setArtists((prev) => {
+        const idx = prev.findIndex(
+          (a) => a.artist.toLowerCase() === updated.artist.toLowerCase()
+        );
+        if (idx === -1) return [...prev, updated];
+        const next = [...prev];
+        next[idx] = updated;
+        return next;
+      });
+    }
+  };
+
+  const handleModerationAction = async (
+    jobId: string,
+    action: "approve" | "reject"
+  ) => {
+    const res = await fetch(`/api/clips/${encodeURIComponent(jobId)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { job: ClipJob };
+      setJobs((prev) => upsertJob(prev, data.job));
+    }
+  };
+
+  const planetBadges = useMemo(
+    () => ({
+      capture:
+        uploadedFiles.length > 0
+          ? `${uploadedFiles.length} FILE`
+          : activeStage?.short_tag ?? "STAGE",
+      audio: selectedCatalogTrack
+        ? "CUSTOM"
+        : audioMode === "eq_master"
+          ? "EQ"
+          : "STUDIO",
+      cinema: isRendering
+        ? "RENDER"
+        : activeCinemaJob
+          ? `${playableJobs.length} READY`
+          : undefined,
+      "war-room":
+        pendingReviewCount > 0
+          ? `${jobs.length} / ${pendingReviewCount}!`
+          : `${jobs.length} CLIPS`,
+    }),
+    [
+      activeCinemaJob,
+      activeStage,
+      audioMode,
+      isRendering,
+      jobs.length,
+      pendingReviewCount,
+      playableJobs.length,
+      selectedCatalogTrack,
+      uploadedFiles.length,
+    ]
+  );
+
+  const moonBadges = useMemo(
+    () => ({
+      "live-clips": String(jobs.length),
+      approvals: pendingReviewCount > 0 ? String(pendingReviewCount) : "0",
+      "fan-crm": String(optedInCount),
+      "watch-ab": isRendering ? "LIVE" : activeCinemaJob ? "PLAY" : undefined,
+    }),
+    [
+      activeCinemaJob,
+      isRendering,
+      jobs.length,
+      optedInCount,
+      pendingReviewCount,
+    ]
+  );
+
+  const activePlanetCfg = activePlanet ? getPlanetConfig(activePlanet) : null;
+  const activeMoonCfg =
+    activePlanet && activeMoon
+      ? getMoonConfig(activePlanet, activeMoon)
+      : null;
+
+  const detectedArtist =
+    selectedCatalogTrack?.artist ?? activeSlot?.artist ?? "The Motans";
+  const detectedTrack =
+    selectedCatalogTrack?.track_title ?? activeSlot?.track_title ?? "Weekend";
+  const detectedCover =
+    selectedCatalogTrack?.album_cover_medium ?? activeSlot?.album_cover_medium;
+
+  const isCaptureWorkspace =
+    activeMoon === "sample-clips" || activeMoon === "upload-video";
+  const isAudioWorkspace =
+    activeMoon === "detect-search" || activeMoon === "eq-vs-replace";
+
+  return (
+    <div className="relative h-[100dvh] w-full overflow-hidden bg-[#05060B] text-[#F7F7F2]">
+      {/* CINEMA-GRADE 3D SOLAR SYSTEM NAVIGATION */}
+      <SolarSystemNav
+        activePlanet={activePlanet}
+        activeMoon={activeMoon}
+        onSelectPlanet={handleSelectPlanet}
+        onSelectMoon={handleSelectMoon}
+        onStepBack={handleStepBack}
+        audioElement={liveAudioEl}
+        audioActive={liveAudioPlaying}
+        externalAudioEnergyRef={labAudioEnergyRef}
+        planetBadges={planetBadges}
+        moonBadges={moonBadges}
+      />
+
+      {/* BORDERLESS TOP-LEFT NAVIGATION & ALWAYS-VISIBLE ← BACK CONTROL */}
+      <header className="pointer-events-none fixed top-5 right-5 left-5 z-40 flex items-start justify-between gap-4">
+        <nav
+          aria-label="Solar System Navigation"
+          className="pointer-events-auto flex flex-col items-start gap-1.5"
+        >
+          {!activePlanetCfg ? (
+            /* Clean borderless editorial wordmark in Solar System view */
+            <div className="flex items-center gap-2.5">
+              <span className="h-2 w-2 rounded-full bg-[#D9FF00] shadow-[0_0_12px_#D9FF00]" />
+              <span className="text-sm font-bold tracking-[0.28em] uppercase text-[#F7F7F2]">
+                ENCORECUT
+              </span>
+            </div>
+          ) : (
+            /* Tactile, unmistakable ← BACK button whenever zoomed into a Planet or Moon */
+            <>
+              <button
+                type="button"
+                onClick={handleStepBack}
+                data-back-button="true"
+                className="group inline-flex items-center gap-2 text-xs font-bold tracking-[0.18em] uppercase text-[#F7F7F2] transition-colors hover:text-[#D9FF00] cursor-pointer"
+                style={{ textShadow: "0 2px 14px rgba(0,0,0,0.9)" }}
+              >
+                <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
+                <span>
+                  {activeMoonCfg
+                    ? `BACK TO ${activePlanetCfg.label}`
+                    : "BACK TO SOLAR SYSTEM"}
+                </span>
+              </button>
+
+              {/* Minimal borderless spatial path trail */}
+              <div
+                className="flex flex-wrap items-center gap-2 pl-6 font-mono-tech text-[10px] tracking-[0.16em] uppercase text-[#9CA3AF]"
+                style={{ textShadow: "0 2px 10px rgba(0,0,0,0.9)" }}
+              >
+                <button
+                  type="button"
+                  onClick={() => handleSelectPlanet(null)}
+                  data-back-to-system="true"
+                  className="hover:text-[#D9FF00] cursor-pointer"
+                >
+                  SYSTEM
+                </button>
+                <span className="text-white/25">/</span>
+                <button
+                  type="button"
+                  onClick={() => setActiveMoon(null)}
+                  style={{ color: activePlanetCfg.accent }}
+                  className="hover:underline cursor-pointer"
+                >
+                  {activePlanetCfg.label}
+                </button>
+                {activeMoonCfg && (
+                  <>
+                    <span className="text-white/25">/</span>
+                    <span className="text-[#F7F7F2]">{activeMoonCfg.label}</span>
+                  </>
+                )}
+              </div>
+            </>
+          )}
+        </nav>
+
+        {/* Minimal borderless top-right signal (hidden behind side panel when docked on desktop) */}
+        {!activeMoonCfg && (
+          <div className="pointer-events-auto flex items-center gap-4">
+            <span
+              className="hidden items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF] sm:inline-flex"
+              title={`Realtime: ${systemStatus.realtime_mode}`}
+            >
+              <span
+                className={`h-1.5 w-1.5 rounded-full ${
+                  connectionState === "live"
+                    ? "bg-[#D9FF00] shadow-[0_0_8px_#D9FF00]"
+                    : "bg-[#FF4D1C]"
+                }`}
+              />
+              {liveAudioPlaying
+                ? "STAR REACTIVE"
+                : connectionState === "live"
+                  ? "LIVE"
+                  : "SYNC"}
+            </span>
+            <button
+              type="button"
+              onClick={() => setQrOpen(true)}
+              className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer"
+              aria-label="Open Stage QR Code"
+            >
+              <QrCode className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">QR</span>
+            </button>
+          </div>
+        )}
+      </header>
+
+      {/* SUBTLE EDITORIAL WHISPER IN SYSTEM OR PLANET ORBIT (ZERO BOXES, ZERO BOTTOM DOCKS) */}
+      {!activePlanet && (
+        <div className="pointer-events-none fixed right-0 bottom-5 left-0 z-20 flex justify-center px-4">
+          <span
+            className="font-mono-tech text-[10px] tracking-[0.26em] uppercase text-[#9CA3AF]/70"
+            style={{ textShadow: "0 2px 12px rgba(0,0,0,0.9)" }}
+          >
+            SELECT A PLANET TO ENTER ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM
+          </span>
+        </div>
+      )}
+
+      {activePlanetCfg && !activeMoon && (
+        <div className="pointer-events-none fixed right-0 bottom-6 left-0 z-20 flex flex-col items-center gap-1 px-4 text-center">
+          <div
+            className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase"
+            style={{
+              color: activePlanetCfg.accent,
+              textShadow: "0 2px 14px rgba(0,0,0,0.95)",
+            }}
+          >
+            {activePlanetCfg.code} · {activePlanetCfg.label}
+          </div>
+          <div
+            className="font-mono-tech text-[10px] tracking-[0.2em] uppercase text-[#9CA3AF]/80"
+            style={{ textShadow: "0 2px 12px rgba(0,0,0,0.95)" }}
+          >
+            SELECT AN ORBITING MOON · CLICK SPACE OR PRESS ESC TO RETURN
+          </div>
+        </div>
+      )}
+
+      {/* SINGLE CLEAN EDGE-DOCKED WORKSPACE (BORDERLESS HAIRLINE PANEL — NEVER FLOATING POPUPS) */}
+      {activePlanetCfg && activeMoonCfg && (
+        <aside
+          data-moon-workspace={activeMoonCfg.id}
+          className="pointer-events-auto fixed right-0 bottom-0 left-0 z-30 flex max-h-[62dvh] flex-col overflow-hidden border-t border-white/12 bg-[#06070C]/88 backdrop-blur-2xl md:top-0 md:right-0 md:bottom-0 md:left-auto md:max-h-none md:w-[min(500px,45vw)] md:border-t-0 md:border-l"
+        >
+          {/* Edge-Docked Workspace Header with Clean Hairline Moon Tabs */}
+          <div className="border-b border-white/10 px-6 pt-5 pb-4">
+            <div className="flex items-center justify-between gap-3">
+              <div className="font-mono-tech text-[10px] font-bold tracking-[0.22em] uppercase">
+                <span style={{ color: activePlanetCfg.accent }}>
+                  {activePlanetCfg.code} {activePlanetCfg.label}
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setQrOpen(true)}
+                className="inline-flex items-center gap-1 font-mono-tech text-[10px] uppercase text-[#9CA3AF] hover:text-[#D9FF00] cursor-pointer"
+                aria-label="Stage QR Code"
+              >
+                <QrCode className="h-3.5 w-3.5" />
+                <span>QR</span>
+              </button>
+            </div>
+
+            <h2 className="mt-1 text-xl font-bold tracking-tight uppercase text-[#F7F7F2]">
+              {activeMoonCfg.label}
+            </h2>
+
+            {/* Clean Borderless Underlined Sibling Moon Switcher */}
+            <div className="mt-3 flex flex-wrap items-center gap-4">
+              {activePlanetCfg.moons.map((m) => {
+                const isActive = m.id === activeMoonCfg.id;
+                return (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setActiveMoon(m.id)}
+                    style={{
+                      color: isActive ? m.accent : "#9CA3AF",
+                      borderBottomColor: isActive ? m.accent : "transparent",
+                    }}
+                    className="border-b-2 pb-1 font-mono-tech text-[10px] font-bold tracking-[0.14em] uppercase transition-colors hover:text-white cursor-pointer"
+                  >
+                    {m.label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {/* Scrollable Workspace Body */}
+          <div className="flex-1 overflow-y-auto px-6 py-5">
+            {/* ============================================================
+                PLANET 01: CAPTURE & UPLOAD — UNIFIED EFFORTLESS FLOW
+               ============================================================ */}
+            {isCaptureWorkspace && (
+              <form onSubmit={handleRenderClip} className="space-y-5">
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  accept="video/*"
+                  multiple
+                  onChange={(e) => handleFilesSelected(e.target.files)}
+                  className="hidden"
+                />
+
+                {/* Immediate Live Thumbnail & Duration Preview */}
+                <div className="flex items-center gap-4 border-b border-white/10 pb-5">
+                  <div className="relative aspect-[9/16] w-[82px] shrink-0 overflow-hidden bg-black">
+                    <video
+                      key={activePreviewVideoSrc}
+                      src={activePreviewVideoSrc}
+                      muted
+                      loop
+                      playsInline
+                      preload="metadata"
+                      onMouseEnter={(e) => {
+                        e.currentTarget.play().catch(() => {});
+                      }}
+                      onMouseLeave={(e) => {
+                        e.currentTarget.pause();
+                      }}
+                      onLoadedMetadata={(e) => {
+                        const d = e.currentTarget.duration;
+                        if (Number.isFinite(d) && d > 0) {
+                          setPreviewDurationSec(Math.round(d * 10) / 10);
+                        }
+                      }}
+                      className="h-full w-full bg-black object-contain"
+                    />
+                    {previewDurationSec !== null && (
+                      <span className="absolute right-1 bottom-1 bg-black/80 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#D9FF00]">
+                        {previewDurationSec.toFixed(0)}s
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="min-w-0 flex-1 space-y-1">
+                    <div className="font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#D9FF00]">
+                      {uploadedFiles.length > 0
+                        ? "CUSTOM VIDEO READY"
+                        : "STAGE CAPTURE READY"}
+                    </div>
+                    <div className="truncate text-base font-bold text-[#F7F7F2]">
+                      {uploadedFiles.length > 0
+                        ? uploadedFiles[0].name
+                        : `${activeSlot?.artist ?? "The Motans"} — ${activeSlot?.track_title ?? "Weekend"}`}
+                    </div>
+                    <div className="font-mono-tech text-[11px] text-[#9CA3AF]">
+                      {uploadedFiles.length > 0
+                        ? `${(uploadedFiles[0].size / (1024 * 1024)).toFixed(2)} MB`
+                        : `${activeStage?.name ?? "Main Stage"} · ${activeSlot?.bpm ?? 118} BPM`}
+                    </div>
+                    {uploadedFiles.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setUploadedFiles([])}
+                        className="font-mono-tech text-[10px] font-bold uppercase text-[#FF4D1C] hover:underline cursor-pointer"
+                      >
+                        Remove File
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Single Clean Drag-and-Drop / Tap-to-Upload Zone */}
+                <div
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(true);
+                  }}
+                  onDragLeave={() => setIsDragOver(false)}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setIsDragOver(false);
+                    handleFilesSelected(e.dataTransfer.files);
+                  }}
+                >
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className={`flex w-full items-center gap-3.5 border border-dashed px-4 py-4 text-left transition-colors cursor-pointer ${
+                      isDragOver || activeMoon === "upload-video"
+                        ? "border-[#D9FF00] bg-[#D9FF00]/[0.06]"
+                        : "border-white/20 bg-white/[0.02] hover:border-[#D9FF00]/70"
+                    }`}
+                  >
+                    <Upload className="h-5 w-5 shrink-0 text-[#D9FF00]" />
+                    <div className="min-w-0">
+                      <div className="text-sm font-bold text-[#F7F7F2]">
+                        Drop or Tap to Upload Concert Video
+                      </div>
+                      <div className="text-xs text-[#9CA3AF]">
+                        MP4, MOV, or WebM · Any song works automatically
+                      </div>
+                    </div>
+                  </button>
+                </div>
+
+                {/* 1-Tap Sample Concert Clips Alongside Upload */}
+                <div className="space-y-2 border-b border-white/10 pb-5">
+                  <div className="flex items-center justify-between font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]">
+                    <span>Or 1-Tap Sample Concert Clip</span>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectMoon("audio", "detect-search")}
+                      className="text-[#00E5FF] hover:underline cursor-pointer"
+                    >
+                      Open Audio Lab →
+                    </button>
+                  </div>
+
+                  <div className="divide-y divide-white/8 border-y border-white/8">
+                    {timetable.stages.map((stage, idx) => {
+                      const slot = timetable.slots.find(
+                        (s) => s.stage_qr === stage.stage_qr
+                      );
+                      const selected =
+                        stageQr === stage.stage_qr &&
+                        uploadedFiles.length === 0;
+                      return (
+                        <button
+                          key={stage.stage_qr}
+                          type="button"
+                          onClick={() => handleSelectStage(stage.stage_qr)}
+                          className={`flex w-full items-center justify-between px-2 py-2.5 text-left transition-colors cursor-pointer ${
+                            selected
+                              ? "bg-[#D9FF00]/10"
+                              : "hover:bg-white/[0.03]"
+                          }`}
+                        >
+                          <div className="flex min-w-0 items-baseline gap-2.5">
+                            <span className="font-mono-tech text-[10px] font-bold text-[#D9FF00]">
+                              0{idx + 1}
+                            </span>
+                            <div className="min-w-0">
+                              <div className="truncate text-sm font-semibold text-[#F7F7F2]">
+                                {slot
+                                  ? `${slot.artist} — ${slot.track_title}`
+                                  : stage.name}
+                              </div>
+                              <div className="font-mono-tech text-[10px] text-[#9CA3AF]">
+                                {stage.name}
+                              </div>
+                            </div>
+                          </div>
+                          {selected && (
+                            <Check className="h-4 w-4 shrink-0 text-[#D9FF00]" />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Single Optional Contact Field + Clean Consent */}
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="encorecut-contact-input"
+                      className="block font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]"
+                    >
+                      Send Reel To (Optional Phone or Email)
+                    </label>
+                    <input
+                      id="encorecut-contact-input"
+                      type="text"
+                      value={contact}
+                      onChange={(e) => setContact(e.target.value)}
+                      placeholder="+40722123456 or you@example.com"
+                      className="mt-1.5 w-full border-b border-white/20 bg-transparent py-2 font-mono-tech text-sm text-[#F7F7F2] placeholder:text-[#636878] focus:border-[#D9FF00] focus:outline-none"
+                    />
+                  </div>
+
+                  <label className="flex items-start gap-2.5 text-xs text-[#9CA3AF] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ugcConsent}
+                      onChange={(e) => setUgcConsent(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#D9FF00]"
+                    />
+                    <span>
+                      Clear clip for artist highlights &amp; unlock studio 9:16
+                      reel.
+                    </span>
+                  </label>
+                </div>
+
+                {renderError && (
+                  <div className="flex items-center gap-2 border-l-2 border-[#FF4D1C] bg-[#FF4D1C]/10 px-3 py-2 text-xs text-[#FFB39E]">
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FF4D1C]" />
+                    <span>{renderError}</span>
+                  </div>
+                )}
+
+                <button
+                  type="submit"
+                  disabled={isRendering}
+                  className="liquid-cta flex w-full items-center justify-center gap-2 py-3.5 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-50"
+                >
+                  {isRendering ? (
+                    <>
+                      <Loader2 className="h-4 w-4 animate-spin" />
+                      <span>Rendering Reel...</span>
+                    </>
+                  ) : (
+                    <>
+                      <span>RENDER REEL</span>
+                      <ArrowRight className="h-4 w-4" />
+                    </>
+                  )}
+                </button>
+              </form>
+            )}
+
+            {/* ============================================================
+                PLANET 02: AUDIO LAB — VISUAL 2-STEP STUDIO CONSOLE
+               ============================================================ */}
+            {isAudioWorkspace && (
+              <div className="space-y-5">
+                {/* STEP 1 — TRACK IDENTITY + INLINE LIVE SEARCH */}
+                <div className="space-y-3">
+                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
+                    STEP 01 · TRACK IDENTITY
+                  </div>
+
+                  <div className="flex items-center gap-3.5 border-l-2 border-[#00E5FF] bg-white/[0.03] px-3.5 py-2.5">
+                    {detectedCover ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img
+                        src={detectedCover}
+                        alt={`${detectedArtist} — ${detectedTrack}`}
+                        className="h-11 w-11 shrink-0 object-cover"
+                      />
+                    ) : (
+                      <div className="flex h-11 w-11 shrink-0 items-center justify-center bg-white/10 text-[#00E5FF]">
+                        <Music className="h-5 w-5" />
+                      </div>
+                    )}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-mono-tech text-[9px] font-bold tracking-[0.16em] uppercase text-[#00E5FF]">
+                        {selectedCatalogTrack
+                          ? "SELECTED STUDIO TRACK"
+                          : "AUTO-DETECTED STAGE TRACK"}
+                      </div>
+                      <div className="truncate text-sm font-bold text-[#F7F7F2]">
+                        {detectedArtist} — {detectedTrack}
+                      </div>
+                    </div>
+                  </div>
+
+                  <TrackSearchPicker
+                    selectedTrack={selectedCatalogTrack}
+                    onSelect={(track) => {
+                      setSelectedCatalogTrack(track);
+                      if (track) setAudioMode("replace");
+                    }}
+                    placeholder="Search any song or artist..."
+                  />
+                </div>
+
+                {/* STEP 2 — TWO CLEAR VISUAL AUDIO MODES */}
+                <div className="space-y-3 border-t border-white/10 pt-5">
+                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#D9FF00]">
+                    STEP 02 · AUDIO PROCESSING MODE
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setAudioMode("eq_master")}
+                      className={`border-l-2 px-4 py-3.5 text-left transition-all cursor-pointer ${
+                        audioMode === "eq_master"
+                          ? "border-[#00E5FF] bg-[#00E5FF]/10"
+                          : "border-white/15 bg-white/[0.025] hover:bg-white/[0.05]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-xs font-bold tracking-[0.12em] uppercase text-[#F7F7F2]">
+                          <Waves className="h-4 w-4 text-[#00E5FF]" />
+                          RESCUE &amp; MASTER ORIGINAL
+                        </span>
+                        {audioMode === "eq_master" && (
+                          <span className="font-mono-tech text-[9px] font-bold uppercase text-[#00E5FF]">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#9CA3AF]">
+                        Keeps your real live performance audio, removes crowd
+                        rumble &amp; mic harshness, and masters loudness cleanly.
+                      </p>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => setAudioMode("replace")}
+                      className={`border-l-2 px-4 py-3.5 text-left transition-all cursor-pointer ${
+                        audioMode === "replace"
+                          ? "border-[#D9FF00] bg-[#D9FF00]/10"
+                          : "border-white/15 bg-white/[0.025] hover:bg-white/[0.05]"
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="flex items-center gap-2 text-xs font-bold tracking-[0.12em] uppercase text-[#F7F7F2]">
+                          <Sparkles className="h-4 w-4 text-[#D9FF00]" />
+                          REPLACE WITH STUDIO TRACK
+                        </span>
+                        {audioMode === "replace" && (
+                          <span className="font-mono-tech text-[9px] font-bold uppercase text-[#D9FF00]">
+                            ACTIVE
+                          </span>
+                        )}
+                      </div>
+                      <p className="mt-1.5 text-xs leading-relaxed text-[#9CA3AF]">
+                        Swaps in the clean studio master locked to the beat,
+                        with optional live crowd energy blended underneath.
+                      </p>
+                    </button>
+                  </div>
+
+                  {audioMode === "replace" && (
+                    <div className="space-y-2 pt-1">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="text-[#9CA3AF]">Crowd Ambience</span>
+                        <span className="font-mono-tech font-bold text-[#D9FF00]">
+                          {crowdBedPct === 0
+                            ? "0% (Pure Studio)"
+                            : `${crowdBedPct}%`}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={25}
+                        step={1}
+                        value={crowdBedPct}
+                        onChange={(e) => setCrowdBedPct(Number(e.target.value))}
+                        className="w-full accent-[#D9FF00]"
+                        aria-label="Crowd Ambience percentage"
+                      />
+                    </div>
+                  )}
+                </div>
+
+                {/* VISUAL EQ / FREQUENCY CURVE + INSTANT A/B LISTEN */}
+                <AudioStudioVisualizer
+                  mode={audioMode}
+                  crowdBedPct={crowdBedPct}
+                  rawMediaUrl={activePreviewVideoSrc}
+                  studioPreviewUrl={activeStudioPreviewSrc}
+                  artistLabel={detectedArtist}
+                  trackLabel={detectedTrack}
+                  energyRef={labAudioEnergyRef}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => void handleRenderClip()}
+                  disabled={isRendering}
+                  className="liquid-cta flex w-full items-center justify-center gap-2 py-3.5 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer"
+                >
+                  <span>RENDER REEL</span>
+                  <ArrowRight className="h-4 w-4" />
+                </button>
+              </div>
+            )}
+
+            {/* ============================================================
+                PLANET 03: REEL CINEMA — WATCH & A/B AUDITION
+               ============================================================ */}
+            {activeMoon === "watch-ab" && (
+              <div className="space-y-3">
+                {isRendering ? (
+                  <div className="space-y-4 py-2">
+                    <div className="text-center">
+                      <div className="font-mono-tech text-[10px] font-bold tracking-[0.24em] uppercase text-[#D9FF00]">
+                        FFMPEG 9:16 MASTER PIPELINE
+                      </div>
+                      <h3 className="mt-1 text-base font-bold text-[#F7F7F2]">
+                        {PROCESSING_STEPS[processingStage]}
+                      </h3>
+                    </div>
+                    <PhaseLockVisualizer
+                      elapsedSec={renderElapsedSec}
+                      syncOffsetSec={activeSlot?.default_sync_offset_sec ?? 4.2}
+                      artistHint={detectedArtist}
+                      trackHint={detectedTrack}
+                      stageTag={activeStage?.name ?? "Main Stage"}
+                    />
+                    <div className="flex justify-center">
+                      <button
+                        type="button"
+                        onClick={resolveFallbackReel}
+                        className="font-mono-tech text-[10px] tracking-[0.16em] uppercase text-[#9CA3AF] hover:text-[#D9FF00] cursor-pointer"
+                      >
+                        Instant Stage Fallback (Ctrl+Shift+F)
+                      </button>
+                    </div>
+                  </div>
+                ) : activeCinemaJob ? (
+                  <>
+                    {playableJobs.length > 1 && (
+                      <div className="flex items-center gap-2 overflow-x-auto border-b border-white/10 pb-2.5">
+                        {playableJobs.slice(0, 6).map((j) => {
+                          const active = j.job_id === activeCinemaJob.job_id;
+                          return (
+                            <button
+                              key={j.job_id}
+                              type="button"
+                              onClick={() => setActiveCinemaJobId(j.job_id)}
+                              className={`shrink-0 border-b pb-1 font-mono-tech text-[10px] font-bold transition-colors cursor-pointer ${
+                                active
+                                  ? "border-[#FF2A85] text-[#FF2A85]"
+                                  : "border-transparent text-[#9CA3AF] hover:text-white"
+                              }`}
+                            >
+                              {j.audio_match.artist} ·{" "}
+                              {j.audio_match.track_title}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <ReelResultPlayer
+                      key={activeCinemaJob.job_id}
+                      job={activeCinemaJob}
+                      focusMode="watch-ab"
+                      onReset={() =>
+                        handleSelectMoon("capture", "sample-clips")
+                      }
+                      onOpenShare={() =>
+                        handleSelectMoon("cinema", "safezone-share")
+                      }
+                      onAudioSourceChange={handleAudioSourceChange}
+                    />
+                  </>
+                ) : (
+                  <div className="space-y-3 py-8 text-center">
+                    <Film className="mx-auto h-8 w-8 text-[#FF2A85]" />
+                    <p className="text-sm text-[#9CA3AF]">
+                      No rendered reel ready yet.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleSelectMoon("capture", "sample-clips")
+                      }
+                      className="liquid-cta px-5 py-2.5 text-xs font-bold uppercase cursor-pointer"
+                    >
+                      Go To Capture &amp; Upload
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ============================================================
+                PLANET 03: REEL CINEMA — SAFE-ZONE & SHARE
+               ============================================================ */}
+            {activeMoon === "safezone-share" && (
+              <div className="space-y-3">
+                {activeCinemaJob ? (
+                  <ReelResultPlayer
+                    key={`share-${activeCinemaJob.job_id}`}
+                    job={activeCinemaJob}
+                    focusMode="safezone-share"
+                    onReset={() => handleSelectMoon("capture", "sample-clips")}
+                    onAudioSourceChange={handleAudioSourceChange}
+                  />
+                ) : (
+                  <div className="py-8 text-center text-sm text-[#9CA3AF]">
+                    Render a reel first from Capture &amp; Upload to inspect
+                    safe zones and share.
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* ============================================================
+                PLANET 04: WAR ROOM — LIVE CLIPS & SUPERCUT
+               ============================================================ */}
+            {activeMoon === "live-clips" && (
+              <div className="space-y-4">
+                <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
+                  <select
+                    value={artistFilter}
+                    onChange={(e) => setArtistFilter(e.target.value)}
+                    aria-label="Filter clips by artist"
+                    className="border-b border-white/20 bg-transparent px-2 py-1 text-xs text-[#F7F7F2] focus:border-[#FF4D1C] focus:outline-none"
+                  >
+                    {warRoomArtists.map((a) => (
+                      <option key={a} value={a} className="bg-[#0B0D14]">
+                        {a === "ALL" ? "All Artists" : a}
+                      </option>
+                    ))}
+                  </select>
+
+                  <select
+                    value={sponsorFilter}
+                    onChange={(e) => setSponsorFilter(e.target.value)}
+                    aria-label="Filter clips by sponsor"
+                    className="border-b border-white/20 bg-transparent px-2 py-1 text-xs text-[#F7F7F2] focus:border-[#FF4D1C] focus:outline-none"
+                  >
+                    {warRoomSponsors.map((sp) => (
+                      <option key={sp} value={sp} className="bg-[#0B0D14]">
+                        {sp === "ALL" ? "All Sponsors" : sp}
+                      </option>
+                    ))}
+                  </select>
+
+                  <button
+                    type="button"
+                    disabled={!canStitch || stitching}
+                    onClick={handleStitchSupercut}
+                    className={`ml-auto inline-flex items-center gap-1.5 px-3.5 py-1.5 text-[11px] font-bold uppercase transition-all ${
+                      canStitch
+                        ? "liquid-cta cursor-pointer"
+                        : "cursor-not-allowed border border-white/10 text-[#636878]"
+                    }`}
+                  >
+                    {stitching ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Layers className="h-3.5 w-3.5" />
+                    )}
+                    <span>Supercut ({selectedIds.length})</span>
+                  </button>
+                </div>
+
+                {selectedTrackKey === "MISMATCH" && (
+                  <p className="text-xs text-[#FF4D1C]">
+                    Select 2–5 clips from the same song to stitch a Multi-Angle
+                    Supercut.
+                  </p>
+                )}
+                {stitchError && (
+                  <p className="text-xs text-[#FF4D1C]">{stitchError}</p>
+                )}
+
+                {supercuts.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {supercuts.slice(0, 3).map((sc) => (
+                      <button
+                        key={sc.supercut_id}
+                        type="button"
+                        onClick={() => setActiveSupercut(sc)}
+                        className="inline-flex items-center gap-1.5 border border-[#D9FF00]/40 px-2.5 py-1 text-[11px] font-semibold text-[#D9FF00] cursor-pointer"
+                      >
+                        <CheckCircle2 className="h-3 w-3" />
+                        <span>
+                          {sc.artist} ({sc.source_job_ids.length} angles)
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  {filteredWarRoomJobs.map((job) => {
+                    const isChecked = selectedIds.includes(job.job_id);
+                    const needsReview =
+                      job.status === "needs_review" ||
+                      job.outputs.artist_approval === "pending_review";
+                    return (
+                      <article
+                        key={job.job_id}
+                        className={`overflow-hidden border transition-all ${
+                          isChecked
+                            ? "border-[#D9FF00] bg-[#D9FF00]/[0.06]"
+                            : "border-white/10 bg-white/[0.02]"
+                        }`}
+                      >
+                        <div className="relative aspect-[9/16] w-full bg-black">
+                          {job.outputs.rendered_reel_url ? (
+                            <video
+                              src={job.outputs.rendered_reel_url}
+                              muted
+                              loop
+                              playsInline
+                              preload="metadata"
+                              onMouseEnter={(e) => {
+                                e.currentTarget.play().catch(() => {});
+                              }}
+                              onMouseLeave={(e) => {
+                                e.currentTarget.pause();
+                              }}
+                              className="h-full w-full bg-black object-contain"
+                            />
+                          ) : (
+                            <div className="flex h-full items-center justify-center font-mono-tech text-[10px] text-[#9CA3AF]">
+                              PROCESSING
+                            </div>
+                          )}
+
+                          <label className="absolute top-2 left-2 flex items-center gap-1 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={isChecked}
+                              onChange={() => toggleSelectClip(job.job_id)}
+                              className="h-3 w-3 accent-[#D9FF00]"
+                            />
+                            <span>Mix</span>
+                          </label>
+
+                          <span className="absolute top-2 right-2 bg-black/75 px-2 py-0.5 font-mono-tech text-[10px] font-bold text-[#D9FF00]">
+                            {job.video_analysis.viral_score}
+                          </span>
+
+                          {needsReview && (
+                            <span className="absolute bottom-2 left-2 bg-[#FF4D1C] px-2 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-[#07070A]">
+                              Review
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 px-3 py-2.5">
+                          <div className="min-w-0">
+                            <div className="truncate text-xs font-bold text-[#F7F7F2]">
+                              {job.audio_match.artist}
+                            </div>
+                            <div className="truncate text-[11px] text-[#9CA3AF]">
+                              {job.audio_match.track_title}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setInspectedJob(job)}
+                            className="inline-flex shrink-0 items-center gap-1 font-mono-tech text-[10px] font-bold uppercase text-[#FF4D1C] hover:underline cursor-pointer"
+                          >
+                            <Eye className="h-3 w-3" />
+                            <span>Inspect</span>
+                          </button>
+                        </div>
+                      </article>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            {/* ============================================================
+                PLANET 04: WAR ROOM — APPROVALS, SPONSORS & FAN CRM
+               ============================================================ */}
+            {activeMoon === "approvals" && (
+              <RightsQueueTab
+                jobs={jobs}
+                artists={artists}
+                compact
+                onToggleArtistReview={handleToggleArtistReview}
+                onModerationAction={handleModerationAction}
+                onInspect={(job) => setInspectedJob(job)}
+              />
+            )}
+
+            {activeMoon === "sponsors-roi" && (
+              <SponsorRoiTab jobs={jobs} compact />
+            )}
+
+            {activeMoon === "fan-crm" && <FanCrmTab jobs={jobs} compact />}
+          </div>
+        </aside>
+      )}
+
+      {/* MODALS & INSPECTOR */}
+      <StageQrModal
+        open={qrOpen}
+        stageQr={stageQr}
+        stageName={activeStage?.name ?? "Main Stage"}
+        onClose={() => setQrOpen(false)}
+      />
+
+      <ClipInspectorDrawer
+        job={inspectedJob}
+        onClose={() => setInspectedJob(null)}
+      />
+
+      <SupercutModal
+        supercut={activeSupercut}
+        onClose={() => setActiveSupercut(null)}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,14 @@
+{
+  "canvas": "#07070A",
+  "charcoal": "#101118",
+  "ink": "#F7F7F2",
+  "inkMuted": "#9CA3AF",
+  "inkDim": "#636878",
+  "volt": "#D9FF00",
+  "coral": "#FF4D1C",
+  "cyan": "#00E5FF",
+  "magenta": "#FF2A85",
+  "glassBorder": "rgba(255, 255, 255, 0.16)",
+  "glassSpecular": "rgba(255, 255, 255, 0.38)",
+  "glassSurface": "rgba(16, 17, 24, 0.76)"
+}

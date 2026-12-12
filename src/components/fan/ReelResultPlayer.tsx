@@ -1,0 +1,709 @@
+"use client";
+
+import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  ChevronDown,
+  Copy,
+  Download,
+  ExternalLink,
+  Eye,
+  Heart,
+  Maximize2,
+  MessageCircle,
+  Minimize2,
+  Music,
+  Pause,
+  Play,
+  RotateCcw,
+  Share2,
+  Ticket,
+  Volume2,
+  VolumeX,
+} from "lucide-react";
+import type { ClipJob } from "@/lib/schema";
+
+interface ReelResultPlayerProps {
+  job: ClipJob;
+  onReset: () => void;
+  onAudioSourceChange?: (el: HTMLMediaElement | null, playing: boolean) => void;
+  focusMode?: "full" | "watch-ab" | "safezone-share";
+  onOpenShare?: () => void;
+}
+
+export function ReelResultPlayer({
+  job,
+  onReset,
+  onAudioSourceChange,
+  focusMode = "full",
+  onOpenShare,
+}: ReelResultPlayerProps) {
+  const mainVideoRef = useRef<HTMLVideoElement | null>(null);
+  const rawAudioVideoRef = useRef<HTMLVideoElement | null>(null);
+  const videoStageRef = useRef<HTMLDivElement | null>(null);
+
+  const [audioMode, setAudioMode] = useState<"studio" | "raw">("studio");
+  const [safeZoneHud, setSafeZoneHud] = useState(
+    focusMode === "safezone-share"
+  );
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(job.meta?.duration_sec ?? 12);
+  const [captionCopied, setCaptionCopied] = useState(false);
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+
+  const peakStart = job.video_analysis.peak_start_sec ?? 0;
+
+  useEffect(() => {
+    setSafeZoneHud(focusMode === "safezone-share");
+  }, [focusMode]);
+
+  // Notify 3D SpatialStageCanvas of the currently audible media element for real-time Web Audio reactivity
+  useEffect(() => {
+    const activeEl =
+      audioMode === "raw" ? rawAudioVideoRef.current : mainVideoRef.current;
+    onAudioSourceChange?.(activeEl, isPlaying && !isMuted);
+  }, [audioMode, isMuted, isPlaying, onAudioSourceChange]);
+
+  useEffect(() => {
+    return () => {
+      onAudioSourceChange?.(null, false);
+    };
+  }, [onAudioSourceChange]);
+
+  useEffect(() => {
+    const onFsChange = () => {
+      const doc = document as Document & {
+        webkitFullscreenElement?: Element | null;
+      };
+      const nativeActive = Boolean(
+        doc.fullscreenElement || doc.webkitFullscreenElement
+      );
+      setIsFullscreen(nativeActive);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setIsFullscreen(false);
+    };
+    document.addEventListener("fullscreenchange", onFsChange);
+    document.addEventListener("webkitfullscreenchange", onFsChange);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", onFsChange);
+      document.removeEventListener("webkitfullscreenchange", onFsChange);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+
+  const handleToggleFullscreen = async () => {
+    const doc = document as Document & {
+      webkitExitFullscreen?: () => Promise<void> | void;
+      webkitFullscreenElement?: Element | null;
+    };
+
+    if (isFullscreen || doc.fullscreenElement || doc.webkitFullscreenElement) {
+      try {
+        if (doc.fullscreenElement && doc.exitFullscreen) {
+          await doc.exitFullscreen();
+        } else if (doc.webkitFullscreenElement && doc.webkitExitFullscreen) {
+          await doc.webkitExitFullscreen();
+        }
+      } catch {
+        // Ignore native exit errors
+      }
+      setIsFullscreen(false);
+      return;
+    }
+
+    setIsFullscreen(true);
+    const stage = videoStageRef.current as
+      | (HTMLDivElement & {
+          webkitRequestFullscreen?: () => Promise<void> | void;
+        })
+      | null;
+    try {
+      if (stage?.requestFullscreen) {
+        await stage.requestFullscreen();
+      } else if (stage?.webkitRequestFullscreen) {
+        await stage.webkitRequestFullscreen();
+      }
+    } catch {
+      // CSS viewport fullscreen remains active cleanly
+    }
+  };
+
+  useEffect(() => {
+    const main = mainVideoRef.current;
+    const raw = rawAudioVideoRef.current;
+    if (!main || !raw) return;
+
+    main.muted = isMuted || audioMode === "raw";
+    raw.muted = isMuted || audioMode === "studio";
+
+    const syncRawClock = () => {
+      if (!raw || !main) return;
+      const target = Math.max(0, peakStart + main.currentTime);
+      if (Math.abs(raw.currentTime - target) > 0.14) {
+        try {
+          raw.currentTime = target;
+        } catch {
+          // Metadata still loading
+        }
+      }
+    };
+
+    syncRawClock();
+    if (!main.paused) {
+      raw.play().catch(() => {});
+    }
+  }, [audioMode, isMuted, peakStart]);
+
+  const handleTogglePlay = async () => {
+    const main = mainVideoRef.current;
+    const raw = rawAudioVideoRef.current;
+    if (!main) return;
+    if (main.paused) {
+      try {
+        await main.play();
+        if (raw) {
+          raw.currentTime = Math.max(0, peakStart + main.currentTime);
+          raw.play().catch(() => {});
+        }
+        setIsPlaying(true);
+      } catch {
+        // Autoplay blocked
+      }
+    } else {
+      main.pause();
+      raw?.pause();
+      setIsPlaying(false);
+    }
+  };
+
+  const handleTimeUpdate = () => {
+    const main = mainVideoRef.current;
+    const raw = rawAudioVideoRef.current;
+    if (!main) return;
+    setCurrentTime(main.currentTime);
+    if (main.duration && Number.isFinite(main.duration)) {
+      setDuration(main.duration);
+    }
+    if (raw && !main.paused) {
+      const target = Math.max(0, peakStart + main.currentTime);
+      if (Math.abs(raw.currentTime - target) > 0.2) {
+        try {
+          raw.currentTime = target;
+        } catch {
+          // Ignore seek while buffering
+        }
+      }
+    }
+  };
+
+  const handleSeek = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const t = Number(e.target.value);
+    const main = mainVideoRef.current;
+    const raw = rawAudioVideoRef.current;
+    if (main) {
+      main.currentTime = t;
+      setCurrentTime(t);
+    }
+    if (raw) {
+      raw.currentTime = Math.max(0, peakStart + t);
+    }
+  };
+
+  const shareCaption = `${job.audio_match.artist} — "${job.audio_match.track_title}" live from ${job.meta?.stage_label ?? "Main Stage"} | Studio-synced with EncoreCut #LiveMusic #EncoreCut`;
+
+  const handleCopyCaption = async () => {
+    try {
+      await navigator.clipboard.writeText(shareCaption);
+      setCaptionCopied(true);
+      setTimeout(() => setCaptionCopied(false), 1800);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const handleNativeShare = async () => {
+    setShareStatus("Preparing video...");
+    try {
+      if (typeof navigator !== "undefined" && navigator.share) {
+        try {
+          const res = await fetch(job.outputs.rendered_reel_url);
+          const blob = await res.blob();
+          const file = new File([blob], `${job.job_id}-encorecut-reel.mp4`, {
+            type: "video/mp4",
+          });
+          if (navigator.canShare && navigator.canShare({ files: [file] })) {
+            await navigator.share({
+              title: `${job.audio_match.artist} — ${job.audio_match.track_title} | EncoreCut`,
+              text: shareCaption,
+              files: [file],
+            });
+            setShareStatus("Shared");
+            setTimeout(() => setShareStatus(null), 2500);
+            return;
+          }
+        } catch {
+          // Fall back to link share or direct download
+        }
+
+        await navigator.share({
+          title: `${job.audio_match.artist} — ${job.audio_match.track_title} | EncoreCut`,
+          text: shareCaption,
+          url: window.location.href,
+        });
+        setShareStatus("Link shared");
+        setTimeout(() => setShareStatus(null), 2500);
+        return;
+      }
+
+      const a = document.createElement("a");
+      a.href = job.outputs.rendered_reel_url;
+      a.download = `${job.job_id}-encorecut-reel.mp4`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setShareStatus("Download started");
+      setTimeout(() => setShareStatus(null), 2500);
+    } catch {
+      setShareStatus(null);
+    }
+  };
+
+  const needsReview = job.status === "needs_review";
+
+  const isStackedFocus = focusMode !== "full";
+
+  return (
+    <div
+      className={
+        isStackedFocus
+          ? "pointer-events-auto flex w-full flex-col items-center gap-4"
+          : "pointer-events-auto mx-auto flex w-full max-w-4xl flex-col items-center gap-5 lg:flex-row lg:items-center lg:justify-end lg:gap-8"
+      }
+    >
+      {/* Floating Liquid-Glass 9:16 Cinema Frame */}
+      <div className="flex w-full max-w-[310px] flex-col items-center">
+        {/* Reactive A/B Audio Audition Pill */}
+        <div className="glass-pill mb-2 grid w-full grid-cols-2 gap-1 rounded-full p-1">
+          <button
+            type="button"
+            onClick={() => setAudioMode("raw")}
+            className={`flex items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[10px] font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer ${
+              audioMode === "raw"
+                ? "bg-[#FF4D1C] text-[#07070A] shadow-[0_0_20px_-4px_rgba(255,77,28,0.65)]"
+                : "text-[#9CA3AF] hover:text-white"
+            }`}
+          >
+            <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
+              {[0.55, 1.0, 0.72, 0.9].map((h, idx) => (
+                <span
+                  key={idx}
+                  className={
+                    audioMode === "raw" && isPlaying ? "eq-live-bar" : ""
+                  }
+                  style={{
+                    width: "2.5px",
+                    height: `${Math.round(h * 11)}px`,
+                    borderRadius: "2px",
+                    backgroundColor:
+                      audioMode === "raw" ? "#07070A" : "#FF4D1C",
+                    animationDelay: `${idx * 0.09}s`,
+                    opacity: audioMode === "raw" ? 0.95 : 0.45,
+                  }}
+                />
+              ))}
+            </span>
+            <span>RAW MIC</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setAudioMode("studio")}
+            className={`flex items-center justify-center gap-1 rounded-full px-2 py-1.5 text-[10px] font-bold tracking-wide whitespace-nowrap transition-all cursor-pointer ${
+              audioMode === "studio"
+                ? "bg-[#D9FF00] text-[#07070A] shadow-[0_0_22px_-4px_rgba(217,255,0,0.6)]"
+                : "text-[#9CA3AF] hover:text-white"
+            }`}
+          >
+            <span className="flex h-3 items-end gap-[2px]" aria-hidden="true">
+              {[0.65, 0.95, 0.75, 1.0].map((h, idx) => (
+                <span
+                  key={idx}
+                  className={
+                    audioMode === "studio" && isPlaying ? "eq-live-bar" : ""
+                  }
+                  style={{
+                    width: "2.5px",
+                    height: `${Math.round(h * 11)}px`,
+                    borderRadius: "2px",
+                    backgroundColor:
+                      audioMode === "studio" ? "#07070A" : "#00E5FF",
+                    animationDelay: `${idx * 0.11}s`,
+                    opacity: audioMode === "studio" ? 0.95 : 0.5,
+                  }}
+                />
+              ))}
+            </span>
+            <span>
+              {job.meta?.audio_mode === "eq_master"
+                ? "EQ MASTERED"
+                : job.meta?.audio_mode === "replace"
+                  ? "STUDIO REPLACE"
+                  : "STUDIO MASTER"}
+            </span>
+          </button>
+        </div>
+
+        {/* 9:16 Video Stage (always bg-black object-contain in normal & fullscreen) */}
+        <div
+          ref={videoStageRef}
+          className={`encorecut-video-stage relative flex w-full items-center justify-center overflow-hidden rounded-[26px] border border-white/20 bg-black shadow-[0_32px_90px_-20px_rgba(0,0,0,0.95)] ${
+            isFullscreen
+              ? "encorecut-video-stage-fs"
+              : focusMode === "safezone-share"
+                ? "max-w-[195px]"
+                : focusMode === "watch-ab"
+                  ? "max-w-[210px]"
+                  : ""
+          }`}
+        >
+          <div className="encorecut-video-frame relative aspect-[9/16] w-full overflow-hidden bg-black">
+            <video
+              ref={mainVideoRef}
+              src={job.outputs.rendered_reel_url}
+              crossOrigin="anonymous"
+              playsInline
+              loop
+              preload="auto"
+              onTimeUpdate={handleTimeUpdate}
+              onPlay={() => {
+                setIsPlaying(true);
+                const raw = rawAudioVideoRef.current;
+                if (raw && mainVideoRef.current) {
+                  raw.currentTime = Math.max(
+                    0,
+                    peakStart + mainVideoRef.current.currentTime
+                  );
+                  raw.play().catch(() => {});
+                }
+              }}
+              onPause={() => {
+                setIsPlaying(false);
+                rawAudioVideoRef.current?.pause();
+              }}
+              onClick={handleTogglePlay}
+              className="h-full w-full cursor-pointer bg-black object-contain"
+            />
+
+            <video
+              ref={rawAudioVideoRef}
+              src={job.outputs.raw_video_url}
+              crossOrigin="anonymous"
+              playsInline
+              loop
+              muted={isMuted || audioMode === "studio"}
+              preload="metadata"
+              className="hidden"
+            />
+
+            {/* Cross-Platform Safe-Zone Overlay */}
+            {safeZoneHud && (
+              <div className="pointer-events-none absolute inset-0 z-10">
+                <div
+                  style={{ height: "8.33%" }}
+                  className="flex items-center justify-center border-b border-dashed border-[#FF4D1C] bg-[#FF4D1C]/22 px-2 text-center font-mono-tech text-[9px] font-bold text-white"
+                >
+                  TOP SAFE MARGIN 160px
+                </div>
+                <div style={{ height: "70.84%" }} className="flex w-full">
+                  <div
+                    style={{ width: "6.48%" }}
+                    className="border-r border-dashed border-[#FF4D1C] bg-[#FF4D1C]/18"
+                  />
+                  <div className="relative flex-1 border-2 border-dashed border-[#D9FF00]/90">
+                    <span className="absolute right-1.5 bottom-1.5 rounded bg-black/85 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold text-[#D9FF00]">
+                      SAFE BOX 870×1360
+                    </span>
+                  </div>
+                  <div
+                    style={{ width: "12.96%" }}
+                    className="flex flex-col items-center justify-end gap-4 border-l border-dashed border-[#FF4D1C] bg-[#FF4D1C]/22 pb-4 text-white/80"
+                  >
+                    <Heart className="h-4 w-4" />
+                    <MessageCircle className="h-4 w-4" />
+                    <Share2 className="h-4 w-4" />
+                    <Music className="h-4 w-4" />
+                  </div>
+                </div>
+                <div
+                  style={{ height: "20.83%" }}
+                  className="flex flex-col justify-between border-t border-dashed border-[#FF4D1C] bg-[#FF4D1C]/22 p-2 font-mono-tech text-[9px] font-bold text-white"
+                >
+                  <span>BOTTOM SAFE MARGIN 400px</span>
+                </div>
+              </div>
+            )}
+
+            {!isPlaying && (
+              <button
+                type="button"
+                onClick={handleTogglePlay}
+                className="absolute inset-0 z-10 flex items-center justify-center bg-black/20 transition hover:bg-black/10 cursor-pointer"
+                aria-label="Play 9:16 Concert Reel"
+              >
+                <div className="glass-overlay-pill flex h-16 w-16 items-center justify-center rounded-full text-[#D9FF00] transition-transform hover:scale-105">
+                  <Play className="ml-0.5 h-7 w-7 fill-current" />
+                </div>
+              </button>
+            )}
+          </div>
+
+          {isFullscreen && (
+            <button
+              type="button"
+              onClick={handleToggleFullscreen}
+              className="glass-overlay-pill absolute top-4 right-4 z-30 flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-white hover:bg-white/20 cursor-pointer"
+              aria-label="Exit Fullscreen"
+            >
+              <Minimize2 className="pointer-events-none h-4 w-4" />
+              Exit Fullscreen
+            </button>
+          )}
+        </div>
+
+        {/* Compact Floating Transport Pill */}
+        <div className="glass-pill mt-2.5 flex w-full items-center gap-2.5 rounded-full px-3.5 py-2">
+          <button
+            type="button"
+            onClick={handleTogglePlay}
+            className="text-[#F7F7F2] hover:text-[#D9FF00] cursor-pointer"
+            aria-label={isPlaying ? "Pause" : "Play"}
+          >
+            {isPlaying ? (
+              <Pause className="h-4 w-4" />
+            ) : (
+              <Play className="h-4 w-4" />
+            )}
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={duration || 12}
+            step={0.05}
+            value={currentTime}
+            onChange={handleSeek}
+            className="h-1 min-w-0 flex-1 accent-[#D9FF00] cursor-pointer"
+          />
+          <span className="font-mono-tech text-[11px] text-[#9CA3AF]">
+            {currentTime.toFixed(1)}s / {duration.toFixed(1)}s
+          </span>
+          <button
+            type="button"
+            onClick={() => setIsMuted((m) => !m)}
+            className="text-[#9CA3AF] hover:text-white cursor-pointer"
+            aria-label={isMuted ? "Unmute" : "Mute"}
+          >
+            {isMuted ? (
+              <VolumeX className="h-4 w-4 text-[#FF4D1C]" />
+            ) : (
+              <Volume2 className="h-4 w-4" />
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSafeZoneHud((v) => !v)}
+            className={`cursor-pointer transition-colors ${
+              safeZoneHud ? "text-[#D9FF00]" : "text-[#9CA3AF] hover:text-white"
+            }`}
+            aria-label="Toggle TikTok / Reels Safe-Zone Guide"
+            title="Safe-Zone Guide"
+          >
+            <Eye className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            className="text-[#9CA3AF] hover:text-[#D9FF00] cursor-pointer"
+            aria-label={isFullscreen ? "Exit Fullscreen" : "Enter Fullscreen"}
+            title="Fullscreen"
+          >
+            {isFullscreen ? (
+              <Minimize2 className="pointer-events-none h-4 w-4 text-[#D9FF00]" />
+            ) : (
+              <Maximize2 className="pointer-events-none h-4 w-4" />
+            )}
+          </button>
+        </div>
+      </div>
+
+      {/* Minimal Focused Actions Panel */}
+      {focusMode === "watch-ab" ? (
+        <div className="w-full space-y-2.5">
+          <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
+            <div className="min-w-0">
+              <div className="font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#D9FF00]">
+                {needsReview ? "Pending Review" : "9:16 Master Ready"}
+              </div>
+              <div className="truncate text-sm font-bold text-[#F7F7F2]">
+                {job.audio_match.artist} — {job.audio_match.track_title}
+              </div>
+            </div>
+            <div className="flex shrink-0 items-center gap-1.5">
+              {onOpenShare && (
+                <button
+                  type="button"
+                  onClick={onOpenShare}
+                  className="liquid-cta inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase cursor-pointer"
+                >
+                  <Share2 className="h-3 w-3" />
+                  Share
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onReset}
+                className="glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-semibold text-[#9CA3AF] hover:text-white cursor-pointer"
+                title="Capture another clip"
+              >
+                <RotateCcw className="h-3 w-3" />
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : (
+        <div
+          className={`w-full space-y-4 ${
+            isStackedFocus ? "" : "glass-panel max-w-sm p-6"
+          }`}
+        >
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="font-mono-tech text-[10px] font-bold tracking-[0.22em] uppercase text-[#00E5FF]">
+                {safeZoneHud
+                  ? "870×1360 Safe-Zone HUD Active"
+                  : needsReview
+                    ? "Pending Approval"
+                    : "9:16 Export Ready"}
+              </div>
+              <h2 className="mt-0.5 truncate text-xl font-bold uppercase tracking-tight text-[#F7F7F2]">
+                {job.audio_match.artist}
+              </h2>
+              <p className="truncate text-xs text-[#9CA3AF]">
+                {job.audio_match.track_title} •{" "}
+                {job.meta?.stage_label ?? job.fan.stage_qr}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSafeZoneHud((v) => !v)}
+              className={`inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold transition-colors cursor-pointer ${
+                safeZoneHud
+                  ? "bg-[#D9FF00] text-[#07070A]"
+                  : "glass-pill text-[#9CA3AF] hover:text-white"
+              }`}
+            >
+              <Eye className="h-3 w-3" />
+              {safeZoneHud ? "HUD On" : "HUD Off"}
+            </button>
+          </div>
+
+          <div className="grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={handleNativeShare}
+              className="liquid-cta flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold uppercase cursor-pointer"
+            >
+              <Share2 className="h-3.5 w-3.5" />
+              Share Reel
+            </button>
+            <a
+              href={job.outputs.rendered_reel_url}
+              download={`${job.job_id}-encorecut-reel.mp4`}
+              className="glass-pill flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold text-[#F7F7F2] hover:bg-white/15"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download MP4
+            </a>
+          </div>
+
+          {shareStatus && (
+            <p className="text-center font-mono-tech text-[11px] text-[#D9FF00]">
+              {shareStatus}
+            </p>
+          )}
+
+          {/* Audio Chain, Caption & Links */}
+          <div className="glass-inset space-y-2.5 p-3.5 text-xs">
+            <div className="flex items-center justify-between text-[#9CA3AF]">
+              <span>Audio Mode</span>
+              <span className="font-mono-tech font-semibold text-[#D9FF00]">
+                {job.meta?.audio_mode === "eq_master"
+                  ? "EQ Master Original"
+                  : job.meta?.crowd_bed_pct && job.meta.crowd_bed_pct > 0
+                    ? `Studio + ${job.meta.crowd_bed_pct}% Crowd`
+                    : "100% Studio Replace"}
+              </span>
+            </div>
+            <div className="flex items-center justify-between text-[#9CA3AF]">
+              <span>Score / Sync Lock</span>
+              <span className="font-mono-tech text-[#F7F7F2]">
+                {job.video_analysis.viral_score} • +
+                {job.audio_match.sync_offset_sec.toFixed(1)}s
+              </span>
+            </div>
+            <div className="font-mono-tech truncate text-[10px] text-[#00E5FF]">
+              {job.meta?.mastering_chain ??
+                "highpass+acompressor+loudnorm+alimiter"}
+            </div>
+
+            <div className="flex items-center gap-2 pt-1">
+              <button
+                type="button"
+                onClick={handleCopyCaption}
+                className="glass-pill inline-flex flex-1 items-center justify-center gap-1.5 rounded-full px-3 py-1.5 text-[11px] font-semibold text-[#D9FF00] cursor-pointer"
+              >
+                {captionCopied ? (
+                  <>
+                    <Check className="h-3 w-3" /> Copied
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3" /> Copy Caption
+                  </>
+                )}
+              </button>
+              <a
+                href={
+                  job.meta?.stream_url ??
+                  `https://www.deezer.com/search/${encodeURIComponent(job.audio_match.artist)}`
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#F7F7F2]"
+              >
+                <Music className="h-3 w-3 text-[#00E5FF]" />
+                Stream
+                <ExternalLink className="h-2.5 w-2.5 opacity-60" />
+              </a>
+              <a
+                href={
+                  job.meta?.ticket_url ??
+                  "https://www.deezer.com/en/channels/live"
+                }
+                target="_blank"
+                rel="noopener noreferrer"
+                className="glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#F7F7F2]"
+              >
+                <Ticket className="h-3 w-3 text-[#FF4D1C]" />
+                Live
+              </a>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

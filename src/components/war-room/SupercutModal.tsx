@@ -1,0 +1,74 @@
+"use client";
+
+import { Download, Layers, X } from "lucide-react";
+import type { SupercutRecord } from "@/lib/schema";
+
+interface SupercutModalProps {
+  supercut: SupercutRecord | null;
+  onClose: () => void;
+}
+
+export function SupercutModal({ supercut, onClose }: SupercutModalProps) {
+  if (!supercut) return null;
+
+  return (
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label="Multi-Angle Supercut"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
+    >
+      <div className="glass-modal w-full max-w-lg rounded-3xl p-6">
+        <div className="flex items-center justify-between pb-4">
+          <div className="flex items-center gap-2.5">
+            <Layers className="h-4 w-4 text-[#7DD3FC]" />
+            <div>
+              <div className="text-[10px] font-semibold tracking-[0.2em] uppercase text-[#7DD3FC]">
+                Official Multi-Angle Edit
+              </div>
+              <div className="text-base font-bold text-[#F5F7FB]">
+                {supercut.artist} — {supercut.track_title}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="glass-pill rounded-full p-2 text-[#9AA3B2] hover:text-[#F5F7FB] transition-colors cursor-pointer"
+            aria-label="Close Supercut Modal"
+          >
+            <X className="pointer-events-none h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col items-center gap-5">
+          <div className="aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-2xl border border-white/14 bg-black">
+            <video
+              src={supercut.rendered_url}
+              controls
+              autoPlay
+              playsInline
+              loop
+              className="h-full w-full bg-black object-contain"
+            />
+          </div>
+
+          <div className="flex w-full flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+            <div className="font-mono-tech text-xs text-[#9AA3B2]">
+              {supercut.source_job_ids.length} fan angles •{" "}
+              {supercut.duration_sec.toFixed(1)}s HD
+            </div>
+            <a
+              href={supercut.rendered_url}
+              download={`${supercut.supercut_id}.mp4`}
+              className="inline-flex items-center gap-2 rounded-full bg-[#F5F7FB] px-5 py-2.5 text-xs font-semibold text-[#090B10] hover:bg-white transition-colors"
+            >
+              <Download className="h-3.5 w-3.5" />
+              Download Supercut MP4
+            </a>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

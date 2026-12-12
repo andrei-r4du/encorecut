@@ -1,0 +1,147 @@
+import fs from "node:fs";
+import path from "node:path";
+import crypto from "node:crypto";
+import {
+  ArtistSettingSchema,
+  ClipJobSchema,
+  SupercutRecordSchema,
+  type ArtistSetting,
+  type ClipJob,
+  type SupercutRecord,
+} from "@/lib/schema";
+import { loadStageTimetable } from "@/lib/timetable";
+
+const RUNTIME_DIR = path.join(process.cwd(), "data", "runtime");
+const JOBS_FILE = path.join(RUNTIME_DIR, "jobs.json");
+const ARTISTS_FILE = path.join(RUNTIME_DIR, "artist-settings.json");
+const SUPERCUTS_FILE = path.join(RUNTIME_DIR, "supercuts.json");
+
+function ensureRuntimeDir(): void {
+  fs.mkdirSync(RUNTIME_DIR, { recursive: true });
+}
+
+function writeJsonAtomic(filePath: string, data: unknown): void {
+  ensureRuntimeDir();
+  const tmpFile = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
+  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+  fs.renameSync(tmpFile, filePath);
+}
+
+function readJsonSafe<T>(filePath: string, fallback: T): T {
+  try {
+    if (!fs.existsSync(filePath)) return fallback;
+    const content = fs.readFileSync(filePath, "utf-8");
+    return JSON.parse(content) as T;
+  } catch {
+    return fallback;
+  }
+}
+
+export function readLocalJobs(): ClipJob[] {
+  const raw = readJsonSafe<unknown[]>(JOBS_FILE, []);
+  const parsed: ClipJob[] = [];
+  for (const item of raw) {
+    const res = ClipJobSchema.safeParse(item);
+    if (res.success) parsed.push(res.data);
+  }
+  return parsed.sort((a, b) => {
+    const ta = a.meta?.created_at ?? "";
+    const tb = b.meta?.created_at ?? "";
+    return tb.localeCompare(ta);
+  });
+}
+
+export function getLocalJob(jobId: string): ClipJob | null {
+  return readLocalJobs().find((j) => j.job_id === jobId) ?? null;
+}
+
+export function upsertLocalJob(job: ClipJob): ClipJob {
+  const validated = ClipJobSchema.parse(job);
+  const existing = readLocalJobs();
+  const idx = existing.findIndex((j) => j.job_id === validated.job_id);
+  if (idx >= 0) {
+    existing[idx] = validated;
+  } else {
+    existing.unshift(validated);
+  }
+  writeJsonAtomic(JOBS_FILE, existing);
+  return validated;
+}
+
+export function readLocalArtistSettings(): ArtistSetting[] {
+  const tt = loadStageTimetable();
+  const defaults: ArtistSetting[] = tt.slots.map((slot) => ({
+    artist: slot.artist,
+    manual_review_required: slot.manual_review_required,
+    default_stage_qr: slot.stage_qr,
+    updated_at: "2027-07-07T00:00:00.000Z",
+  }));
+
+  const stored = readJsonSafe<unknown[]>(ARTISTS_FILE, []);
+  if (stored.length === 0) {
+    writeJsonAtomic(ARTISTS_FILE, defaults);
+    return defaults;
+  }
+
+  const parsed: ArtistSetting[] = [];
+  for (const item of stored) {
+    const res = ArtistSettingSchema.safeParse(item);
+    if (res.success) parsed.push(res.data);
+  }
+
+  // Ensure any new artists from timetable are present
+  for (const def of defaults) {
+    if (!parsed.some((p) => p.artist.toLowerCase() === def.artist.toLowerCase())) {
+      parsed.push(def);
+    }
+  }
+  return parsed;
+}
+
+export function updateLocalArtistSetting(
+  artist: string,
+  manualReviewRequired: boolean
+): ArtistSetting {
+  const list = readLocalArtistSettings();
+  const now = new Date().toISOString();
+  const idx = list.findIndex(
+    (a) => a.artist.toLowerCase() === artist.trim().toLowerCase()
+  );
+  let updated: ArtistSetting;
+  if (idx >= 0) {
+    updated = {
+      ...list[idx],
+      manual_review_required: manualReviewRequired,
+      updated_at: now,
+    };
+    list[idx] = updated;
+  } else {
+    updated = {
+      artist: artist.trim(),
+      manual_review_required: manualReviewRequired,
+      default_stage_qr: "main_stage",
+      updated_at: now,
+    };
+    list.push(updated);
+  }
+  writeJsonAtomic(ARTISTS_FILE, list);
+  return updated;
+}
+
+export function readLocalSupercuts(): SupercutRecord[] {
+  const raw = readJsonSafe<unknown[]>(SUPERCUTS_FILE, []);
+  const parsed: SupercutRecord[] = [];
+  for (const item of raw) {
+    const res = SupercutRecordSchema.safeParse(item);
+    if (res.success) parsed.push(res.data);
+  }
+  return parsed.sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+export function insertLocalSupercut(record: SupercutRecord): SupercutRecord {
+  const validated = SupercutRecordSchema.parse(record);
+  const list = readLocalSupercuts();
+  list.unshift(validated);
+  writeJsonAtomic(SUPERCUTS_FILE, list);
+  return validated;
+}

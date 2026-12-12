@@ -1,0 +1,140 @@
+import type { ArtistSetting, ClipJob, SupercutRecord } from "@/lib/schema";
+import { emitWarRoomEvent } from "./events";
+import {
+  getLocalJob,
+  insertLocalSupercut,
+  readLocalArtistSettings,
+  readLocalJobs,
+  readLocalSupercuts,
+  updateLocalArtistSetting,
+  upsertLocalJob,
+} from "./local-store";
+import {
+  getSupabaseJob,
+  insertSupabaseSupercut,
+  isSupabaseConfigured,
+  readSupabaseArtistSettings,
+  readSupabaseJobs,
+  readSupabaseSupercuts,
+  upsertSupabaseArtistSetting,
+  upsertSupabaseJob,
+} from "./supabase-store";
+
+export function getStoreMode(): "supabase" | "local_sse" {
+  return isSupabaseConfigured() ? "supabase" : "local_sse";
+}
+
+export async function listClipJobs(): Promise<ClipJob[]> {
+  if (isSupabaseConfigured()) {
+    try {
+      const remote = await readSupabaseJobs();
+      if (remote.length > 0) return remote;
+    } catch {
+      // Fallback to local runtime store if remote table not initialized yet
+    }
+  }
+  return readLocalJobs();
+}
+
+export async function getClipJob(jobId: string): Promise<ClipJob | null> {
+  if (isSupabaseConfigured()) {
+    try {
+      const remote = await getSupabaseJob(jobId);
+      if (remote) return remote;
+    } catch {
+      // Fall through to local
+    }
+  }
+  return getLocalJob(jobId);
+}
+
+export async function createClipJob(job: ClipJob): Promise<ClipJob> {
+  const saved = upsertLocalJob(job);
+  if (isSupabaseConfigured()) {
+    try {
+      await upsertSupabaseJob(saved);
+    } catch {
+      // Local write succeeded; continue resiliently
+    }
+  }
+  emitWarRoomEvent({ type: "job:insert", payload: saved });
+  return saved;
+}
+
+export async function updateClipJob(job: ClipJob): Promise<ClipJob> {
+  const saved = upsertLocalJob(job);
+  if (isSupabaseConfigured()) {
+    try {
+      await upsertSupabaseJob(saved);
+    } catch {
+      // Local write succeeded
+    }
+  }
+  emitWarRoomEvent({ type: "job:update", payload: saved });
+  return saved;
+}
+
+export async function listArtistSettings(): Promise<ArtistSetting[]> {
+  if (isSupabaseConfigured()) {
+    try {
+      const remote = await readSupabaseArtistSettings();
+      if (remote.length > 0) return remote;
+    } catch {
+      // Fall through
+    }
+  }
+  return readLocalArtistSettings();
+}
+
+export async function isArtistManualReviewRequired(
+  artist: string
+): Promise<boolean> {
+  const list = await listArtistSettings();
+  const match = list.find(
+    (a) => a.artist.toLowerCase() === artist.trim().toLowerCase()
+  );
+  return match?.manual_review_required ?? false;
+}
+
+export async function setArtistManualReview(
+  artist: string,
+  manualReviewRequired: boolean
+): Promise<ArtistSetting> {
+  const updated = updateLocalArtistSetting(artist, manualReviewRequired);
+  if (isSupabaseConfigured()) {
+    try {
+      await upsertSupabaseArtistSetting(updated);
+    } catch {
+      // Local write succeeded
+    }
+  }
+  emitWarRoomEvent({ type: "artist:update", payload: updated });
+  return updated;
+}
+
+export async function listSupercuts(): Promise<SupercutRecord[]> {
+  if (isSupabaseConfigured()) {
+    try {
+      const remote = await readSupabaseSupercuts();
+      if (remote.length > 0) return remote;
+    } catch {
+      // Fall through
+    }
+  }
+  return readLocalSupercuts();
+}
+
+export async function saveSupercut(
+  record: SupercutRecord
+): Promise<SupercutRecord> {
+  const saved = insertLocalSupercut(record);
+  if (isSupabaseConfigured()) {
+    try {
+      await insertSupabaseSupercut(saved);
+    } catch {
+      // Local write succeeded
+    }
+  }
+  emitWarRoomEvent({ type: "supercut:created", payload: saved });
+  return saved;
+}
