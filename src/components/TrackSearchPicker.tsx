@@ -20,6 +20,7 @@ interface TrackSearchPickerProps {
   onSelect: (track: SelectedCatalogTrack | null) => void;
   placeholder?: string;
   compact?: boolean;
+  hideSelectedBanner?: boolean;
 }
 
 export function TrackSearchPicker({
@@ -27,6 +28,7 @@ export function TrackSearchPicker({
   onSelect,
   placeholder = "Search any song or artist (e.g. The Weeknd - Blinding Lights)...",
   compact = false,
+  hideSelectedBanner = false,
 }: TrackSearchPickerProps) {
   const [query, setQuery] = useState("");
   const [searching, setSearching] = useState(false);
@@ -63,7 +65,7 @@ export function TrackSearchPicker({
   return (
     <div className="space-y-2.5">
       {/* Selected Override Pill */}
-      {selectedTrack && (
+      {selectedTrack && !hideSelectedBanner && (
         <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#D9FF00]/55 bg-[#D9FF00]/10 px-3.5 py-2">
           <div className="flex items-center gap-2.5 min-w-0">
             {selectedTrack.album_cover_medium ? (
@@ -119,7 +121,7 @@ export function TrackSearchPicker({
             placeholder={placeholder}
             aria-label="Search any song or artist"
             className={`w-full rounded-full border border-white/12 bg-black/40 pr-3 pl-9 text-[#F7F8FC] placeholder-[#667085] focus:border-[#7DD3FC] focus:outline-none ${
-              compact ? "py-1.5 text-xs" : "py-2 text-xs"
+              compact ? "py-1.5 text-[16px] sm:text-xs" : "py-2 text-[16px] sm:text-xs"
             }`}
           />
         </div>

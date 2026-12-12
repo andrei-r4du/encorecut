@@ -177,17 +177,23 @@ const GENERIC_MEDIA_WORDS = new Set([
   "vid",
   "video",
   "clip",
+  "clips",
   "concert",
   "raw",
   "live",
   "phone",
   "capture",
   "recording",
+  "record",
+  "rec",
   "test",
+  "testing",
   "sample",
   "custom",
   "reel",
+  "reels",
   "upload",
+  "uploaded",
   "screen",
   "pxl",
   "dcim",
@@ -196,7 +202,69 @@ const GENERIC_MEDIA_WORDS = new Set([
   "mp3",
   "wav",
   "webm",
+  "short",
+  "silent",
+  "silence",
+  "mute",
+  "muted",
+  "noaudio",
+  "audio",
+  "sound",
+  "vertical",
+  "portrait",
+  "landscape",
+  "horizontal",
+  "trim",
+  "trimmed",
+  "cut",
+  "edit",
+  "edited",
+  "export",
+  "exported",
+  "final",
+  "draft",
+  "demo",
+  "temp",
+  "tmp",
+  "untitled",
+  "unnamed",
+  "new",
+  "file",
+  "media",
+  "camera",
+  "cam",
+  "mobile",
+  "iphone",
+  "android",
+  "whatsapp",
+  "tiktok",
+  "instagram",
+  "story",
+  "stories",
+  "hd",
+  "uhd",
+  "fhd",
+  "4k",
+  "1080p",
+  "720p",
+  "fps",
+  "sec",
+  "crowd",
+  "stage",
+  "festival",
 ]);
+
+function hasMeaningfulTrackWord(text: string): boolean {
+  return text
+    .replace(/[-_]+/g, " ")
+    .split(/\s+/)
+    .some(
+      (t) =>
+        t.length >= 2 &&
+        !/^\d+$/.test(t) &&
+        !GENERIC_MEDIA_WORDS.has(t.toLowerCase())
+    );
+}
 
 /**
  * Parses clean artist / track hints from a filename such as
@@ -212,8 +280,12 @@ export function parseFilenameTrackHint(
     .trim();
   if (!base) return null;
 
-  // Reject purely generic camera filenames like IMG_4821, PXL_20270708_211022, clip_9f2a1
-  if (/^(img|vid|mov|pxl|dcim|clip|video|concert|custom|test)[-_.\s\da-f]*$/i.test(base)) {
+  // Reject purely generic camera/test filenames like IMG_4821, MOV_0042, PXL_20270708_211022, clip_9f2a1, short-silent
+  if (
+    /^(img|vid|mov|pxl|dcim|clip|video|concert|custom|test|upload|raw|short|silent)[-_.\s\da-f]*$/i.test(
+      base
+    )
+  ) {
     return null;
   }
 
@@ -229,7 +301,12 @@ export function parseFilenameTrackHint(
   if (dashSplit.length >= 2) {
     const artist = cleanPart(dashSplit[0]);
     const trackTitle = cleanPart(dashSplit.slice(1).join(" "));
-    if (artist.length >= 2 && trackTitle.length >= 2) {
+    if (
+      artist.length >= 2 &&
+      trackTitle.length >= 2 &&
+      hasMeaningfulTrackWord(artist) &&
+      hasMeaningfulTrackWord(trackTitle)
+    ) {
       return {
         artist,
         trackTitle,
@@ -336,11 +413,13 @@ export async function extractContainerTrackHints(
           source: "container_metadata",
         };
       }
-      return {
-        trackTitle: title,
-        query: artist ? `${artist} ${title}` : title,
-        source: "container_metadata",
-      };
+      if (artist || hasMeaningfulTrackWord(title)) {
+        return {
+          trackTitle: title,
+          query: artist ? `${artist} ${title}` : title,
+          source: "container_metadata",
+        };
+      }
     }
   }
 
@@ -661,10 +740,10 @@ async function tryDeepgramTimetableMatch(
   }
 }
 
-async function estimateAcousticOffset(
+async function estimateAcousticOffsetAndLevel(
   samplePath: string,
   defaultOffset: number
-): Promise<number> {
+): Promise<{ offsetSec: number; isSilent: boolean }> {
   try {
     const { stderr } = await runFfmpegCommand(
       [
@@ -682,7 +761,9 @@ async function estimateAcousticOffset(
     const matches = Array.from(
       stderr.matchAll(/lavfi\.astats\.Overall\.RMS_level=(-?\d+(?:\.\d+)?)/g)
     );
-    if (matches.length === 0) return defaultOffset;
+    if (matches.length === 0) {
+      return { offsetSec: defaultOffset, isSilent: true };
+    }
 
     let maxIdx = 0;
     let maxDb = -120;
@@ -693,10 +774,14 @@ async function estimateAcousticOffset(
         maxIdx = i;
       }
     }
+    const isSilent = maxDb <= -55;
     const nudge = ((maxIdx % 5) - 2) * 0.1;
-    return Number(Math.max(0.5, defaultOffset + nudge).toFixed(2));
+    return {
+      offsetSec: Number(Math.max(0.5, defaultOffset + nudge).toFixed(2)),
+      isSilent,
+    };
   } catch {
-    return defaultOffset;
+    return { offsetSec: defaultOffset, isSilent: false };
   }
 }
 
@@ -1095,10 +1180,14 @@ export async function runAudioMatch(params: {
 
   let samplePath: string | null = null;
   try {
-    samplePath = await extractLightweightSample(rawVideoPath);
+    try {
+      samplePath = await extractLightweightSample(rawVideoPath);
+    } catch {
+      samplePath = null;
+    }
 
     // 1. Optional ACRCloud audio fingerprinting (when env keys exist)
-    const acrHit = await tryAcrCloudIdentify(samplePath);
+    const acrHit = samplePath ? await tryAcrCloudIdentify(samplePath) : null;
     if (acrHit && !shouldTriggerHybridFallback(acrHit.confidence)) {
       const matchedSlot = getSlotByArtist(acrHit.artist) ?? fallbackSlot;
       const preview = await resolveStudioPreview(
@@ -1127,7 +1216,7 @@ export async function runAudioMatch(params: {
     }
 
     // 1b. Optional AudD audio fingerprinting (when AUDD_API_TOKEN is configured)
-    const auddHit = await tryAudDIdentify(samplePath);
+    const auddHit = samplePath ? await tryAudDIdentify(samplePath) : null;
     if (auddHit && !shouldTriggerHybridFallback(auddHit.confidence)) {
       const matchedSlot = getSlotByArtist(auddHit.artist) ?? fallbackSlot;
       const preview = await resolveStudioPreview(
@@ -1186,7 +1275,9 @@ export async function runAudioMatch(params: {
           }
         );
 
-        const offsetSec = await estimateAcousticOffset(samplePath, 2.0);
+        const offsetSec = samplePath
+          ? (await estimateAcousticOffsetAndLevel(samplePath, 2.0)).offsetSec
+          : 2.0;
         return {
           artist: topMatch?.artist && !hint.artist ? topMatch.artist : detectedArtist,
           track_title:
@@ -1218,7 +1309,9 @@ export async function runAudioMatch(params: {
     }
 
     // 3. Hybrid Confidence Gate (<0.70 or unconfigured): Optional Deepgram Nova-3 + Timetable
-    const dgHit = await tryDeepgramTimetableMatch(samplePath, stageQr);
+    const dgHit = samplePath
+      ? await tryDeepgramTimetableMatch(samplePath, stageQr)
+      : null;
     if (dgHit) {
       const preview = await resolveStudioPreview(
         dgHit.artist,
@@ -1246,12 +1339,16 @@ export async function runAudioMatch(params: {
     }
 
     // 4. Deterministic Stage-QR Timetable + Acoustic Envelope Offset Matching
-    const offsetSec = sampleSlotId
-      ? fallbackSlot.default_sync_offset_sec
-      : await estimateAcousticOffset(
+    const acoustic = samplePath
+      ? await estimateAcousticOffsetAndLevel(
           samplePath,
           fallbackSlot.default_sync_offset_sec
-        );
+        )
+      : { offsetSec: fallbackSlot.default_sync_offset_sec, isSilent: true };
+
+    const offsetSec = sampleSlotId
+      ? fallbackSlot.default_sync_offset_sec
+      : acoustic.offsetSec;
 
     const preview = await resolveStudioPreview(
       fallbackSlot.artist,
@@ -1259,9 +1356,21 @@ export async function runAudioMatch(params: {
       fallbackSlot
     );
 
-    const confidence = acrHit
-      ? Math.max(0.64, Math.min(0.89, acrHit.confidence))
-      : 0.88;
+    // Seeded sample clips explicitly belong to the selected timetable slot.
+    // Unlabelled or silent user uploads with no audio match, container tags, or song filename cues
+    // fall back to the active stage timetable track with low confidence (< 0.65).
+    let confidence: number;
+    if (sampleSlotId) {
+      confidence = acrHit
+        ? Math.max(0.64, Math.min(0.89, acrHit.confidence))
+        : 0.88;
+    } else if (acoustic.isSilent) {
+      confidence = 0.42;
+    } else if (acrHit) {
+      confidence = Math.max(0.45, Math.min(0.62, acrHit.confidence));
+    } else {
+      confidence = 0.58;
+    }
 
     return {
       artist: fallbackSlot.artist,

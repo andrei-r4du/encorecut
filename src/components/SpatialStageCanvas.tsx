@@ -571,13 +571,16 @@ export function SpatialStageCanvas({
     // 60fps Audio-Reactive Animation Loop
     // -------------------------------------------------------------------------
     let rafId = 0;
-    const clock = new THREE.Clock();
+    let lastFrameMs = performance.now();
+    let elapsed = 0;
     const posAttr = coreGeo.attributes.position;
 
     const animate = () => {
       rafId = requestAnimationFrame(animate);
-      const dt = Math.min(0.05, clock.getDelta());
-      const elapsed = clock.elapsedTime;
+      const nowMs = performance.now();
+      const dt = Math.min(0.05, Math.max(0, (nowMs - lastFrameMs) / 1000));
+      lastFrameMs = nowMs;
+      elapsed += dt;
       const cur = stateRef.current;
 
       rebuildSatellites(cur.nodes);

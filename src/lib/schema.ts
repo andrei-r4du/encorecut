@@ -36,7 +36,7 @@ export const KineticCaptionSchema = z.object({
 });
 
 export const FanSchema = z.object({
-  contact: z.string().min(1),
+  contact: z.string(),
   channel: FanChannelSchema,
   ugc_consent: z.boolean(),
   stage_qr: z.string().min(1),

@@ -160,13 +160,6 @@ export async function POST(req: NextRequest) {
       overrideStreamUrl = body.override_stream_url?.trim() || undefined;
     }
 
-    if (!contact) {
-      return NextResponse.json(
-        { error: "Fan contact (WhatsApp, SMS, or Email) is required." },
-        { status: 400 }
-      );
-    }
-
     if (!ugcConsent) {
       return NextResponse.json(
         {

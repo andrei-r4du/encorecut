@@ -279,6 +279,24 @@ float ridgedFbm(vec3 p) {
   }
   return value;
 }
+
+float fbm3(vec3 p) {
+  float value = 0.0;
+  float amp = 0.55;
+  float freq = 1.0;
+  for (int i = 0; i < 3; i++) {
+    value += amp * snoise(p * freq);
+    freq *= 2.02;
+    amp *= 0.48;
+  }
+  return value;
+}
+
+float ridged2(vec3 p) {
+  float n1 = 1.0 - abs(snoise(p));
+  float n2 = 1.0 - abs(snoise(p * 2.05));
+  return 0.62 * n1 * n1 + 0.38 * n2 * n2;
+}
 `;
 
 // --- DEEP SPACE VOLUMETRIC NEBULA SKY DOME ---
@@ -447,25 +465,25 @@ varying vec3 vModelCol2;
 float sampleElevation(vec3 p) {
   if (uStyle < 0.5) {
     // 0: Volcanic obsidian tectonic continents & basalt plateaus
-    float macro = fbm(p * 1.75);
-    float ridge = ridgedFbm(p * 2.9 + vec3(macro * 0.55));
+    float macro = fbm3(p * 1.75);
+    float ridge = ridged2(p * 2.7 + vec3(macro * 0.45));
     return macro * 0.62 + ridge * 0.38;
   } else if (uStyle < 1.5) {
     // 1: Oceanic liquid-cyan world with smooth continental shelves & swells
-    float shelf = fbm(p * 1.85);
-    float swell = fbm(p * 3.8 + vec3(0.0, uTime * 0.04, 0.0)) * 0.16;
-    return shelf * 0.8 + swell;
+    float shelf = fbm3(p * 1.85);
+    float swell = snoise(p * 3.4 + vec3(0.0, uTime * 0.04, 0.0)) * 0.14;
+    return shelf * 0.82 + swell;
   } else if (uStyle < 2.5) {
     // 2: Painterly ringed gas giant with domain-warped zonal bands
-    float warp = fbm(p * 2.1 + vec3(uTime * 0.025, 0.0, -uTime * 0.02));
-    float jet = sin(p.y * 9.5 + warp * 2.6);
-    float swirl = fbm(p * 4.0 + vec3(warp * 1.4));
-    return jet * 0.42 + swirl * 0.25;
+    float warp = snoise(p * 2.0 + vec3(uTime * 0.025, 0.0, -uTime * 0.02));
+    float jet = sin(p.y * 8.5 + warp * 2.4);
+    float swirl = fbm3(p * 3.2 + vec3(warp * 1.1));
+    return jet * 0.42 + swirl * 0.24;
   } else {
     // 3: Sculpted metallic titanium tectonic armor & deep ember rifts
-    float plates = fbm(p * 1.9);
-    float canyon = ridgedFbm(p * 3.1 + vec3(plates * 0.4));
-    return plates * 0.45 + canyon * 0.55;
+    float plates = fbm3(p * 1.9);
+    float canyon = ridged2(p * 2.9 + vec3(plates * 0.35));
+    return plates * 0.46 + canyon * 0.54;
   }
 }
 
@@ -484,16 +502,20 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uStarPos - vWorldPos);
 
-  // Single-sample analytic screen-space derivative bump relief (4x faster than finite-difference!)
+  // Smooth object-space 3-sample gradient bump normal (zero 2x2 screen-space dFdx/dFdy stippling)
   float h0 = sampleElevation(p);
-  vec3 dPosX = dFdx(vWorldPos);
-  vec3 dPosY = dFdy(vWorldPos);
-  vec3 r1 = cross(dPosY, N);
-  vec3 r2 = cross(N, dPosX);
-  float det = dot(dPosX, r1);
-  vec3 surfGrad = sign(det) * (dFdx(h0) * r1 + dFdy(h0) * r2);
-  float bumpAmp = (uStyle < 0.5) ? 0.32 : (uStyle < 1.5) ? 0.16 : (uStyle < 2.5) ? 0.10 : 0.36;
-  vec3 B = normalize(abs(det) * N - surfGrad * bumpAmp);
+  float e = 0.026;
+  float hx = sampleElevation(p + vec3(e, 0.0, 0.0));
+  float hy = sampleElevation(p + vec3(0.0, e, 0.0));
+  float hz = sampleElevation(p + vec3(0.0, 0.0, e));
+  vec3 objGrad = vec3(hx - h0, hy - h0, hz - h0) / e;
+  vec3 tangentObjGrad = objGrad - p * dot(objGrad, p);
+  vec3 worldGrad =
+    vModelCol0 * tangentObjGrad.x +
+    vModelCol1 * tangentObjGrad.y +
+    vModelCol2 * tangentObjGrad.z;
+  float bumpAmp = (uStyle < 0.5) ? 0.16 : (uStyle < 1.5) ? 0.08 : (uStyle < 2.5) ? 0.05 : 0.18;
+  vec3 B = normalize(N - worldGrad * bumpAmp);
 
   float rawDiff = dot(B, L);
   float diff = smoothstep(-0.08, 0.92, rawDiff);
@@ -567,8 +589,8 @@ void main() {
   }
 
   // Physically motivated Blinn-Phong + Environment Reflection + Rayleigh Terminator Scatter
-  float specPower = mix(96.0, 14.0, roughness);
-  float specStrength = mix(0.95, 0.14, roughness);
+  float specPower = mix(38.0, 14.0, roughness);
+  float specStrength = mix(0.62, 0.14, roughness);
   vec3 starCol = vec3(1.12, 1.05, 0.92);
   vec3 envRefl = sampleEnvSpec(R, roughness) * mix(0.18, 0.65, metallic) * (0.35 + 0.65 * fresnel);
 
@@ -713,28 +735,43 @@ varying vec3 vModelCol0;
 varying vec3 vModelCol1;
 varying vec3 vModelCol2;
 
+float sampleMoonHeight(vec3 p) {
+  return fbm3(p * 2.6) * 0.58 + ridged2(p * 3.2) * 0.42;
+}
+
 void main() {
   vec3 p = normalize(vLocalPos);
   vec3 N = normalize(vWorldNormal);
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uStarPos - vWorldPos);
 
-  // Single-sample dFdx/dFdy moon bump relief (4x faster!)
-  float n0 = fbm(p * 2.8) * 0.55 + ridgedFbm(p * 3.6) * 0.45;
-  vec3 dPosX = dFdx(vWorldPos);
-  vec3 dPosY = dFdy(vWorldPos);
-  vec3 r1 = cross(dPosY, N);
-  vec3 r2 = cross(N, dPosX);
-  float det = dot(dPosX, r1);
-  vec3 surfGrad = sign(det) * (dFdx(n0) * r1 + dFdy(n0) * r2);
-  vec3 bumpedN = normalize(abs(det) * N - surfGrad * 0.32);
+  // Smooth object-space 3-sample gradient bump normal (zero 2x2 dFdx/dFdy stippling)
+  float n0 = sampleMoonHeight(p);
+  float e = 0.026;
+  float nx = sampleMoonHeight(p + vec3(e, 0.0, 0.0));
+  float ny = sampleMoonHeight(p + vec3(0.0, e, 0.0));
+  float nz = sampleMoonHeight(p + vec3(0.0, 0.0, e));
+  vec3 objGrad = vec3(nx - n0, ny - n0, nz - n0) / e;
+  vec3 tangentObjGrad = objGrad - p * dot(objGrad, p);
+  vec3 worldGrad =
+    vModelCol0 * tangentObjGrad.x +
+    vModelCol1 * tangentObjGrad.y +
+    vModelCol2 * tangentObjGrad.z;
+  vec3 bumpedN = normalize(N - worldGrad * 0.16);
 
-  float diff = smoothstep(-0.08, 0.92, dot(bumpedN, L));
+  float rawDiff = dot(bumpedN, L);
+  float diff = smoothstep(-0.08, 0.92, rawDiff);
+  vec3 H = normalize(L + V);
+  float ndoth = max(dot(bumpedN, H), 0.0);
+  float spec = pow(ndoth, 38.0) * 0.18 * smoothstep(-0.02, 0.18, rawDiff);
   float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.8);
   vec3 regolith = mix(vec3(0.11, 0.13, 0.17), vec3(0.42, 0.45, 0.52), smoothstep(-0.15, 0.72, n0));
   regolith = mix(regolith, uAccent, 0.16 + uSelected * 0.24);
 
-  vec3 col = regolith * (0.12 + diff * 0.96) + uAccent * fresnel * (0.65 + uHover * 0.65 + uSelected * 0.72);
+  vec3 col =
+    regolith * (0.12 + diff * 0.96) +
+    vec3(1.05, 1.0, 0.92) * spec +
+    uAccent * fresnel * (0.65 + uHover * 0.65 + uSelected * 0.72);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -791,6 +828,8 @@ export function SolarSystemNav({
   const [engineMode, setEngineMode] = useState<"webgl" | "canvas2d">("webgl");
   const [hoveredPlanetId, setHoveredPlanetId] = useState<PlanetId | null>(null);
   const [hoveredMoonId, setHoveredMoonId] = useState<MoonId | null>(null);
+  const labelHoveredPlanetRef = useRef<PlanetId | null>(null);
+  const labelHoveredMoonRef = useRef<MoonId | null>(null);
 
   const starLabelRef = useRef<HTMLButtonElement | null>(null);
   const planetLabelRefs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -927,8 +966,14 @@ export function SolarSystemNav({
     container.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(42, width / height, 0.1, 320);
-    camera.position.set(0, 17, 36);
+    const initialAspect = width / Math.max(1, height);
+    const camera = new THREE.PerspectiveCamera(
+      initialAspect < 0.75 ? 58 : 42,
+      initialAspect,
+      0.1,
+      320
+    );
+    camera.position.set(0, 17, initialAspect < 0.75 ? 64 : 36);
 
     // Procedural HDR environment map via PMREMGenerator
     const envRT = createProceduralSpaceEnvMap(renderer);
@@ -1446,7 +1491,8 @@ export function SolarSystemNav({
     }
 
     // Damped spring camera orbit / zoom state
-    let userYaw = 0.16;
+    let systemYaw = 0.16;
+    let focusYawOffset = 0;
     let userPitch = 0.52;
     let userZoomScale = 1.0;
     let isDragging = false;
@@ -1454,6 +1500,9 @@ export function SolarSystemNav({
     let downY = 0;
     let lastX = 0;
     let lastY = 0;
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let lastPinchDist: number | null = null;
+    let wasPinching = false;
 
     let currentHoveredPlanet: PlanetId | null = null;
     let currentHoveredMoon: MoonId | null = null;
@@ -1476,25 +1525,35 @@ export function SolarSystemNav({
     const pickTarget = (clientX: number, clientY: number) => {
       updateNdc(clientX, clientY);
       raycaster.setFromCamera(pointerNdc, camera);
-      const hits = raycaster.intersectObjects(clickableMeshes, false);
-      for (const hit of hits) {
-        const data = hit.object.userData as {
-          kind?: string;
-          planetId?: PlanetId;
-          moonId?: MoonId;
-        };
-        if (
-          data.kind === "moon" &&
-          propsRef.current.activePlanet === data.planetId &&
-          data.moonId
-        ) {
-          return {
-            kind: "moon" as const,
-            planetId: data.planetId,
-            moonId: data.moonId,
+
+      const ap = propsRef.current.activePlanet;
+      if (ap !== null) {
+        // When zoomed into a planet, ONLY raycast the active planet's moons so
+        // clicking anywhere else deterministically triggers onStepBack().
+        const activePr = planetRuntimes.find((p) => p.id === ap);
+        if (!activePr) return null;
+        const moonHits = raycaster.intersectObjects(
+          activePr.moons.map((m) => m.mesh),
+          false
+        );
+        for (const hit of moonHits) {
+          const data = hit.object.userData as {
+            kind?: string;
+            planetId?: PlanetId;
+            moonId?: MoonId;
           };
+          if (data.kind === "moon" && data.planetId === ap && data.moonId) {
+            return {
+              kind: "moon" as const,
+              planetId: data.planetId,
+              moonId: data.moonId,
+            };
+          }
         }
+        return null;
       }
+
+      const hits = raycaster.intersectObjects(clickableMeshes, false);
       for (const hit of hits) {
         const data = hit.object.userData as {
           kind?: string;
@@ -1510,13 +1569,28 @@ export function SolarSystemNav({
       return null;
     };
 
+    const getPinchDistance = () => {
+      const pts = Array.from(activePointers.values());
+      if (pts.length < 2) return null;
+      return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+    };
+
     const onPointerDown = (e: PointerEvent) => {
-      isDragging = true;
-      downX = e.clientX;
-      downY = e.clientY;
-      lastX = e.clientX;
-      lastY = e.clientY;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
       renderer!.domElement.setPointerCapture?.(e.pointerId);
+      if (activePointers.size === 1) {
+        isDragging = true;
+        wasPinching = false;
+        lastPinchDist = null;
+        downX = e.clientX;
+        downY = e.clientY;
+        lastX = e.clientX;
+        lastY = e.clientY;
+      } else if (activePointers.size >= 2) {
+        isDragging = false;
+        wasPinching = true;
+        lastPinchDist = getPinchDistance();
+      }
     };
 
     let lastRaycastMs = 0;
@@ -1524,12 +1598,31 @@ export function SolarSystemNav({
     let lastPointerY = -1;
 
     const onPointerMove = (e: PointerEvent) => {
-      if (isDragging) {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      // Smooth 2-finger pinch-to-zoom on touch screens
+      if (activePointers.size >= 2) {
+        const dist = getPinchDistance();
+        if (dist !== null && lastPinchDist !== null && lastPinchDist > 8 && dist > 8) {
+          const ratio = lastPinchDist / dist;
+          userZoomScale = Math.max(0.65, Math.min(1.55, userZoomScale * ratio));
+        }
+        lastPinchDist = dist;
+        return;
+      }
+
+      if (isDragging && activePointers.has(e.pointerId)) {
         const dx = e.clientX - lastX;
         const dy = e.clientY - lastY;
         lastX = e.clientX;
         lastY = e.clientY;
-        userYaw -= dx * 0.0052;
+        if (propsRef.current.activePlanet !== null) {
+          focusYawOffset -= dx * 0.0052;
+        } else {
+          systemYaw -= dx * 0.0052;
+        }
         userPitch = Math.max(-0.42, Math.min(1.16, userPitch + dy * 0.0042));
         renderer!.domElement.style.cursor = "grabbing";
         return;
@@ -1562,30 +1655,52 @@ export function SolarSystemNav({
       renderer!.domElement.style.cursor = hit ? "pointer" : "grab";
     };
 
-    const onPointerUp = (e: PointerEvent) => {
-      const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+    const handlePointerEnd = (e: PointerEvent, allowTap: boolean) => {
+      const hadPointer = activePointers.has(e.pointerId);
+      const wasSinglePointer = activePointers.size === 1 && hadPointer;
+      activePointers.delete(e.pointerId);
+
+      if (activePointers.size < 2) {
+        lastPinchDist = null;
+      }
+      if (activePointers.size === 1) {
+        const remaining = Array.from(activePointers.values())[0];
+        lastX = remaining.x;
+        lastY = remaining.y;
+        isDragging = true;
+        return;
+      }
+
       isDragging = false;
       renderer!.domElement.style.cursor = "grab";
 
-      if (moved < 6) {
-        const hit = pickTarget(e.clientX, e.clientY);
-        if (hit) {
-          if (hit.kind === "moon") {
-            propsRef.current.onSelectMoon(hit.planetId, hit.moonId);
-          } else if (hit.kind === "planet") {
-            propsRef.current.onSelectPlanet(hit.planetId);
-          } else if (hit.kind === "star") {
-            propsRef.current.onSelectPlanet(null);
+      if (allowTap && wasSinglePointer && !wasPinching) {
+        const moved = Math.hypot(e.clientX - downX, e.clientY - downY);
+        const tapSlop = e.pointerType === "touch" ? 16 : 8;
+        if (moved < tapSlop) {
+          const hit = pickTarget(e.clientX, e.clientY);
+          if (hit) {
+            if (hit.kind === "moon") {
+              propsRef.current.onSelectMoon(hit.planetId, hit.moonId);
+            } else if (hit.kind === "planet") {
+              propsRef.current.onSelectPlanet(hit.planetId);
+            } else if (hit.kind === "star") {
+              propsRef.current.onSelectPlanet(null);
+            }
+          } else if (
+            propsRef.current.activePlanet ||
+            propsRef.current.activeMoon
+          ) {
+            // Clicking empty space steps back one level smoothly!
+            propsRef.current.onStepBack?.();
           }
-        } else if (
-          propsRef.current.activePlanet ||
-          propsRef.current.activeMoon
-        ) {
-          // Clicking empty space steps back one level smoothly!
-          propsRef.current.onStepBack?.();
         }
       }
+      wasPinching = false;
     };
+
+    const onPointerUp = (e: PointerEvent) => handlePointerEnd(e, true);
+    const onPointerCancel = (e: PointerEvent) => handlePointerEnd(e, false);
 
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
@@ -1598,13 +1713,16 @@ export function SolarSystemNav({
     renderer.domElement.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("pointermove", onPointerMove);
     window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
     renderer.domElement.addEventListener("wheel", onWheel, { passive: false });
 
     const onResize = () => {
       if (!container || !renderer) return;
       const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
-      camera.aspect = w / h;
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
+      const aspect = w / h;
+      camera.aspect = aspect;
+      camera.fov = aspect < 0.75 ? 58 : 42;
       camera.updateProjectionMatrix();
       renderer.setSize(w, h);
       composer.setSize(w, h);
@@ -1616,12 +1734,14 @@ export function SolarSystemNav({
     window.addEventListener("resize", onResize);
 
     let lastFocusKey = "";
+    let lastPlanetKey: PlanetId | null = null;
     let rafId = 0;
     let isPaused = false;
     let frameCounter = 0;
     let fpsFrames = 0;
     let fpsWindowStart = performance.now();
-    const clock = new THREE.Clock();
+    let lastFrameMs = performance.now();
+    let elapsedSec = 0;
     let smoothBass = 0;
     let smoothEnergy = 0;
 
@@ -1651,18 +1771,23 @@ export function SolarSystemNav({
       }
       projVec.copy(worldPos).project(camera);
       const inFront = projVec.z >= -1 && projVec.z <= 1;
-      const sx = (projVec.x * 0.5 + 0.5) * w;
-      const sy = (-projVec.y * 0.5 + 0.5) * h + yOffsetPx;
+      const rawSx = (projVec.x * 0.5 + 0.5) * w;
+      const rawSy = (-projVec.y * 0.5 + 0.5) * h + yOffsetPx;
+      const halfW = (el.offsetWidth || 0) / 2;
+      const minSx = Math.min(w / 2, halfW + 12);
+      const maxSx = Math.max(w / 2, w - halfW - 12);
+      const sx = Math.max(minSx, Math.min(maxSx, rawSx));
+      const sy = Math.max(58, Math.min(h - 16, rawSy));
       const hasRightPanel =
-        Boolean(propsRef.current.activePlanet) &&
-        w >= 900;
+        w >= 900 && Boolean(propsRef.current.activeMoon);
+      const blockedByRightPanel = hasRightPanel && sx + halfW > w - 515;
       const onScreen =
         inFront &&
-        sx > 28 &&
-        sx < w - 28 &&
-        sy > 60 &&
-        sy < h - 28 &&
-        !(hasRightPanel && propsRef.current.activeMoon && sx > w - 540);
+        rawSx >= 6 &&
+        rawSx <= w - 6 &&
+        rawSy > 48 &&
+        rawSy < h - 18 &&
+        !blockedByRightPanel;
       if (!onScreen) {
         if (!prev || prev.visible) {
           el.style.opacity = "0";
@@ -1700,8 +1825,10 @@ export function SolarSystemNav({
         fpsFrames = 0;
         fpsWindowStart = nowMs;
       }
-      const dt = Math.min(clock.getDelta(), 0.05);
-      const t = clock.elapsedTime;
+      const dt = Math.min(Math.max(0, (nowMs - lastFrameMs) / 1000), 0.05);
+      lastFrameMs = nowMs;
+      elapsedSec += dt;
+      const t = elapsedSec;
       const {
         activePlanet: ap,
         activeMoon: am,
@@ -1715,6 +1842,10 @@ export function SolarSystemNav({
       if (focusKey !== lastFocusKey) {
         lastFocusKey = focusKey;
         userZoomScale = 1.0;
+        if (ap !== lastPlanetKey) {
+          lastPlanetKey = ap;
+          focusYawOffset = 0;
+        }
         if (ap && !am) {
           userPitch = 0.28;
         } else if (ap && am) {
@@ -1808,7 +1939,11 @@ export function SolarSystemNav({
         pr.cloudMesh.rotation.y += effectiveDt * (isPlanetFocused ? 0.17 : 0.24);
 
         const hoverTarget =
-          currentHoveredPlanet === pr.id || isPlanetFocused ? 1.0 : 0.0;
+          currentHoveredPlanet === pr.id ||
+          labelHoveredPlanetRef.current === pr.id ||
+          isPlanetFocused
+            ? 1.0
+            : 0.0;
         pr.planetUniforms.uTime.value = t;
         pr.planetUniforms.uHover.value +=
           (hoverTarget - pr.planetUniforms.uHover.value) * 0.12;
@@ -1829,7 +1964,8 @@ export function SolarSystemNav({
           ? isPlanetFocused
             ? 0.42
             : 0.05
-          : currentHoveredPlanet === pr.id
+          : currentHoveredPlanet === pr.id ||
+              labelHoveredPlanetRef.current === pr.id
             ? 0.62
             : 0.16;
         orbitMat.opacity += (targetOrbitOpacity - orbitMat.opacity) * 0.12;
@@ -1862,7 +1998,10 @@ export function SolarSystemNav({
               : 0.0;
           mOrbitMat.opacity += (targetMoonOrbitOp - mOrbitMat.opacity) * 0.12;
 
-          const mHoverTarget = currentHoveredMoon === mr.id ? 1.0 : 0.0;
+          const mHoverTarget =
+            currentHoveredMoon === mr.id || labelHoveredMoonRef.current === mr.id
+              ? 1.0
+              : 0.0;
           mr.uniforms.uHover.value +=
             (mHoverTarget - mr.uniforms.uHover.value) * 0.16;
           mr.uniforms.uSelected.value +=
@@ -1878,15 +2017,17 @@ export function SolarSystemNav({
 
       // Smooth damped spring camera framing + gentle cinematic micro-drift
       const w = container.clientWidth || window.innerWidth;
-      const h = container.clientHeight || window.innerHeight;
+      const h = Math.max(1, container.clientHeight || window.innerHeight);
+      const aspect = w / h;
+      const isPortrait = aspect < 0.75;
       const isCompact = w < 900;
       const driftX = Math.sin(t * 0.26) * 0.24;
       const driftY = Math.cos(t * 0.21) * 0.16;
 
       if (!focusedPlanetRuntime) {
         desiredLookAt.set(0, 0, 0);
-        const baseDist = (isCompact ? 48 : 37.5) * userZoomScale;
-        const yaw = userYaw + t * 0.022;
+        const baseDist = (isPortrait ? 66 : isCompact ? 48 : 37.5) * userZoomScale;
+        const yaw = systemYaw + t * 0.022;
         desiredCamPos.set(
           Math.sin(yaw) * Math.cos(userPitch) * baseDist + driftX,
           Math.sin(userPitch) * baseDist + 1.4 + driftY,
@@ -1898,8 +2039,12 @@ export function SolarSystemNav({
         const orbitSpan =
           focusedPlanetRuntime.moons[focusedPlanetRuntime.moons.length - 1]
             ?.orbitRadius ?? 3.2;
-        const dist = orbitSpan * (isCompact ? 3.2 : 2.5) * userZoomScale;
-        const yaw = userYaw + focusedPlanetRuntime.angle * 0.35;
+        const dist =
+          orbitSpan * (isPortrait ? 4.2 : isCompact ? 3.2 : 2.5) * userZoomScale;
+        // Orient camera tangentially (~70 deg off planet-to-sun axis / ~110 deg off sun-to-planet)
+        // so the Sun side-lights the planet while deep space sits behind every label.
+        const inwardYaw = Math.atan2(-pPos.x, -pPos.z);
+        const yaw = inwardYaw + 1.22 + focusYawOffset;
         desiredCamPos.set(
           pPos.x + Math.sin(yaw) * Math.cos(userPitch) * dist + driftX * 0.4,
           pPos.y + Math.sin(userPitch) * dist + 0.5 + driftY * 0.4,
@@ -1912,9 +2057,10 @@ export function SolarSystemNav({
           ? pPos.clone()
           : new THREE.Vector3().lerpVectors(pPos, tempWorld, 0.36);
         const dist =
-          (focusedPlanetRuntime.radius * (isCompact ? 6.8 : 6.2) + 2.1) *
+          (focusedPlanetRuntime.radius * (isPortrait ? 7.2 : isCompact ? 6.8 : 6.2) + 2.1) *
           userZoomScale;
-        const yaw = userYaw + focusedMoonRuntime.angle * 0.25;
+        const inwardYaw = Math.atan2(-pPos.x, -pPos.z);
+        const yaw = inwardYaw + 1.22 + focusYawOffset;
 
         const camOffset = new THREE.Vector3(
           Math.sin(yaw) * Math.cos(userPitch) * dist + driftX * 0.25,
@@ -1996,7 +2142,7 @@ export function SolarSystemNav({
       } else {
         if (isPaused) {
           isPaused = false;
-          clock.getDelta();
+          lastFrameMs = performance.now();
           rafId = requestAnimationFrame(animate);
         }
       }
@@ -2016,6 +2162,7 @@ export function SolarSystemNav({
       window.removeEventListener("resize", onResize);
       window.removeEventListener("pointermove", onPointerMove);
       window.removeEventListener("pointerup", onPointerUp);
+      window.removeEventListener("pointercancel", onPointerCancel);
       renderer?.domElement.removeEventListener("pointerdown", onPointerDown);
       renderer?.domElement.removeEventListener("wheel", onWheel);
       for (const d of disposables) {
@@ -2051,11 +2198,12 @@ export function SolarSystemNav({
           style={{
             opacity: 0,
             willChange: "transform, opacity",
-            textShadow: "0 2px 14px rgba(0,0,0,0.95)",
+            textShadow:
+              "0 1px 3px rgba(5,6,11,0.98), 0 0 10px rgba(5,6,11,0.95), 0 2px 18px rgba(5,6,11,0.92), 0 0 28px rgba(5,6,11,0.85)",
           }}
-          className="group fixed top-0 left-0 flex flex-col items-center cursor-pointer"
+          className="group fixed top-0 left-0 flex min-h-[44px] flex-col items-center justify-end px-2 cursor-pointer sm:min-h-0 sm:px-0"
         >
-          <span className="font-mono-tech text-[9px] font-semibold tracking-[0.34em] uppercase text-[#D9FF00]/85 transition-colors group-hover:text-[#D9FF00]">
+          <span className="font-mono-tech text-[9px] font-semibold tracking-[0.34em] uppercase text-[#D9FF00]/90 transition-colors group-hover:text-[#D9FF00]">
             ENCORECUT CORE
           </span>
           <span
@@ -2080,13 +2228,34 @@ export function SolarSystemNav({
               }}
               type="button"
               onClick={() => onSelectPlanet(planet.id)}
+              onMouseEnter={() => {
+                labelHoveredPlanetRef.current = planet.id;
+                setHoveredPlanetId(planet.id);
+              }}
+              onMouseLeave={() => {
+                if (labelHoveredPlanetRef.current === planet.id) {
+                  labelHoveredPlanetRef.current = null;
+                }
+                setHoveredPlanetId((cur) => (cur === planet.id ? null : cur));
+              }}
+              onFocus={() => {
+                labelHoveredPlanetRef.current = planet.id;
+                setHoveredPlanetId(planet.id);
+              }}
+              onBlur={() => {
+                if (labelHoveredPlanetRef.current === planet.id) {
+                  labelHoveredPlanetRef.current = null;
+                }
+                setHoveredPlanetId((cur) => (cur === planet.id ? null : cur));
+              }}
               data-planet-trigger={planet.id}
               style={{
                 opacity: 0,
                 willChange: "transform, opacity",
-                textShadow: "0 2px 16px rgba(0,0,0,0.95)",
+                textShadow:
+                  "0 1px 3px rgba(5,6,11,0.98), 0 0 10px rgba(5,6,11,0.95), 0 2px 18px rgba(5,6,11,0.92), 0 0 28px rgba(5,6,11,0.85)",
               }}
-              className="group fixed top-0 left-0 flex flex-col items-center cursor-pointer"
+              className="group fixed top-0 left-0 flex min-h-[44px] flex-col items-center justify-end px-2 cursor-pointer sm:min-h-0 sm:px-0"
             >
               <div className="flex items-baseline gap-2 whitespace-nowrap">
                 <span
@@ -2099,20 +2268,29 @@ export function SolarSystemNav({
                   className={`text-[12px] font-semibold tracking-[0.18em] uppercase transition-all ${
                     isHovered || isFocused
                       ? "text-white"
-                      : "text-[#F7F7F2]/88 group-hover:text-white"
+                      : "text-[#F7F7F2]/92 group-hover:text-white"
                   }`}
                 >
                   {planet.label}
                 </span>
                 {badge && (
                   <span
-                    className="font-mono-tech text-[9px] tracking-[0.12em] uppercase opacity-75"
+                    className="font-mono-tech text-[9px] tracking-[0.12em] uppercase opacity-80"
                     style={{ color: planet.accent }}
                   >
                     · {badge}
                   </span>
                 )}
               </div>
+              <span
+                className={`block max-w-[240px] truncate font-mono-tech text-[9px] tracking-[0.1em] text-[#F7F7F2]/80 transition-all duration-200 ${
+                  isHovered || isFocused
+                    ? "mt-0.5 max-h-4 opacity-100"
+                    : "mt-0 max-h-0 overflow-hidden opacity-0"
+                }`}
+              >
+                {planet.subtitle}
+              </span>
               <span
                 className="mt-1 block h-px transition-all duration-200"
                 style={{
@@ -2146,13 +2324,34 @@ export function SolarSystemNav({
                 }}
                 type="button"
                 onClick={() => onSelectMoon(planet.id, moon.id)}
+                onMouseEnter={() => {
+                  labelHoveredMoonRef.current = moon.id;
+                  setHoveredMoonId(moon.id);
+                }}
+                onMouseLeave={() => {
+                  if (labelHoveredMoonRef.current === moon.id) {
+                    labelHoveredMoonRef.current = null;
+                  }
+                  setHoveredMoonId((cur) => (cur === moon.id ? null : cur));
+                }}
+                onFocus={() => {
+                  labelHoveredMoonRef.current = moon.id;
+                  setHoveredMoonId(moon.id);
+                }}
+                onBlur={() => {
+                  if (labelHoveredMoonRef.current === moon.id) {
+                    labelHoveredMoonRef.current = null;
+                  }
+                  setHoveredMoonId((cur) => (cur === moon.id ? null : cur));
+                }}
                 data-moon-trigger={moon.id}
                 style={{
                   opacity: 0,
                   willChange: "transform, opacity",
-                  textShadow: "0 2px 14px rgba(0,0,0,0.95)",
+                  textShadow:
+                    "0 1px 3px rgba(5,6,11,0.98), 0 0 10px rgba(5,6,11,0.95), 0 2px 18px rgba(5,6,11,0.92), 0 0 28px rgba(5,6,11,0.85)",
                 }}
-                className="group fixed top-0 left-0 flex flex-col items-center cursor-pointer"
+                className="group fixed top-0 left-0 flex min-h-[44px] flex-col items-center justify-end px-2 cursor-pointer sm:min-h-0 sm:px-0"
               >
                 <div className="flex items-baseline gap-1.5 whitespace-nowrap">
                   <span
@@ -2165,14 +2364,14 @@ export function SolarSystemNav({
                     className={`text-[11px] font-semibold tracking-[0.14em] uppercase transition-colors ${
                       isSelected || isHovered
                         ? "text-white"
-                        : "text-[#F7F7F2]/82 group-hover:text-white"
+                        : "text-[#F7F7F2]/88 group-hover:text-white"
                     }`}
                   >
                     {moon.label}
                   </span>
                   {badge && (
                     <span
-                      className="font-mono-tech text-[9px] uppercase opacity-75"
+                      className="font-mono-tech text-[9px] uppercase opacity-80"
                       style={{ color: moon.accent }}
                     >
                       ({badge})
