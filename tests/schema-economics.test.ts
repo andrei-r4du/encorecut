@@ -15,7 +15,7 @@ describe("ClipJob locked Zod contract & Festival Unit Economics", () => {
       contact: "+40722419820",
       channel: "whatsapp" as const,
       ugc_consent: true,
-      stage_qr: "main_stage_beach_please",
+      stage_qr: "main_stage",
     },
     audio_match: {
       artist: "The Motans",
@@ -60,7 +60,7 @@ describe("ClipJob locked Zod contract & Festival Unit Economics", () => {
     const withMeta = {
       ...validJob,
       meta: {
-        stage_label: "Main Stage — Beach, Please!",
+        stage_label: "Main Stage — EncoreCut Arena",
         crowd_sentiment: "euphoric" as const,
         raw_mean_db: -21.4,
         raw_peak_db: -1.8,
@@ -73,7 +73,7 @@ describe("ClipJob locked Zod contract & Festival Unit Economics", () => {
     expect(res.success).toBe(true);
   });
 
-  it("calculates exact Conservative (10%) and Target (25%) Beach, Please! -> NIBIRU 2027 ROI figures", () => {
+  it("calculates exact Conservative (10%) and Target (25%) festival cross-sell ROI figures", () => {
     const conservative = calculateFestivalRoi(CONSERVATIVE_ROI_PRESET);
     expect(conservative.costFor50kReelsEur).toBe(1150);
     expect(conservative.totalClips).toBe(22500);

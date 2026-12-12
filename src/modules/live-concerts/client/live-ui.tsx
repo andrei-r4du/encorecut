@@ -137,8 +137,8 @@ export function LivePoster({
   /** 0..1 darkening on top of the photo so overlaid text stays readable. */
   dim?: number;
 }) {
-  const [failed, setFailed] = useState(false);
-  const showPhoto = Boolean(concert.imageUrl) && !failed;
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const showPhoto = Boolean(concert.imageUrl) && failedUrl !== concert.imageUrl;
   return (
     <div className={`relative overflow-hidden bg-[#07070A] ${className}`}>
       <GenericStageArt accent={concert.accent} />
@@ -149,7 +149,17 @@ export function LivePoster({
           alt={concert.title}
           loading="lazy"
           decoding="async"
-          onError={() => setFailed(true)}
+          onError={() => setFailedUrl(concert.imageUrl ?? null)}
+          onLoad={(e) => {
+            const img = e.currentTarget;
+            if (
+              concert.imageUrl?.includes("i.ytimg.com") &&
+              img.naturalWidth <= 120 &&
+              img.naturalHeight <= 90
+            ) {
+              setFailedUrl(concert.imageUrl);
+            }
+          }}
           className="absolute inset-0 h-full w-full object-cover"
         />
       )}

@@ -8,8 +8,12 @@ import {
   type DiskUpload,
 } from "@/lib/upload/multipart-to-disk";
 import { getSessionFromRequest } from "@/lib/social/auth";
-import { createSocialPost } from "@/lib/social/store";
-import { AudioModeBadgeSchema, type AudioModeBadge } from "@/lib/social/schema";
+import { createSocialPost, SocialError } from "@/lib/social/store";
+import {
+  AudioModeBadgeSchema,
+  CreatePostBodySchema,
+  type AudioModeBadge,
+} from "@/lib/social/schema";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -22,6 +26,19 @@ const MAX_STUDIO_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB for the studio track
 
 function tooLargeError(message: string): NextResponse {
   return NextResponse.json({ error: message }, { status: 413 });
+}
+
+function readOptionalTrimmedString(
+  obj: Record<string, unknown>,
+  key: string
+): { ok: true; value: string | undefined } | { ok: false; error: string } {
+  const raw = obj[key];
+  if (raw === undefined || raw === null) return { ok: true, value: undefined };
+  if (typeof raw !== "string") {
+    return { ok: false, error: `Field "${key}" must be a string.` };
+  }
+  const trimmed = raw.trim();
+  return { ok: true, value: trimmed || undefined };
 }
 
 export async function GET(req: NextRequest) {
@@ -224,49 +241,61 @@ export async function POST(req: NextRequest) {
         }
       }
     } else {
-      let body: {
-        contact?: string;
-        channel?: string;
-        stage_qr?: string;
-        ugc_consent?: boolean;
-        sample_slot_id?: string;
-        audio_mode?: string;
-        crowd_bed_pct?: number;
-        audio_mastering?: boolean;
-        manual_sync_offset_sec?: number;
-        override_slot_id?: string;
-        override_artist?: string;
-        override_track_title?: string;
-        override_preview_url?: string;
-        override_cover_medium?: string;
-        override_cover_xl?: string;
-        override_stream_url?: string;
-        publish_to_feed?: boolean;
-        caption?: string;
-        tags?: string[];
-        audio_mode_badge?: string;
-        guest_handle?: string;
-        guest_display_name?: string;
-      };
+      let body: Record<string, unknown>;
       try {
-        body = (await req.json()) as typeof body;
+        const parsedJson: unknown = await req.json();
+        if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+          return NextResponse.json(
+            { error: "Request body must be a JSON object." },
+            { status: 400 }
+          );
+        }
+        body = parsedJson as Record<string, unknown>;
       } catch {
         return NextResponse.json(
           { error: "Invalid JSON request body." },
           { status: 400 }
         );
       }
-      contact = String(body.contact || "").trim();
-      channelRaw = String(body.channel || "whatsapp").trim();
-      stageQr = String(body.stage_qr || "main_stage").trim();
+
+      const strFields = [
+        "contact",
+        "channel",
+        "stage_qr",
+        "sample_slot_id",
+        "audio_mode",
+        "override_slot_id",
+        "override_artist",
+        "override_track_title",
+        "override_preview_url",
+        "override_cover_medium",
+        "override_cover_xl",
+        "override_stream_url",
+        "caption",
+        "audio_mode_badge",
+        "guest_handle",
+        "guest_display_name",
+      ] as const;
+      const parsedStr: Partial<Record<(typeof strFields)[number], string>> = {};
+      for (const field of strFields) {
+        const res = readOptionalTrimmedString(body, field);
+        if (!res.ok) {
+          return NextResponse.json({ error: res.error }, { status: 400 });
+        }
+        parsedStr[field] = res.value;
+      }
+
+      contact = parsedStr.contact ?? "";
+      channelRaw = parsedStr.channel ?? "whatsapp";
+      stageQr = parsedStr.stage_qr ?? "main_stage";
       ugcConsent = Boolean(body.ugc_consent);
-      sampleSlotId = body.sample_slot_id?.trim() || undefined;
+      sampleSlotId = parsedStr.sample_slot_id;
       if (
-        body.audio_mode === "eq_master" ||
-        body.audio_mode === "replace" ||
-        body.audio_mode === "blend"
+        parsedStr.audio_mode === "eq_master" ||
+        parsedStr.audio_mode === "replace" ||
+        parsedStr.audio_mode === "blend"
       ) {
-        audioMode = body.audio_mode;
+        audioMode = parsedStr.audio_mode;
       }
       if (typeof body.crowd_bed_pct === "number" && Number.isFinite(body.crowd_bed_pct)) {
         crowdBedPct = body.crowd_bed_pct;
@@ -281,24 +310,28 @@ export async function POST(req: NextRequest) {
       ) {
         manualSyncOffsetSec = body.manual_sync_offset_sec;
       }
-      overrideSlotId = body.override_slot_id?.trim() || undefined;
-      overrideArtist = body.override_artist?.trim() || undefined;
-      overrideTrackTitle = body.override_track_title?.trim() || undefined;
-      overridePreviewUrl = body.override_preview_url?.trim() || undefined;
-      overrideCoverMedium = body.override_cover_medium?.trim() || undefined;
-      overrideCoverXl = body.override_cover_xl?.trim() || undefined;
-      overrideStreamUrl = body.override_stream_url?.trim() || undefined;
+      overrideSlotId = parsedStr.override_slot_id;
+      overrideArtist = parsedStr.override_artist;
+      overrideTrackTitle = parsedStr.override_track_title;
+      overridePreviewUrl = parsedStr.override_preview_url;
+      overrideCoverMedium = parsedStr.override_cover_medium;
+      overrideCoverXl = parsedStr.override_cover_xl;
+      overrideStreamUrl = parsedStr.override_stream_url;
       publishToFeed = Boolean(body.publish_to_feed);
-      postCaption = body.caption?.trim() || undefined;
-      if (Array.isArray(body.tags)) {
-        postTags = body.tags.map((t) => String(t));
+      postCaption = parsedStr.caption;
+      if (body.tags !== undefined && body.tags !== null) {
+        if (!Array.isArray(body.tags) || !body.tags.every((t) => typeof t === "string")) {
+          return NextResponse.json(
+            { error: 'Field "tags" must be an array of strings.' },
+            { status: 400 }
+          );
+        }
+        postTags = body.tags;
       }
-      const badgeParsed = AudioModeBadgeSchema.safeParse(
-        body.audio_mode_badge?.trim()
-      );
+      const badgeParsed = AudioModeBadgeSchema.safeParse(parsedStr.audio_mode_badge);
       if (badgeParsed.success) postAudioModeBadge = badgeParsed.data;
-      guestHandle = body.guest_handle?.trim() || undefined;
-      guestDisplayName = body.guest_display_name?.trim() || undefined;
+      guestHandle = parsedStr.guest_handle;
+      guestDisplayName = parsedStr.guest_display_name;
     }
 
     if (!ugcConsent) {
@@ -324,6 +357,24 @@ export async function POST(req: NextRequest) {
         { error: "Please upload between 1 and 3 concert clips." },
         { status: 400 }
       );
+    }
+
+    // Fail fast on invalid Pulse Feed fields BEFORE running a 20-30s FFmpeg render.
+    if (publishToFeed) {
+      const feedCheck = CreatePostBodySchema.safeParse({
+        caption: postCaption,
+        tags: postTags,
+        audioModeBadge: postAudioModeBadge,
+        guestHandle,
+        guestDisplayName,
+      });
+      if (!feedCheck.success) {
+        const firstIssue = feedCheck.error.issues[0];
+        return NextResponse.json(
+          { error: firstIssue?.message || "Invalid Pulse Feed post fields." },
+          { status: 400 }
+        );
+      }
     }
 
     let finalJob = await processClipSubmission({
@@ -372,6 +423,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ job: finalJob }, { status: 201 });
   } catch (err) {
+    if (err instanceof SocialError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     const message =
       err instanceof Error ? err.message : "Failed to process concert clip.";
     return NextResponse.json({ error: message }, { status: 500 });

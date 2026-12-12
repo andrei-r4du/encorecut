@@ -183,7 +183,11 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
     if (p.length === 1 && p[0] === "pov") {
       let body: { concertId?: string; concertTitle?: string; label?: string } = {};
       try {
-        body = await req.json();
+        const parsedJson: unknown = await req.json();
+        if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+          return json({ error: "Request body must be a JSON object." }, 400);
+        }
+        body = parsedJson as typeof body;
       } catch {
         return json({ error: "Invalid JSON body." }, 400);
       }

@@ -248,9 +248,11 @@ describe("public/assets/universes/manifest.json", () => {
   const rawManifest = fs.readFileSync(MANIFEST_PATH, "utf8");
   const manifest = JSON.parse(rawManifest) as {
     version: number;
+    multiverseMapSvg?: string;
     universes: Array<{
       id: string;
       name: string;
+      mapSvg?: string;
       planets: Array<{
         id: string;
         name: string;
@@ -312,6 +314,30 @@ describe("public/assets/universes/manifest.json", () => {
       }
     }
     expect(checked).toBeGreaterThan(0);
+  });
+
+  it("includes all 5 Encore Core worlds (01-05) with non-empty sprite.webp icons and map SVGs", () => {
+    const core = manifest.universes.find((u) => u.id === "encore-core");
+    expect(core).toBeDefined();
+    expect(core!.planets.map((p) => p.id)).toEqual([
+      "capture",
+      "feed",
+      "cinema",
+      "audio-lab",
+      "war-room",
+    ]);
+    for (const p of core!.planets) {
+      expect(p.sprite).toBe(`/assets/universes/encore-core/${p.id}/sprite.webp`);
+      expectNonEmptyFile(p.sprite);
+    }
+    if (manifest.multiverseMapSvg) {
+      expectNonEmptyFile(manifest.multiverseMapSvg);
+    }
+    for (const u of manifest.universes) {
+      if (u.mapSvg) {
+        expectNonEmptyFile(u.mapSvg);
+      }
+    }
   });
 
   it("contains zero forbidden third-party festival branding", () => {

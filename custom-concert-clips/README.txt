@@ -5,7 +5,7 @@ automatically as EncoreCut's seeded raw concert captures when running:
 
 Optional filename hints (matched automatically if present):
   - the-motans.mp4      -> Main Stage (The Motans — Weekend)
-  - inna.mp4            -> NIBIRU Arena (INNA — Hot)
+  - inna.mp4            -> Arena Stage (INNA — Hot)
   - lil-uzi-vert.mp4    -> Essence Stage (Lil Uzi Vert — Just Wanna Rock)
 
 Any other .mp4 files in this directory are assigned in alphabetical order

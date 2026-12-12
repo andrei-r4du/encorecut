@@ -12,26 +12,6 @@
       "stage": { "lat": 44.4272, "lng": 26.0874 }
     },
     {
-      "artist": "The Motans",
-      "event": "August, The Concert",
-      "venue": "Romexpo Drive-In",
-      "city": "București",
-      "country": "RO",
-      "recorded": "2020",
-      "videoId": "Z5Q0-inyxL8",
-      "stage": { "lat": 44.4769, "lng": 26.0655 }
-    },
-    {
-      "artist": "INNA",
-      "event": "Live at Electric Castle 2025",
-      "venue": "Bánffy Castle",
-      "city": "Bonțida",
-      "country": "RO",
-      "recorded": "2025",
-      "videoId": "AfI3eCbUxJc",
-      "stage": { "lat": 46.9097, "lng": 23.8114 }
-    },
-    {
       "artist": "INNA",
       "event": "Live @ UNTOLD 2025",
       "venue": "Cluj Arena",

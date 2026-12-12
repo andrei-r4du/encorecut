@@ -1,5 +1,5 @@
 -- EncoreCut Supabase Schema Migration
--- Beach, Please! (July 7–11, 2027) & NIBIRU 2027 (74-Day Black Sea Season)
+-- Live Festival & Multi-Stage Concert Season (2027)
 
 create table if not exists public.clip_jobs (
   job_id text primary key,
@@ -16,7 +16,7 @@ create table if not exists public.clip_jobs (
 create table if not exists public.artist_settings (
   artist text primary key,
   manual_review_required boolean not null default false,
-  default_stage_qr text not null default 'main_stage_beach_please',
+  default_stage_qr text not null default 'main_stage',
   updated_at timestamptz not null default now()
 );
 

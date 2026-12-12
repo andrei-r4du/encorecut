@@ -645,7 +645,7 @@ export function SocialFeedView({
   const [toast, setToast] = useState<string | null>(null);
 
   const scrollerRef = useRef<HTMLDivElement | null>(null);
-  const focusPostConsumedRef = useRef(false);
+  const consumedFocusPostIdRef = useRef<string | null>(null);
   const feedReqSeqRef = useRef(0);
   const feedAbortRef = useRef<AbortController | null>(null);
   const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -724,6 +724,9 @@ export function SocialFeedView({
 
         // Ignore stale responses if the user switched tabs while this request was in flight
         if (reqSeq !== feedReqSeqRef.current) return;
+        if (focusPostId && !append) {
+          consumedFocusPostIdRef.current = focusPostId;
+        }
 
         setPosts((prev) => {
           if (!append) return data.posts;
@@ -758,8 +761,10 @@ export function SocialFeedView({
   }, [refreshSession]);
 
   useEffect(() => {
-    const focus = !focusPostConsumedRef.current ? initialFocusPostId : null;
-    if (focus) focusPostConsumedRef.current = true;
+    const focus =
+      initialFocusPostId && consumedFocusPostIdRef.current !== initialFocusPostId
+        ? initialFocusPostId
+        : null;
     void loadFeed(tab, null, false, focus);
   }, [tab, initialFocusPostId, loadFeed]);
 

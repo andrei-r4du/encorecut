@@ -140,8 +140,20 @@ describe("API router", () => {
   it("rejects bad input", async () => {
     const bad = await POST(new Request("http://x", { method: "POST", body: "{nope" }), ctx("pov"));
     expect(bad.status).toBe(400);
+    const nullBody = await POST(new Request("http://x", { method: "POST", body: "null" }), ctx("pov"));
+    expect(nullBody.status).toBe(400);
+    const arrayBody = await POST(new Request("http://x", { method: "POST", body: "[]" }), ctx("pov"));
+    expect(arrayBody.status).toBe(400);
     const empty = await POST(new Request("http://x", { method: "POST", body: "{}" }), ctx("pov"));
     expect(empty.status).toBe(400);
+    const unauthFrame = await POST(
+      new Request("http://x/api/live-concerts/pov/nonexistent/frame", {
+        method: "POST",
+        body: JPEG,
+      }),
+      ctx("pov", "nonexistent", "frame")
+    );
+    expect([401, 403, 404]).toContain(unauthFrame.status);
   });
 });
 

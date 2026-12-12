@@ -127,19 +127,43 @@ const ClipInspectorDrawer = dynamic(
 );
 const FanCrmTab = dynamic(
   () => import("@/components/war-room/FanCrmTab").then((m) => m.FanCrmTab),
-  { ssr: false }
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center gap-2 py-8 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]">
+        <Loader2 className="h-4 w-4 animate-spin text-[#FF2A85]" />
+        <span>Loading Fan CRM...</span>
+      </div>
+    ),
+  }
 );
 const RightsQueueTab = dynamic(
   () =>
     import("@/components/war-room/RightsQueueTab").then(
       (m) => m.RightsQueueTab
     ),
-  { ssr: false }
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center gap-2 py-8 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]">
+        <Loader2 className="h-4 w-4 animate-spin text-[#D9FF00]" />
+        <span>Loading Approvals Queue...</span>
+      </div>
+    ),
+  }
 );
 const SponsorRoiTab = dynamic(
   () =>
     import("@/components/war-room/SponsorRoiTab").then((m) => m.SponsorRoiTab),
-  { ssr: false }
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex items-center gap-2 py-8 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]">
+        <Loader2 className="h-4 w-4 animate-spin text-[#00E5FF]" />
+        <span>Loading Sponsors &amp; ROI...</span>
+      </div>
+    ),
+  }
 );
 const SupercutModal = dynamic(
   () =>
@@ -635,7 +659,8 @@ export function EncoreCutSolarApp({
     setActiveCinemaJobId(match.job_id);
     setActivePlanet("cinema");
     setActiveMoon("watch-ab");
-  }, [playableJobs, stageQr]);
+    syncUniverseUrl(DEFAULT_UNIVERSE_ID, "cinema", "watch-ab");
+  }, [playableJobs, stageQr, syncUniverseUrl]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -964,8 +989,10 @@ export function EncoreCutSolarApp({
       ? "email"
       : "whatsapp";
 
+    setActiveUniverseId(DEFAULT_UNIVERSE_ID);
     setActivePlanet("cinema");
     setActiveMoon("watch-ab");
+    syncUniverseUrl(DEFAULT_UNIVERSE_ID, "cinema", "watch-ab");
     setLiveRenderJob(null);
     setIsRendering(true);
 

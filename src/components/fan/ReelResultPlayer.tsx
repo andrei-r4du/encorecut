@@ -495,7 +495,7 @@ export function ReelResultPlayer({
           loop
           muted={isMuted || audioMode === "studio"}
           preload="metadata"
-          className="hidden"
+          className="hidden bg-black object-contain"
         />
 
         {/* Pending Artist Clearance Preview Badge */}

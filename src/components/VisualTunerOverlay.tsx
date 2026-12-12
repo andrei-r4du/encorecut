@@ -352,7 +352,14 @@ export function VisualTunerOverlay({
             Tier·Tex
           </div>
           <div className="truncate text-[10px] font-bold tabular-nums text-[#F7F7F2] uppercase">
-            {perf.tier}·{perf.dpr.toFixed(2)}x·{perf.textures}T
+            {perf.tier === "high"
+              ? "HI"
+              : perf.tier === "medium"
+                ? "MED"
+                : perf.tier === "low"
+                  ? "LO"
+                  : "2D"}
+            ·{Number(perf.dpr.toFixed(1))}x·{perf.textures}T
           </div>
         </div>
       </div>

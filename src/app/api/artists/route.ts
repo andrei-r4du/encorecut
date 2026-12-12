@@ -15,7 +15,14 @@ export async function PATCH(req: NextRequest) {
     manual_review_required?: boolean;
   };
   try {
-    body = (await req.json()) as typeof body;
+    const parsedJson: unknown = await req.json();
+    if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+      return NextResponse.json(
+        { error: "Request body must be a JSON object." },
+        { status: 400 }
+      );
+    }
+    body = parsedJson as typeof body;
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON request body." },

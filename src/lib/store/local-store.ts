@@ -24,7 +24,34 @@ function writeJsonAtomic(filePath: string, data: unknown): void {
   ensureRuntimeDir();
   const tmpFile = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
   fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
-  fs.renameSync(tmpFile, filePath);
+  try {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      try {
+        fs.renameSync(tmpFile, filePath);
+        return;
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code;
+        if (
+          (code === "EPERM" || code === "EBUSY" || code === "EACCES") &&
+          attempt < 4
+        ) {
+          const until = Date.now() + 15 * (attempt + 1);
+          while (Date.now() < until) {
+            // brief synchronous retry backoff for Windows file handle release
+          }
+          continue;
+        }
+        throw err;
+      }
+    }
+  } catch (err) {
+    try {
+      if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile);
+    } catch {
+      // ignore cleanup error
+    }
+    throw err;
+  }
 }
 
 function readJsonSafe<T extends unknown[]>(filePath: string, fallback: T): T {

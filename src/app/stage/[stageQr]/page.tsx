@@ -10,7 +10,13 @@ export default async function StageEntryPage({
   params: Promise<{ stageQr: string }>;
 }) {
   const { stageQr } = await params;
-  const stage = getStageByQr(decodeURIComponent(stageQr));
+  let decodedQr = stageQr;
+  try {
+    decodedQr = decodeURIComponent(stageQr);
+  } catch {
+    decodedQr = stageQr;
+  }
+  const stage = getStageByQr(decodedQr);
   const data = await loadSolarAppBootstrap();
 
   return (

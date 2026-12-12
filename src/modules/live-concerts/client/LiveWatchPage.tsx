@@ -83,7 +83,7 @@ function LiveSlide({
             loop
             playsInline
             preload="metadata"
-            className="absolute inset-0 h-full w-full object-cover opacity-75"
+            className="absolute inset-0 h-full w-full bg-black object-contain opacity-75"
           />
         )}
         <span className="absolute inset-0 bg-gradient-to-t from-black via-black/25 to-black/50" />

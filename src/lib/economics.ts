@@ -3,7 +3,7 @@ import { FESTIVAL_SPONSORS } from "./schema";
 import { canonicalBrand, sponsorSourceOf } from "./sponsors";
 
 export interface RoiSimulationInput {
-  attendees: number; // Beach, Please! default: 150,000
+  attendees: number; // Festival default: 150,000
   optInRatePct: number; // Conservative: 10%, Target: 25%
   clipsPerOptedInFan: number; // Default: 1.5 (10% of 150k * 1.5 = 22.5k; 25% * 1.5 = 56.25k)
   viewsPerClipLow: number; // 800

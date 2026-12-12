@@ -1216,10 +1216,10 @@ export async function resolveStudioPreview(
     // An explicit override preview URL (War Room re-master / live-search pick)
     // must not be shadowed by a previously cached MP3 for the same slug: bypass
     // the cache unless the cached file was downloaded from that very URL.
-    const explicitOverride =
-      explicitPreviewUrl && explicitPreviewUrl.startsWith("http")
-        ? explicitPreviewUrl
-        : undefined;
+    // Untrusted caller URLs are ignored so they neither bypass the cache nor trigger SSRF.
+    const explicitOverride = isTrustedPreviewUrl(explicitPreviewUrl)
+      ? explicitPreviewUrl
+      : undefined;
     if (!explicitOverride || savedMeta.previewSourceUrl === explicitOverride) {
       return {
         url: `/api/media/previews/${cachedFilename}`,

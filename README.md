@@ -1,6 +1,6 @@
 # EncoreCut — 3D Spatial Concert Reel Studio & Live Festival War Room
 
-**Built for Beach, Please! (July 7–11, 2027) × NIBIRU 2027 (74-Day Black Sea Festival City Season).**
+**Built for Large-Scale Live Festivals & Multi-Stage Concert Seasons (2027).**
 
 EncoreCut turns distorted smartphone concert clips into studio-synced, TikTok/Reels safe-zone 9:16 vertical reels in seconds—with **zero app download** and **zero fan accounts**—while streaming real-time sponsor attribution, artist rights approvals, multi-angle fan supercuts, and opted-in fan CRM leads straight into a live B2B Festival War Room.
 
@@ -38,7 +38,7 @@ npm run dev
 - **Solar System Overview**: `http://127.0.0.1:3000/` (use the 3-planet 3D Solar System or the 1-click bottom Pipeline Stepper)
   - `01 CAPTURE & UPLOAD` — One seamless studio form: film live from mobile camera (`capture="environment"`), upload up to 3 MP4/MOV clips, or pick 1-tap stage captures; auto-identify tracks via Gemini 3.8 Flash live song ID or search keyless Deezer (or attach a full studio `.mp3`/`.wav` stem); choose `RESCUE & MASTER ORIGINAL` (real-time 5-band Web Audio Biquad EQ + FFmpeg rescue chain) or `REPLACE WITH STUDIO TRACK` (with 20 Hz Chromagram + Onset Flux phase-lock & Smart Sync Guard) + Crowd Ambience slider, and audition live with 28-band FFT `A/B LISTEN`
   - `02 REEL CINEMA` — 9:16 playback over RFC 7233 HTTP 206 byte-range streaming with synced Raw vs Master A/B switching, measured FFmpeg loudness delta (`dB`), Smart Sync Guard telemetry, TikTok/Reels `870×1360` Safe-Zone HUD, live artist-clearance unlock, WhatsApp/SMS/email delivery link, and `createPortal` `100dvh` black-bar fullscreen
-  - `03 WAR ROOM` — Live Clips & Multi-Angle Fan Supercut stitching (2–5 same-song clips), per-artist Manual Approval gates & `<70%` review queue, Clip Inspector with manual studio sync-offset fine-tuning, Sponsor Proof-of-Performance (click-to-filter + CSV/JSON export) & Beach, Please! → NIBIRU 2027 ROI Simulator, and Fan CRM CSV export
+  - `03 WAR ROOM` — Live Clips & Multi-Angle Fan Supercut stitching (2–5 same-song clips), per-artist Manual Approval gates & `<70%` review queue, Clip Inspector with manual studio sync-offset fine-tuning, Sponsor Proof-of-Performance (click-to-filter + CSV/JSON export) & Festival Season ROI Simulator, and Fan CRM CSV export
 - **Direct Routes**: `/stage/main_stage`, `/stage/arena_stage`, `/stage/side_stage`, `/war-room`.
 - **Real Concert Footage Drop-In**: Place real concert `.mp4` clips in `custom-concert-clips/` and re-run `npm run seed`.
 
@@ -53,7 +53,7 @@ npm run dev
 | Compute Cost (~€0.023 / reel) | €517.50 | €1,293.75 |
 | Projected Organic Views (800–2,000/reel) | 18.0M – 45.0M | 45.0M – 112.5M |
 | Earned Media Value (€3 CPM) | €54K – €135K | €135K – €337.5K |
-| NIBIRU 2027 Pass Cross-Sell (1.5% @ €90) | €20.25K | €50.63K |
+| Season Pass Cross-Sell (1.5% @ €90) | €20.25K | €50.63K |
 | B2B Sponsor Season Tier (25 brands @ €10K) | €250K | €250K |
 
 ---

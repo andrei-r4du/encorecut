@@ -310,6 +310,11 @@ video:-webkit-full-screen {
   background-color: #000000 !important;
 }
 
+video::backdrop,
+.encorecut-video-stage::backdrop {
+  background-color: #000000 !important;
+}
+
 .encorecut-video-stage:fullscreen,
 .encorecut-video-stage:-webkit-full-screen,
 .encorecut-video-stage-fs {

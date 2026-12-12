@@ -288,13 +288,13 @@ export function GoLive({ target, onClose }: { target: GoLiveTarget; onClose: () 
   const isLive = phase === "live";
 
   return (
-    <div className="lc-fade-in fixed inset-0 z-[70] overflow-hidden bg-[#05060B] text-[#F7F7F2]" role="dialog" aria-modal="true" aria-label="Go live" data-covers-scene>
+    <div className="lc-fade-in fixed inset-0 z-[70] overflow-hidden bg-black text-[#F7F7F2]" role="dialog" aria-modal="true" aria-label="Go live" data-covers-scene>
       <video
         ref={videoRef}
         muted
         playsInline
         autoPlay
-        className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-300 ${isLive || phase === "starting" ? "opacity-100" : "opacity-0"} ${facing === "user" ? "-scale-x-100" : ""}`}
+        className={`absolute inset-0 h-full w-full bg-black object-contain transition-opacity duration-300 ${isLive || phase === "starting" ? "opacity-100" : "opacity-0"} ${facing === "user" ? "-scale-x-100" : ""}`}
       />
       <div className="pointer-events-none absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-black/75" />
 

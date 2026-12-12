@@ -71,7 +71,14 @@ export async function PATCH(
     override_stream_url?: string;
   };
   try {
-    body = (await req.json()) as typeof body;
+    const parsedJson: unknown = await req.json();
+    if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
+      return NextResponse.json(
+        { error: "Request body must be a JSON object." },
+        { status: 400 }
+      );
+    }
+    body = parsedJson as typeof body;
   } catch {
     return NextResponse.json(
       { error: "Invalid JSON request body." },
@@ -80,6 +87,30 @@ export async function PATCH(
   }
 
   if (body.action === "reprocess") {
+    const overrideFields = [
+      "override_artist",
+      "override_track_title",
+      "override_preview_url",
+      "override_cover_medium",
+      "override_cover_xl",
+      "override_stream_url",
+    ] as const;
+    const rawObj = body as Record<string, unknown>;
+    const cleanOverrides: Partial<Record<(typeof overrideFields)[number], string>> = {};
+    for (const field of overrideFields) {
+      const val = rawObj[field];
+      if (val !== undefined && val !== null) {
+        if (typeof val !== "string") {
+          return NextResponse.json(
+            { error: `Field "${field}" must be a string.` },
+            { status: 400 }
+          );
+        }
+        const trimmed = val.trim();
+        if (trimmed) cleanOverrides[field] = trimmed;
+      }
+    }
+
     try {
       const rawVideoPath = resolveLocalRawVideoPath(existing.outputs.raw_video_url);
       if (!rawVideoPath) {
@@ -89,9 +120,9 @@ export async function PATCH(
         );
       }
 
-      const targetArtist = body.override_artist?.trim() || existing.audio_match.artist;
+      const targetArtist = cleanOverrides.override_artist || existing.audio_match.artist;
       const targetTrack =
-        body.override_track_title?.trim() || existing.audio_match.track_title;
+        cleanOverrides.override_track_title || existing.audio_match.track_title;
       const stage = getStageByQr(existing.fan.stage_qr);
       const fallbackSlot =
         getSlotByArtist(targetArtist) ?? getSlotByStageQr(stage.stage_qr);
@@ -100,11 +131,11 @@ export async function PATCH(
         targetArtist,
         targetTrack,
         fallbackSlot,
-        body.override_preview_url,
+        cleanOverrides.override_preview_url,
         {
-          albumCoverMedium: body.override_cover_medium,
-          albumCoverXl: body.override_cover_xl,
-          streamUrl: body.override_stream_url,
+          albumCoverMedium: cleanOverrides.override_cover_medium,
+          albumCoverXl: cleanOverrides.override_cover_xl,
+          streamUrl: cleanOverrides.override_stream_url,
         }
       );
 

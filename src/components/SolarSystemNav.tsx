@@ -536,7 +536,7 @@ export function SolarSystemNav({
       qualityPreference === "2d"
         ? "2d"
         : qualityPreference === "auto"
-          ? resolveInitialAutoTier()
+          ? "high"
           : qualityPreference
     );
 
@@ -827,7 +827,7 @@ export function SolarSystemNav({
       initialAspect < 0.75 ? Math.min(68, initVis.camera.fov + 16) : initVis.camera.fov,
       initialAspect,
       0.1,
-      320
+      420
     );
     camera.position.set(
       0,
@@ -995,7 +995,7 @@ export function SolarSystemNav({
 
     // 1. Background Starfield via single InstancedMesh
     const maxStars = STAR_COUNT_BY_TIER.high;
-    const starGeo = new THREE.IcosahedronGeometry(0.115, 0);
+    const starGeo = new THREE.IcosahedronGeometry(0.22, 0);
     const starMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const starInstanced = new THREE.InstancedMesh(starGeo, starMat, maxStars);
     starInstanced.frustumCulled = false;
@@ -1014,7 +1014,8 @@ export function SolarSystemNav({
       return starSeed / 4294967296;
     };
     for (let i = 0; i < maxStars; i++) {
-      const r = 52 + nextRand() * 96;
+      // Keep entire starfield shell outside max portrait/zoom-out camera radius (~122)
+      const r = 130 + nextRand() * 120;
       const theta = nextRand() * Math.PI * 2;
       const phi = Math.acos(2 * nextRand() - 1);
       tmpObj.position.set(
