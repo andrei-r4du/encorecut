@@ -141,9 +141,21 @@ export function WarRoomDashboard({
           type: string;
           payload: unknown;
         };
-        if (parsed.type === "job:insert" || parsed.type === "job:update") {
-          upsertJobInState(parsed.payload as ClipJob);
-        } else if (parsed.type === "artist:update") {
+        if (
+          parsed.type === "job:insert" ||
+          parsed.type === "job:update" ||
+          parsed.type === "job:created" ||
+          parsed.type === "job:updated"
+        ) {
+          const updatedJob = parsed.payload as ClipJob;
+          upsertJobInState(updatedJob);
+          setInspectedJob((cur) =>
+            cur?.job_id === updatedJob.job_id ? updatedJob : cur
+          );
+        } else if (
+          parsed.type === "artist:update" ||
+          parsed.type === "artist:updated"
+        ) {
           upsertArtistInState(parsed.payload as ArtistSetting);
         } else if (parsed.type === "supercut:created") {
           const sc = parsed.payload as SupercutRecord;
@@ -210,19 +222,29 @@ export function WarRoomDashboard({
 
   const kpis = useMemo(() => {
     const active = jobs.filter((j) => !j.meta?.rejected);
+    const scored = active.filter(
+      (j) => j.status !== "processing" && j.status !== "failed"
+    );
     const avgViral =
-      active.length > 0
+      scored.length > 0
         ? Math.round(
-            active.reduce((s, j) => s + j.video_analysis.viral_score, 0) /
-              active.length
+            scored.reduce((s, j) => s + j.video_analysis.viral_score, 0) /
+              scored.length
           )
         : 0;
     const reviewCount = active.filter(
       (j) =>
-        j.status === "needs_review" ||
-        j.outputs.artist_approval === "pending_review"
+        j.status !== "processing" &&
+        j.status !== "failed" &&
+        (j.status === "needs_review" ||
+          j.outputs.artist_approval === "pending_review")
     ).length;
-    const optedInFans = active.filter((j) => j.fan.ugc_consent).length;
+    const optedInFans = active.filter(
+      (j) =>
+        j.status !== "failed" &&
+        j.fan.ugc_consent &&
+        Boolean(j.fan.contact.trim())
+    ).length;
     return {
       totalClips: active.length,
       avgViral,
@@ -231,22 +253,54 @@ export function WarRoomDashboard({
     };
   }, [jobs]);
 
-  const artistOptions = useMemo(
-    () => ["ALL", ...Array.from(new Set(jobs.map((j) => j.audio_match.artist)))],
+  const artistOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const j of jobs) {
+      if (j.meta?.rejected) continue;
+      const name = j.audio_match.artist.trim();
+      if (!name) continue;
+      const key = name.toLowerCase();
+      if (!map.has(key)) map.set(key, name);
+    }
+    return ["ALL", ...Array.from(map.values())];
+  }, [jobs]);
+
+  const stageOptions = useMemo(
+    () => [
+      "ALL",
+      ...Array.from(
+        new Set(jobs.filter((j) => !j.meta?.rejected).map((j) => j.fan.stage_qr))
+      ),
+    ],
     [jobs]
   );
 
-  const stageOptions = useMemo(
-    () => ["ALL", ...Array.from(new Set(jobs.map((j) => j.fan.stage_qr)))],
-    [jobs]
-  );
+  const sponsorOptions = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const sp of FESTIVAL_SPONSORS) {
+      map.set(sp.toLowerCase(), sp);
+    }
+    for (const j of jobs) {
+      if (j.meta?.rejected) continue;
+      for (const sp of j.video_analysis.detected_sponsors) {
+        const name = sp.brand.trim();
+        if (!name) continue;
+        const key = name.toLowerCase();
+        if (!map.has(key)) map.set(key, name);
+      }
+    }
+    return Array.from(map.values());
+  }, [jobs]);
 
   const multiviewJobs = useMemo(() => {
     const q = trackSearch.trim().toLowerCase();
     return jobs
       .filter((j) => !j.meta?.rejected)
       .filter((j) =>
-        artistFilter === "ALL" ? true : j.audio_match.artist === artistFilter
+        artistFilter === "ALL"
+          ? true
+          : j.audio_match.artist.trim().toLowerCase() ===
+            artistFilter.trim().toLowerCase()
       )
       .filter((j) =>
         stageFilter === "ALL" ? true : j.fan.stage_qr === stageFilter
@@ -396,6 +450,12 @@ export function WarRoomDashboard({
       setJobs((prev) =>
         prev.map((j) => (j.job_id === data.job.job_id ? data.job : j))
       );
+      setInspectedJob((cur) =>
+        cur?.job_id === data.job.job_id ? data.job : cur
+      );
+      if (action === "reject") {
+        setSelectedIds((prev) => prev.filter((id) => id !== jobId));
+      }
     }
   };
 
@@ -647,7 +707,7 @@ export function WarRoomDashboard({
                           >
                             All Sponsors
                           </option>
-                          {FESTIVAL_SPONSORS.map((sp) => (
+                          {sponsorOptions.map((sp) => (
                             <option
                               key={sp}
                               value={sp}

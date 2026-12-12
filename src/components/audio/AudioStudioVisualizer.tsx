@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Pause, Play, Volume2 } from "lucide-react";
+import { AlertTriangle, Loader2, Pause, Play, Volume2 } from "lucide-react";
 
 interface AudioStudioVisualizerProps {
   mode: "eq_master" | "replace";
@@ -10,6 +10,10 @@ interface AudioStudioVisualizerProps {
   studioPreviewUrl: string;
   artistLabel: string;
   trackLabel: string;
+  /** True when a custom clip is loaded without a manually chosen catalog song */
+  isCustomAutoDetect?: boolean;
+  /** Fallback stage studio preview label shown transparently when isCustomAutoDetect is true */
+  studioFallbackLabel?: string;
   /** Mutable ref updated at 60fps with ZERO React re-renders */
   energyRef?: React.MutableRefObject<number>;
 }
@@ -36,18 +40,23 @@ export function AudioStudioVisualizer({
   studioPreviewUrl,
   artistLabel,
   trackLabel,
+  isCustomAutoDetect = false,
+  studioFallbackLabel,
   energyRef,
 }: AudioStudioVisualizerProps) {
   const [auditionSide, setAuditionSide] = useState<"processed" | "raw">(
     "processed"
   );
   const [isPlaying, setIsPlaying] = useState(false);
+  const [isLoadingAudio, setIsLoadingAudio] = useState(false);
+  const [audioNotice, setAudioNotice] = useState<string | null>(null);
 
   const rawAudioRef = useRef<HTMLAudioElement | null>(null);
   const studioAudioRef = useRef<HTMLAudioElement | null>(null);
   const webAudioRef = useRef<RawWebAudioGraph | null>(null);
   const barRefs = useRef<Array<SVGRectElement | null>>([]);
   const rafRef = useRef<number>(0);
+  const startedOnceRef = useRef<boolean>(false);
 
   /**
    * Lazily initializes a real Web Audio API rescue chain on the local same-origin
@@ -186,13 +195,15 @@ export function AudioStudioVisualizer({
         }
         if (raw) {
           raw.muted = bed <= 0.005;
-          raw.volume = bed;
+          // Apply crowd bed level inside Web Audio masterGain when graph is attached
+          // so browsers where MediaElementAudioSourceNode ignores element.volume behave identically.
+          raw.volume = graph ? 1.0 : bed;
         }
         if (graph) {
           graph.dryGain.gain.setTargetAtTime(0.0, now, 0.02);
           graph.wetGain.gain.setTargetAtTime(1.0, now, 0.02);
           graph.masterGain.gain.setTargetAtTime(
-            bed <= 0.005 ? 0.0 : 1.0,
+            bed <= 0.005 ? 0.0 : bed,
             now,
             0.02
           );
@@ -216,9 +227,13 @@ export function AudioStudioVisualizer({
     []
   );
 
-  // Close AudioContext cleanly on unmount
+  // Pause audio elements and close AudioContext cleanly on unmount
   useEffect(() => {
+    const rawEl = rawAudioRef.current;
+    const studioEl = studioAudioRef.current;
     return () => {
+      rawEl?.pause();
+      studioEl?.pause();
       const graph = webAudioRef.current;
       webAudioRef.current = null;
       if (graph && graph.ctx.state !== "closed") {
@@ -227,20 +242,59 @@ export function AudioStudioVisualizer({
     };
   }, []);
 
-  // Stop audition cleanly when media source changes
+  // Reset & reload audition tracks cleanly when media source changes
   useEffect(() => {
     const raw = rawAudioRef.current;
     const studio = studioAudioRef.current;
-    if (raw) raw.pause();
-    if (studio) studio.pause();
+    if (raw) {
+      raw.pause();
+      try {
+        raw.currentTime = 0;
+      } catch {
+        // Metadata not loaded yet
+      }
+      raw.load();
+    }
+    if (studio) {
+      studio.pause();
+      try {
+        studio.currentTime = 0;
+      } catch {
+        // Metadata not loaded yet
+      }
+      studio.load();
+    }
+    startedOnceRef.current = false;
     setIsPlaying(false);
+    setIsLoadingAudio(false);
+    setAudioNotice(null);
     if (energyRef) energyRef.current = 0;
   }, [rawMediaUrl, studioPreviewUrl, energyRef]);
 
-  // Sync mute, volume, and live Web Audio dry/wet EQ routing on A/B or mode switch
+  // Sync mute, volume, live Web Audio dry/wet EQ routing, and active playback on A/B or mode switch
   useEffect(() => {
     applyRouting(auditionSide, mode, crowdBedPct);
-  }, [applyRouting, auditionSide, crowdBedPct, mode]);
+    if (!isPlaying) return;
+
+    const raw = rawAudioRef.current;
+    const studio = studioAudioRef.current;
+    const needsStudio = auditionSide === "processed" && mode === "replace";
+    const needsRaw =
+      auditionSide === "raw" ||
+      mode === "eq_master" ||
+      (mode === "replace" && crowdBedPct > 0);
+
+    if (needsStudio && studio && studio.paused) {
+      studio.play().catch(() => {
+        setAudioNotice(
+          "Studio preview unavailable — try another track or Rescue & Master Original."
+        );
+      });
+    }
+    if (needsRaw && raw && raw.paused) {
+      raw.play().catch(() => {});
+    }
+  }, [applyRouting, auditionSide, crowdBedPct, isPlaying, mode]);
 
   // 60fps direct SVG DOM updates via refs driven by real AnalyserNode FFT (ZERO React setState calls per frame)
   useEffect(() => {
@@ -369,22 +423,62 @@ export function AudioStudioVisualizer({
       raw.pause();
       studio.pause();
       setIsPlaying(false);
+      setIsLoadingAudio(false);
       return;
     }
+
+    setAudioNotice(null);
+    setIsLoadingAudio(true);
 
     try {
       ensureWebAudioGraph();
       applyRouting(auditionSide, mode, crowdBedPct);
 
-      raw.currentTime =
-        Number.isFinite(raw.duration) && raw.duration > 3.5 ? 2.0 : 0;
-      studio.currentTime =
-        Number.isFinite(studio.duration) && studio.duration > 6.0 ? 4.2 : 0;
+      // Jump to an energetic preview point only on initial start; resume smoothly after pause
+      if (!startedOnceRef.current) {
+        try {
+          raw.currentTime =
+            Number.isFinite(raw.duration) && raw.duration > 3.5 ? 2.0 : 0;
+        } catch {
+          // Ignore seek before metadata
+        }
+        try {
+          studio.currentTime =
+            Number.isFinite(studio.duration) && studio.duration > 6.0 ? 4.2 : 0;
+        } catch {
+          // Ignore seek before metadata
+        }
+        startedOnceRef.current = true;
+      }
 
-      await Promise.allSettled([raw.play(), studio.play()]);
-      setIsPlaying(true);
+      const [rawRes, studioRes] = await Promise.allSettled([
+        raw.play(),
+        studio.play(),
+      ]);
+
+      const rawOk = rawRes.status === "fulfilled";
+      const studioOk = studioRes.status === "fulfilled";
+      const activeNeedsStudio =
+        auditionSide === "processed" && mode === "replace";
+      const activeOk = activeNeedsStudio ? studioOk : rawOk;
+
+      if (!activeOk) {
+        raw.pause();
+        studio.pause();
+        setIsPlaying(false);
+        setAudioNotice(
+          activeNeedsStudio
+            ? "Studio preview unavailable right now — try searching another song or switch to Rescue & Master Original."
+            : "No playable audio track detected in this video — try Replace With Studio Track."
+        );
+      } else {
+        setIsPlaying(true);
+      }
     } catch {
       setIsPlaying(false);
+      setAudioNotice("Could not start audio playback. Click play to retry.");
+    } finally {
+      setIsLoadingAudio(false);
     }
   };
 
@@ -417,10 +511,15 @@ export function AudioStudioVisualizer({
         src={rawMediaUrl}
         crossOrigin="anonymous"
         loop
-        preload="none"
+        preload="metadata"
       />
       {/* Remote Deezer studio preview kept un-CORS'd so zero CORS errors ever occur */}
-      <audio ref={studioAudioRef} src={studioPreviewUrl} loop preload="none" />
+      <audio
+        ref={studioAudioRef}
+        src={studioPreviewUrl}
+        loop
+        preload="metadata"
+      />
 
       {/* Header + Instant A/B Listen Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -428,10 +527,13 @@ export function AudioStudioVisualizer({
           <button
             type="button"
             onClick={togglePlay}
-            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D9FF00] text-[#07070A] transition-transform hover:scale-105 cursor-pointer"
+            disabled={isLoadingAudio}
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-[#D9FF00] text-[#07070A] transition-transform hover:scale-105 disabled:opacity-70 cursor-pointer"
             aria-label={isPlaying ? "Pause audio audition" : "Play audio audition"}
           >
-            {isPlaying ? (
+            {isLoadingAudio ? (
+              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+            ) : isPlaying ? (
               <Pause className="h-3.5 w-3.5" />
             ) : (
               <Play className="ml-0.5 h-3.5 w-3.5" />
@@ -449,7 +551,11 @@ export function AudioStudioVisualizer({
               </span>
             </div>
             <div className="truncate text-xs text-[#F7F7F2]/85">
-              {artistLabel} — {trackLabel}
+              {isCustomAutoDetect &&
+              mode === "replace" &&
+              auditionSide === "processed"
+                ? `Stage Preview: ${studioFallbackLabel ?? `${artistLabel} — ${trackLabel}`}`
+                : `${artistLabel} — ${trackLabel}`}
             </div>
           </div>
         </div>
@@ -563,17 +669,27 @@ export function AudioStudioVisualizer({
         </div>
       </div>
 
-      <div className="flex items-center justify-between font-mono-tech text-[10px] text-[#9CA3AF]">
-        <span className="inline-flex items-center gap-1.5">
-          <Volume2 className="h-3 w-3 shrink-0 text-[#00E5FF]" />
-          {auditionSide === "raw"
-            ? "Unprocessed concert phone mic"
-            : mode === "eq_master"
-              ? "Removes crowd rumble & harshness · Balanced loudness"
-              : crowdBedPct === 0
-                ? "Clean studio track · Pure master"
-                : `Clean studio track + ${crowdBedPct}% live crowd`}
-        </span>
+      <div className="space-y-1.5 font-mono-tech text-[10px] text-[#9CA3AF]">
+        <div className="flex items-center justify-between">
+          <span className="inline-flex items-center gap-1.5">
+            <Volume2 className="h-3 w-3 shrink-0 text-[#00E5FF]" />
+            {auditionSide === "raw"
+              ? "Unprocessed concert phone mic"
+              : mode === "eq_master"
+                ? "Removes crowd rumble & harshness · Balanced loudness"
+                : isCustomAutoDetect
+                  ? "Auto-detects your song on render · Search above to preview another track"
+                  : crowdBedPct === 0
+                    ? "Clean studio track · Pure master"
+                    : `Clean studio track + ${crowdBedPct}% live crowd`}
+          </span>
+        </div>
+        {audioNotice && (
+          <div className="flex items-start gap-1.5 text-[10px] text-[#FFB39E]">
+            <AlertTriangle className="mt-0.5 h-3 w-3 shrink-0 text-[#FF4D1C]" />
+            <span>{audioNotice}</span>
+          </div>
+        )}
       </div>
     </div>
   );

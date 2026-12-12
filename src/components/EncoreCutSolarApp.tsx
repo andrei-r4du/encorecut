@@ -306,8 +306,10 @@ export function EncoreCutSolarApp({
     () =>
       activeJobs.filter(
         (j) =>
-          j.status === "needs_review" ||
-          j.outputs.artist_approval === "pending_review"
+          j.status !== "processing" &&
+          j.status !== "failed" &&
+          (j.status === "needs_review" ||
+            j.outputs.artist_approval === "pending_review")
       ).length,
     [activeJobs]
   );
@@ -315,7 +317,10 @@ export function EncoreCutSolarApp({
   const optedInCount = useMemo(
     () =>
       activeJobs.filter(
-        (j) => j.fan.ugc_consent && Boolean(j.fan.contact.trim())
+        (j) =>
+          j.status !== "failed" &&
+          j.fan.ugc_consent &&
+          Boolean(j.fan.contact.trim())
       ).length,
     [activeJobs]
   );
@@ -525,13 +530,22 @@ export function EncoreCutSolarApp({
     const foundSlot = timetable.slots.find((s) => s.stage_qr === qr);
     if (foundSlot) setSelectedSlotId(foundSlot.id);
     setUploadedFiles([]);
+    if (fileInputRef.current) fileInputRef.current.value = "";
     setRenderError(null);
   };
 
   const handleFilesSelected = (files: FileList | null) => {
     if (!files || files.length === 0) return;
-    const list = Array.from(files).slice(0, 3);
-    setUploadedFiles(list);
+    const validVideos = Array.from(files).filter(
+      (f) =>
+        f.type.startsWith("video/") ||
+        /\.(mp4|mov|m4v|webm|mkv|avi)$/i.test(f.name)
+    );
+    if (validVideos.length === 0) {
+      setRenderError("Please select a video file (MP4, MOV, or WebM).");
+      return;
+    }
+    setUploadedFiles(validVideos.slice(0, 3));
     setRenderError(null);
   };
 
@@ -695,6 +709,15 @@ export function EncoreCutSolarApp({
     selectedTrackKey !== "MISMATCH";
 
   const toggleSelectClip = (jobId: string) => {
+    const target = activeJobs.find((j) => j.job_id === jobId);
+    if (
+      !target ||
+      target.status === "processing" ||
+      target.status === "failed" ||
+      !target.outputs.rendered_reel_url
+    ) {
+      return;
+    }
     setStitchError(null);
     setSelectedIds((prev) =>
       prev.includes(jobId)
@@ -956,10 +979,10 @@ export function EncoreCutSolarApp({
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer"
+              className="inline-flex min-h-[44px] min-w-[44px] -mr-2.5 -mt-2.5 items-center justify-center gap-1.5 rounded-full font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer sm:mr-0 sm:mt-0 sm:min-h-0 sm:min-w-0 sm:rounded-none"
               aria-label="Open Stage QR Code"
             >
-              <QrCode className="h-3.5 w-3.5" />
+              <QrCode className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
               <span className="hidden sm:inline">QR</span>
             </button>
           </div>
@@ -1074,7 +1097,10 @@ export function EncoreCutSolarApp({
                   type="file"
                   accept="video/*"
                   multiple
-                  onChange={(e) => handleFilesSelected(e.target.files)}
+                  onChange={(e) => {
+                    handleFilesSelected(e.target.files);
+                    e.currentTarget.value = "";
+                  }}
                   className="hidden"
                 />
 
@@ -1122,13 +1148,19 @@ export function EncoreCutSolarApp({
                     </div>
                     <div className="font-mono-tech text-[11px] text-[#9CA3AF]">
                       {uploadedFiles.length > 0
-                        ? `${(uploadedFiles[0].size / (1024 * 1024)).toFixed(2)} MB`
+                        ? `${(uploadedFiles[0].size / (1024 * 1024)).toFixed(2)} MB${uploadedFiles.length > 1 ? ` · +${uploadedFiles.length - 1} more clip${uploadedFiles.length > 2 ? "s" : ""}` : ""}`
                         : `${activeStage?.name ?? "Main Stage"} · ${activeSlot?.bpm ?? 118} BPM`}
                     </div>
                     {uploadedFiles.length > 0 && (
                       <button
                         type="button"
-                        onClick={() => setUploadedFiles([])}
+                        onClick={() => {
+                          setUploadedFiles([]);
+                          if (fileInputRef.current) {
+                            fileInputRef.current.value = "";
+                          }
+                          setRenderError(null);
+                        }}
                         className="font-mono-tech text-[10px] font-bold uppercase text-[#FF4D1C] hover:underline cursor-pointer"
                       >
                         Remove File
@@ -1416,6 +1448,10 @@ export function EncoreCutSolarApp({
                           ? uploadedFiles[0].name
                           : detectedTrack
                     }
+                    isCustomAutoDetect={
+                      uploadedFiles.length > 0 && !selectedCatalogTrack
+                    }
+                    studioFallbackLabel={`${activeSlot?.artist ?? "The Motans"} — ${activeSlot?.track_title ?? "Weekend"}`}
                     energyRef={labAudioEnergyRef}
                   />
                 </div>
@@ -1443,7 +1479,10 @@ export function EncoreCutSolarApp({
                     <input
                       type="checkbox"
                       checked={ugcConsent}
-                      onChange={(e) => setUgcConsent(e.target.checked)}
+                      onChange={(e) => {
+                        setUgcConsent(e.target.checked);
+                        if (e.target.checked) setRenderError(null);
+                      }}
                       className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#D9FF00]"
                     />
                     <span>
@@ -1504,7 +1543,7 @@ export function EncoreCutSolarApp({
                   <div className="space-y-4 py-2">
                     <div className="text-center">
                       <div className="font-mono-tech text-[10px] font-bold tracking-[0.24em] uppercase text-[#D9FF00]">
-                        FFMPEG 9:16 MASTER PIPELINE
+                        9:16 STUDIO MASTER PIPELINE
                       </div>
                       <h3 className="mt-1 text-base font-bold text-[#F7F7F2]">
                         {PROCESSING_STEPS[processingStage]}
@@ -1513,8 +1552,16 @@ export function EncoreCutSolarApp({
                     <PhaseLockVisualizer
                       elapsedSec={renderElapsedSec}
                       syncOffsetSec={activeSlot?.default_sync_offset_sec ?? 4.2}
-                      artistHint={detectedArtist}
-                      trackHint={detectedTrack}
+                      artistHint={
+                        uploadedFiles.length > 0 && !selectedCatalogTrack
+                          ? "Custom Concert Clip"
+                          : detectedArtist
+                      }
+                      trackHint={
+                        uploadedFiles.length > 0 && !selectedCatalogTrack
+                          ? uploadedFiles[0].name
+                          : detectedTrack
+                      }
                       stageTag={activeStage?.name ?? "Main Stage"}
                     />
                     <div className="flex justify-center">
@@ -1523,7 +1570,7 @@ export function EncoreCutSolarApp({
                         onClick={resolveFallbackReel}
                         className="font-mono-tech text-[10px] tracking-[0.16em] uppercase text-[#9CA3AF] hover:text-[#D9FF00] cursor-pointer"
                       >
-                        Instant Stage Fallback (Ctrl+Shift+F)
+                        Preview Latest Ready Reel (Ctrl+Shift+F)
                       </button>
                     </div>
                   </div>
@@ -1710,11 +1757,17 @@ export function EncoreCutSolarApp({
                 )}
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                  {filteredWarRoomJobs.map((job) => {
+                  {filteredWarRoomJobs.map((job, idx) => {
                     const isChecked = selectedIds.includes(job.job_id);
+                    const canMixClip =
+                      job.status !== "processing" &&
+                      job.status !== "failed" &&
+                      Boolean(job.outputs.rendered_reel_url);
                     const needsReview =
-                      job.status === "needs_review" ||
-                      job.outputs.artist_approval === "pending_review";
+                      job.status !== "processing" &&
+                      job.status !== "failed" &&
+                      (job.status === "needs_review" ||
+                        job.outputs.artist_approval === "pending_review");
                     return (
                       <article
                         key={job.job_id}
@@ -1731,7 +1784,7 @@ export function EncoreCutSolarApp({
                               muted
                               loop
                               playsInline
-                              preload="metadata"
+                              preload={idx < 8 ? "metadata" : "none"}
                               onMouseEnter={(e) => {
                                 e.currentTarget.play().catch(() => {});
                               }}
@@ -1742,16 +1795,25 @@ export function EncoreCutSolarApp({
                             />
                           ) : (
                             <div className="flex h-full items-center justify-center font-mono-tech text-[10px] text-[#9CA3AF]">
-                              PROCESSING
+                              {job.status === "failed"
+                                ? "FAILED"
+                                : "PROCESSING"}
                             </div>
                           )}
 
-                          <label className="absolute top-2 left-2 flex items-center gap-1 bg-black/75 px-2 py-0.5 text-[10px] font-semibold text-white cursor-pointer">
+                          <label
+                            className={`absolute top-2 left-2 flex items-center gap-1 bg-black/75 px-2 py-0.5 text-[10px] font-semibold ${
+                              canMixClip
+                                ? "text-white cursor-pointer"
+                                : "text-[#636878] cursor-not-allowed opacity-60"
+                            }`}
+                          >
                             <input
                               type="checkbox"
                               checked={isChecked}
+                              disabled={!canMixClip}
                               onChange={() => toggleSelectClip(job.job_id)}
-                              className="h-3 w-3 accent-[#D9FF00]"
+                              className="h-3 w-3 accent-[#D9FF00] disabled:cursor-not-allowed"
                             />
                             <span>Mix</span>
                           </label>

@@ -86,11 +86,13 @@ export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
         };
         const vStream = parsed.streams?.find((s) => s.codec_type === "video");
         const aStream = parsed.streams?.find((s) => s.codec_type === "audio");
-        const durationSec = Number(
+        const rawDur = Number(
           parsed.format?.duration ?? vStream?.duration ?? "12"
         );
+        const durationSec =
+          Number.isFinite(rawDur) && rawDur > 0 ? rawDur : 12;
         resolve({
-          durationSec: Number.isFinite(durationSec) ? durationSec : 12,
+          durationSec,
           width: vStream?.width ?? 1080,
           height: vStream?.height ?? 1920,
           hasAudio: Boolean(aStream),
@@ -109,7 +111,7 @@ function clampPeakWindow(
   rawEnd: number,
   durationSec: number
 ): { start: number; end: number } {
-  const total = Math.max(2, durationSec);
+  const total = Math.max(0.5, durationSec);
   if (total <= 10.5) {
     return { start: 0, end: Number(total.toFixed(2)) };
   }
@@ -313,8 +315,13 @@ async function tryGeminiAnalysis(
 
 async function detectAudioEnergyPeakWindow(
   rawVideoPath: string,
-  durationSec: number
+  durationSec: number,
+  hasAudio = true
 ): Promise<{ start: number; end: number; peakDb: number }> {
+  if (!hasAudio) {
+    const w = clampPeakWindow(0, Math.min(durationSec, 12), durationSec);
+    return { ...w, peakDb: -12 };
+  }
   try {
     const { stderr } = await runFfmpegCommand(
       [
@@ -390,7 +397,8 @@ export async function runVideoAnalysis(params: {
   // 2. Deterministic FFprobe + FFmpeg astats energy peak fallback
   const energy = await detectAudioEnergyPeakWindow(
     rawVideoPath,
-    probe.durationSec
+    probe.durationSec,
+    probe.hasAudio
   );
 
   // Derive realistic viral score (82–96) from peak acoustic energy

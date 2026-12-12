@@ -28,7 +28,6 @@ export async function renderMultiAngleSupercut(
   }
 
   const segmentDur = jobs.length <= 3 ? 3.8 : 3.2;
-  const totalDur = Number((segmentDur * jobs.length).toFixed(2));
 
   const tempDir = fs.mkdtempSync(
     path.join(os.tmpdir(), `encorecut-sc-${crypto.randomBytes(3).toString("hex")}-`)
@@ -46,6 +45,7 @@ export async function renderMultiAngleSupercut(
 
     const args: string[] = ["-y"];
     const clipHasAudio: boolean[] = [];
+    const clipSegDurs: number[] = [];
 
     for (let i = 0; i < jobs.length; i++) {
       const job = jobs[i];
@@ -60,15 +60,23 @@ export async function renderMultiAngleSupercut(
       const probe = await probeVideoFile(mediaPath);
       clipHasAudio.push(probe.hasAudio);
 
+      const actualSegDur = Number(
+        Math.min(segmentDur, Math.max(0.5, probe.durationSec)).toFixed(2)
+      );
+      clipSegDurs.push(actualSegDur);
+
       // Chronological staggered slice offset across angles
-      const maxStart = Math.max(0, probe.durationSec - segmentDur - 0.2);
+      const maxStart = Math.max(0, probe.durationSec - actualSegDur - 0.2);
       const sliceStart = Number(
         Math.min(maxStart, (i * 1.4) % Math.max(1, maxStart || 1)).toFixed(2)
       );
 
-      args.push("-ss", String(sliceStart), "-t", String(segmentDur), "-i", mediaPath);
+      args.push("-ss", String(sliceStart), "-t", String(actualSegDur), "-i", mediaPath);
     }
 
+    const actualTotalDur = Number(
+      clipSegDurs.reduce((acc, d) => acc + d, 0).toFixed(2)
+    );
     const studioIdx = jobs.length;
     const headerIdx = jobs.length + 1;
 
@@ -78,7 +86,7 @@ export async function renderMultiAngleSupercut(
       "-ss",
       String(Math.max(0, Math.min(14, primary.audio_match.sync_offset_sec))),
       "-t",
-      String(totalDur),
+      String(actualTotalDur),
       "-i",
       studioPath,
       "-i",
@@ -91,7 +99,7 @@ export async function renderMultiAngleSupercut(
 
     for (let i = 0; i < jobs.length; i++) {
       filterParts.push(
-        `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,setpts=PTS-STARTPTS[sv${i}]`
+        `[${i}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[sv${i}]`
       );
       videoLabels.push(`[sv${i}]`);
 
@@ -101,7 +109,7 @@ export async function renderMultiAngleSupercut(
         );
       } else {
         filterParts.push(
-          `anullsrc=r=48000:cl=stereo,atrim=0:${segmentDur},asetpts=PTS-STARTPTS[sa${i}]`
+          `anullsrc=r=48000:cl=stereo,atrim=0:${clipSegDurs[i]},asetpts=PTS-STARTPTS[sa${i}]`
         );
       }
       audioLabels.push(`[sa${i}]`);
@@ -162,7 +170,7 @@ export async function renderMultiAngleSupercut(
       track_title: primary.audio_match.track_title,
       source_job_ids: jobs.map((j) => j.job_id),
       rendered_url: `/api/media/supercuts/${outFilename}`,
-      duration_sec: totalDur,
+      duration_sec: actualTotalDur,
       created_at: new Date().toISOString(),
     };
   } finally {

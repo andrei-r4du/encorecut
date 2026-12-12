@@ -27,9 +27,12 @@ export function SupercutModal({ supercut, onClose }: SupercutModalProps) {
       role="dialog"
       aria-modal="true"
       aria-label="Multi-Angle Supercut"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
     >
-      <div className="glass-modal w-full max-w-lg rounded-3xl p-6">
+      <div className="glass-modal max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl p-6">
         <div className="flex items-center justify-between pb-4">
           <div className="flex items-center gap-2.5">
             <Layers className="h-4 w-4 text-[#7DD3FC]" />

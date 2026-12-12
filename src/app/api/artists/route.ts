@@ -16,15 +16,16 @@ export async function PATCH(req: NextRequest) {
       manual_review_required?: boolean;
     };
 
-    if (!body.artist || typeof body.manual_review_required !== "boolean") {
+    const artistName = typeof body.artist === "string" ? body.artist.trim() : "";
+    if (!artistName || typeof body.manual_review_required !== "boolean") {
       return NextResponse.json(
-        { error: "artist (string) and manual_review_required (boolean) required." },
+        { error: "artist (non-empty string) and manual_review_required (boolean) required." },
         { status: 400 }
       );
     }
 
     const updated = await setArtistManualReview(
-      body.artist,
+      artistName,
       body.manual_review_required
     );
     return NextResponse.json({ artist: updated });

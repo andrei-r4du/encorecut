@@ -105,9 +105,17 @@ export async function POST(req: NextRequest) {
       const fileEntries = [
         ...formData.getAll("files"),
         ...formData.getAll("file"),
-      ];
+      ].filter((entry): entry is File => entry instanceof File);
+
+      if (fileEntries.length > 0 && fileEntries.every((f) => f.size === 0)) {
+        return NextResponse.json(
+          { error: "Uploaded video file is empty." },
+          { status: 400 }
+        );
+      }
+
       for (const entry of fileEntries) {
-        if (entry instanceof File && entry.size > 0) {
+        if (entry.size > 0) {
           const arrayBuf = await entry.arrayBuffer();
           uploadedFiles.push({
             buffer: Buffer.from(arrayBuf),
@@ -116,7 +124,7 @@ export async function POST(req: NextRequest) {
         }
       }
     } else {
-      const body = (await req.json()) as {
+      let body: {
         contact?: string;
         channel?: string;
         stage_qr?: string;
@@ -133,6 +141,14 @@ export async function POST(req: NextRequest) {
         override_cover_xl?: string;
         override_stream_url?: string;
       };
+      try {
+        body = (await req.json()) as typeof body;
+      } catch {
+        return NextResponse.json(
+          { error: "Invalid JSON request body." },
+          { status: 400 }
+        );
+      }
       contact = String(body.contact || "").trim();
       channelRaw = String(body.channel || "whatsapp").trim();
       stageQr = String(body.stage_qr || "main_stage").trim();

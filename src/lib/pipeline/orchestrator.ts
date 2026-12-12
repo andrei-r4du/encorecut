@@ -56,18 +56,27 @@ async function prepareRawInputVideo(params: {
     }
 
     const tempPaths: string[] = [];
-    for (let i = 0; i < uploadedFiles.length; i++) {
-      const ext = path.extname(uploadedFiles[i].originalName || ".mp4") || ".mp4";
-      const filePath = path.join(rawDir, `${jobId}_part${i}${ext}`);
-      fs.writeFileSync(filePath, uploadedFiles[i].buffer);
-      const probe = await probeVideoFile(filePath);
-      if (probe.durationSec > 32) {
-        fs.unlinkSync(filePath);
-        throw new Error(
-          `Clip "${uploadedFiles[i].originalName}" is ${probe.durationSec.toFixed(1)}s — maximum allowed length is 30 seconds.`
-        );
+    const tempProbes: Array<{ durationSec: number; hasAudio: boolean }> = [];
+    try {
+      for (let i = 0; i < uploadedFiles.length; i++) {
+        const rawExt = path.extname(uploadedFiles[i].originalName || ".mp4");
+        const ext = /^\.[a-z0-9]{1,5}$/i.test(rawExt) ? rawExt.toLowerCase() : ".mp4";
+        const filePath = path.join(rawDir, `${jobId}_part${i}${ext}`);
+        fs.writeFileSync(filePath, uploadedFiles[i].buffer);
+        tempPaths.push(filePath);
+        const probe = await probeVideoFile(filePath);
+        if (probe.durationSec > 32) {
+          throw new Error(
+            `Clip "${uploadedFiles[i].originalName}" is ${probe.durationSec.toFixed(1)}s — maximum allowed length is 30 seconds.`
+          );
+        }
+        tempProbes.push({ durationSec: probe.durationSec, hasAudio: probe.hasAudio });
       }
-      tempPaths.push(filePath);
+    } catch (err) {
+      for (const p of tempPaths) {
+        fs.rmSync(p, { force: true });
+      }
+      throw err;
     }
 
     const finalRawName = `${jobId}.mp4`;
@@ -77,21 +86,32 @@ async function prepareRawInputVideo(params: {
       if (path.extname(tempPaths[0]).toLowerCase() === ".mp4") {
         fs.renameSync(tempPaths[0], finalRawPath);
       } else {
-        await runFfmpegCommand([
-          "-y",
-          "-i",
-          tempPaths[0],
-          "-c:v",
-          "libx264",
-          "-preset",
-          "veryfast",
-          "-c:a",
-          "aac",
-          "-movflags",
-          "+faststart",
-          finalRawPath,
-        ]);
-        fs.unlinkSync(tempPaths[0]);
+        try {
+          const transcodeArgs = [
+            "-y",
+            "-i",
+            tempPaths[0],
+            "-vf",
+            "scale=trunc(iw/2)*2:trunc(ih/2)*2,setsar=1",
+            "-c:v",
+            "libx264",
+            "-preset",
+            "veryfast",
+            "-threads",
+            "0",
+            "-pix_fmt",
+            "yuv420p",
+          ];
+          if (tempProbes[0]?.hasAudio) {
+            transcodeArgs.push("-c:a", "aac", "-b:a", "192k");
+          } else {
+            transcodeArgs.push("-an");
+          }
+          transcodeArgs.push("-movflags", "+faststart", finalRawPath);
+          await runFfmpegCommand(transcodeArgs, 60_000);
+        } finally {
+          fs.rmSync(tempPaths[0], { force: true });
+        }
       }
     } else {
       // Concatenate 2–3 uploaded fan clips (up to 8s each) into a single raw source MP4
@@ -102,10 +122,13 @@ async function prepareRawInputVideo(params: {
       const aLabels: string[] = [];
 
       for (let i = 0; i < tempPaths.length; i++) {
-        const probe = await probeVideoFile(tempPaths[i]);
-        args.push("-t", String(Math.min(segDur, probe.durationSec)), "-i", tempPaths[i]);
+        const probe = tempProbes[i];
+        const clippedDur = Number(
+          Math.max(0.5, Math.min(segDur, probe.durationSec)).toFixed(2)
+        );
+        args.push("-t", String(clippedDur), "-i", tempPaths[i]);
         filterParts.push(
-          `[${i}:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30,setpts=PTS-STARTPTS[cv${i}]`
+          `[${i}:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30,format=yuv420p,setpts=PTS-STARTPTS[cv${i}]`
         );
         vLabels.push(`[cv${i}]`);
         if (probe.hasAudio) {
@@ -114,7 +137,7 @@ async function prepareRawInputVideo(params: {
           );
         } else {
           filterParts.push(
-            `anullsrc=r=48000:cl=stereo,atrim=0:${Math.min(segDur, probe.durationSec)},asetpts=PTS-STARTPTS[ca${i}]`
+            `anullsrc=r=48000:cl=stereo,atrim=0:${clippedDur},asetpts=PTS-STARTPTS[ca${i}]`
           );
         }
         aLabels.push(`[ca${i}]`);
@@ -134,15 +157,22 @@ async function prepareRawInputVideo(params: {
         "libx264",
         "-preset",
         "veryfast",
+        "-threads",
+        "0",
+        "-pix_fmt",
+        "yuv420p",
         "-c:a",
         "aac",
         "-movflags",
         "+faststart",
         finalRawPath
       );
-      await runFfmpegCommand(args, 60_000);
-      for (const p of tempPaths) {
-        if (fs.existsSync(p)) fs.unlinkSync(p);
+      try {
+        await runFfmpegCommand(args, 60_000);
+      } finally {
+        for (const p of tempPaths) {
+          fs.rmSync(p, { force: true });
+        }
       }
     }
 
@@ -190,7 +220,7 @@ export async function processClipSubmission(
     throw new Error("UGC clearance consent is required to render and unlock your reel.");
   }
 
-  const jobId = `clip_${crypto.randomBytes(3).toString("hex")}`;
+  const jobId = `clip_${crypto.randomBytes(4).toString("hex")}`;
   const stage = getStageByQr(req.stageQr);
   const initialSlot =
     (req.sampleSlotId ? getSlotById(req.sampleSlotId) : undefined) ??

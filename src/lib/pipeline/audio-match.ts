@@ -465,24 +465,29 @@ async function extractLightweightSample(
     os.tmpdir(),
     `encorecut-sample-${Date.now()}-${crypto.randomBytes(3).toString("hex")}.mp3`
   );
-  await runFfmpegCommand([
-    "-y",
-    "-i",
-    rawVideoPath,
-    "-t",
-    "12",
-    "-vn",
-    "-ac",
-    "1",
-    "-ar",
-    "8000",
-    "-c:a",
-    "libmp3lame",
-    "-b:a",
-    "48k",
-    tmpFile,
-  ]);
-  return tmpFile;
+  try {
+    await runFfmpegCommand([
+      "-y",
+      "-i",
+      rawVideoPath,
+      "-t",
+      "12",
+      "-vn",
+      "-ac",
+      "1",
+      "-ar",
+      "8000",
+      "-c:a",
+      "libmp3lame",
+      "-b:a",
+      "48k",
+      tmpFile,
+    ]);
+    return tmpFile;
+  } catch (err) {
+    fs.rmSync(tmpFile, { force: true });
+    throw err;
+  }
 }
 
 interface AcrIdentifyHit {
@@ -1162,7 +1167,20 @@ export async function resolveStudioPreview(
         if (audioRes.ok) {
           const buf = Buffer.from(await audioRes.arrayBuffer());
           if (buf.byteLength > 10_000) {
-            fs.writeFileSync(cachedPath, buf);
+            const tmpAudio = `${cachedPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+            try {
+              fs.writeFileSync(tmpAudio, buf);
+              try {
+                fs.renameSync(tmpAudio, cachedPath);
+              } catch {
+                if (!fs.existsSync(cachedPath) || fs.statSync(cachedPath).size <= 10_000) {
+                  fs.copyFileSync(tmpAudio, cachedPath);
+                }
+              }
+            } finally {
+              fs.rmSync(tmpAudio, { force: true });
+            }
+
             const resolvedArtist =
               artist || hit?.artist?.name || fallbackSlot.artist;
             const resolvedTrackTitle =
@@ -1186,11 +1204,17 @@ export async function resolveStudioPreview(
                 hit?.link ??
                 fallbackSlot.stream_url,
             };
-            fs.writeFileSync(
-              cachedMetaPath,
-              JSON.stringify(meta, null, 2),
-              "utf-8"
-            );
+            const tmpMeta = `${cachedMetaPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+            try {
+              fs.writeFileSync(tmpMeta, JSON.stringify(meta, null, 2), "utf-8");
+              try {
+                fs.renameSync(tmpMeta, cachedMetaPath);
+              } catch {
+                fs.copyFileSync(tmpMeta, cachedMetaPath);
+              }
+            } finally {
+              fs.rmSync(tmpMeta, { force: true });
+            }
             return {
               url: `/api/media/previews/${cachedFilename}`,
               filePath: cachedPath,
@@ -1209,14 +1233,29 @@ export async function resolveStudioPreview(
     }
   }
 
-  const seedFilename = fallbackSlot.preview_filename;
-  const seedPath = path.join(
-    process.cwd(),
-    "public",
-    "seed",
-    "previews",
-    seedFilename
-  );
+  let seedFilename = fallbackSlot.preview_filename;
+  const seedDir = path.join(process.cwd(), "public", "seed", "previews");
+  let seedPath = path.join(seedDir, seedFilename);
+  if (!fs.existsSync(seedPath) || fs.statSync(seedPath).size <= 10_000) {
+    // Last-resort scan for any valid local preview MP3 so FFmpeg always gets playable studio audio
+    const scanDirs = [seedDir, runtimePreviewsDir];
+    outer: for (const dir of scanDirs) {
+      if (!fs.existsSync(dir)) continue;
+      for (const entry of fs.readdirSync(dir)) {
+        if (!entry.toLowerCase().endsWith(".mp3")) continue;
+        const candidate = path.join(dir, entry);
+        try {
+          if (fs.statSync(candidate).size > 10_000) {
+            seedFilename = entry;
+            seedPath = candidate;
+            break outer;
+          }
+        } catch {
+          // Ignore unreadable entry
+        }
+      }
+    }
+  }
   return {
     url: `/api/media/previews/${seedFilename}`,
     filePath: seedPath,
