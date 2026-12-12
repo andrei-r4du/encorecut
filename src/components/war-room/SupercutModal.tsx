@@ -30,6 +30,7 @@ export function SupercutModal({ supercut, onClose }: SupercutModalProps) {
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      data-covers-scene="mobile"
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md"
     >
       <div className="glass-modal max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl p-6">

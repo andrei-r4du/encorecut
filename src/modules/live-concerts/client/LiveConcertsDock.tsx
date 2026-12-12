@@ -7,19 +7,34 @@ import {
   OPEN_CONCERT_EVENT,
   useCatalog,
 } from "@/modules/live-concerts/client/store";
-import { ConcertSheet } from "@/modules/live-concerts/client/ConcertSheet";
-import { GoLive, type GoLiveTarget } from "@/modules/live-concerts/client/GoLive";
+import dynamic from "next/dynamic";
+import type { GoLiveTarget } from "@/modules/live-concerts/client/GoLive";
+
+// The dock is mounted on every page; its sheet and the camera broadcaster are only
+// needed once a concert is opened, so they load on demand.
+const ConcertSheet = dynamic(
+  () => import("@/modules/live-concerts/client/ConcertSheet").then((m) => m.ConcertSheet),
+  { ssr: false }
+);
+const GoLive = dynamic(
+  () => import("@/modules/live-concerts/client/GoLive").then((m) => m.GoLive),
+  { ssr: false }
+);
 
 const MODULE_CSS = `
 @keyframes lcPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}
 @keyframes lcSheetIn{from{opacity:0;transform:translate3d(0,24px,0)}to{opacity:1;transform:none}}
 @keyframes lcFadeIn{from{opacity:0}to{opacity:1}}
+@keyframes lcGoldIn{0%{opacity:0;transform:translate3d(0,14px,0) scale(.9)}60%{opacity:1;transform:translate3d(0,-2px,0) scale(1.03)}100%{opacity:1;transform:none}}
+@keyframes lcAutoBar{from{transform:scaleX(0)}to{transform:scaleX(1)}}
 @keyframes lcHot{0%{opacity:0;transform:translate3d(-50%,-8px,0) scale(.92)}12%,88%{opacity:1;transform:translate3d(-50%,0,0) scale(1)}100%{opacity:0;transform:translate3d(-50%,0,0) scale(1)}}
 .lc-sheet-in{animation:lcSheetIn .28s cubic-bezier(.2,.8,.2,1) both}
 .lc-fade-in{animation:lcFadeIn .22s ease-out both}
 .lc-dot{animation:lcPulse 1.4s ease-in-out infinite}
 .lc-hot{animation:lcHot 4.2s ease-out both}
-@media (prefers-reduced-motion:reduce){.lc-sheet-in,.lc-fade-in,.lc-dot,.lc-hot{animation:none}}
+.lc-gold-in{animation:lcGoldIn .42s cubic-bezier(.2,.8,.2,1) both}
+.lc-auto-bar{transform-origin:left;animation:lcAutoBar linear both}
+@media (prefers-reduced-motion:reduce){.lc-sheet-in,.lc-fade-in,.lc-dot,.lc-hot,.lc-gold-in{animation:none}}
 `;
 
 /** Reads the core scene's state from its data attributes (no coupling to core React state). */
@@ -106,11 +121,7 @@ export function LiveConcertsDock() {
       <style>{MODULE_CSS}</style>
       {overview && !openId && !goLive && <LiveButton />}
       {openId && !goLive && (
-        <ConcertSheet
-          concertId={openId}
-          onClose={() => setOpenId(null)}
-          onGoLive={(c) => setGoLive({ concertId: c.id, title: c.title })}
-        />
+        <ConcertSheet concertId={openId} onClose={() => setOpenId(null)} />
       )}
       {goLive && <GoLive target={goLive} onClose={() => setGoLive(null)} />}
     </div>

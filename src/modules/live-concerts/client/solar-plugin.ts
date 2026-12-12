@@ -240,19 +240,19 @@ function mount(ctx: SolarPluginContext) {
 
   const renderLabel = (slot: SlotRuntime) => {
     const c = slot.concert!;
-    const key = `${c.id}|${c.povCount}|${c.hottestPovId ? 1 : 0}`;
+    const key = `${c.id}|${c.povCount}|${c.hottestPovId ? 1 : 0}|${c.recorded ?? ""}`;
     if (key === slot.labelKey) return;
     slot.labelKey = key;
     const pov = c.povCount > 0 ? `<span style="color:rgba(156,163,175,.9);font-weight:600">${c.povCount} POV</span>` : "";
     const hot = c.hottestPovId
       ? `<span style="padding:1px 5px;border-radius:999px;background:#FF4D1C;color:#07070A;font-size:8px;font-weight:800;letter-spacing:.12em">🔥 HOT</span>`
       : "";
-    slot.label.setAttribute("aria-label", `Open live concert ${c.title}`);
+    slot.label.setAttribute("aria-label", `Open ${c.recorded ? "concert recording" : "live concert"} ${c.title}`);
     // One compact line: keeps the scene readable next to the core planet labels on phones.
     slot.label.innerHTML =
       `<div style="display:flex;align-items:center;justify-content:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase">` +
       `<span style="width:6px;height:6px;border-radius:50%;background:#FF2A85;box-shadow:0 0 10px #FF2A85;animation:lcPulse 1.4s ease-in-out infinite"></span>` +
-      `<span style="color:${c.accent}">LIVE</span><span style="max-width:128px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.title)}</span>${hot}${pov}</div>`;
+      `<span style="color:${c.accent}">${c.recorded ? "REC" : "LIVE"}</span><span style="max-width:128px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.title)}</span>${hot}${pov}</div>`;
   };
 
   // Keyframes for the label pulse dot (scoped name, injected once).
@@ -262,6 +262,15 @@ function mount(ctx: SolarPluginContext) {
     st.textContent = "@keyframes lcPulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.35;transform:scale(.7)}}";
     document.head.appendChild(st);
   }
+
+  // Cache the canvas rect: reading it every frame right after label writes forces layout.
+  let rect = container.getBoundingClientRect();
+  let rectAt = performance.now();
+  const refreshRect = () => {
+    rect = container.getBoundingClientRect();
+    rectAt = performance.now();
+  };
+  window.addEventListener("resize", refreshRect);
 
   const proj = new THREE.Vector3();
   const offset = new THREE.Vector3();
@@ -278,7 +287,7 @@ function mount(ctx: SolarPluginContext) {
     globalFade += ((focused ? 0 : 1) - globalFade) * Math.min(1, dt * 6);
 
     const wanted = computeOrbitSlots(catalogIds, Date.now(), slots.length);
-    const rect = container.getBoundingClientRect();
+    if (nowMs - rectAt > 2000) refreshRect();
 
     slots.forEach((slot, i) => {
       const wantId = wanted[i];
@@ -354,7 +363,7 @@ function mount(ctx: SolarPluginContext) {
 
   const handleTap = (clientX: number, clientY: number, isTouch: boolean) => {
     if (ctx.getActivePlanet() || ctx.getActiveMoon() || globalFade < 0.5) return false;
-    const rect = container.getBoundingClientRect();
+    refreshRect();
     let best: { id: string; d: number } | null = null;
     for (const slot of slots) {
       if (!slot.group.visible || !slot.concert || slot.scale < 0.6) continue;
@@ -379,6 +388,7 @@ function mount(ctx: SolarPluginContext) {
     handleTap,
     dispose() {
       unsubscribe();
+      window.removeEventListener("resize", refreshRect);
       for (const s of slots) {
         scene.remove(s.group);
         scene.remove(s.orbit);

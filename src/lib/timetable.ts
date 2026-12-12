@@ -23,6 +23,9 @@ export interface TimetableSlot {
   preview_filename: string;
   sample_raw_filename: string;
   sample_label: string;
+  venue?: string;
+  crop_x_ratio?: number;
+  source_url?: string;
   stream_url: string;
   ticket_url: string;
   album_cover_xl?: string;

@@ -141,7 +141,7 @@ function clampPeakWindow(
     return { start: 0, end: Number(total.toFixed(2)) };
   }
   const start = Math.max(0, Math.min(rawStart, total - 10));
-  const desiredLen = Math.min(25, Math.max(10, rawEnd - start));
+  const desiredLen = Math.min(28, Math.max(10, rawEnd - start));
   const end = Math.min(total, start + desiredLen);
   const adjustedStart = Math.max(0, end - desiredLen);
   return {

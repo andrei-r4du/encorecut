@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { mountSolarPlugins } from "@/modules/lego/solar-host"; // @lego
+import { ensureAudioRig } from "@/lib/audio-rig";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -28,65 +29,6 @@ export interface SolarSystemNavProps {
   moonBadges?: Partial<Record<MoonId, string>>;
   /** Pause 3D WebGL draws while full-screen 2D overlays (like PULSE FEED) are open */
   paused?: boolean;
-}
-
-interface AudioRig {
-  ctx: AudioContext;
-  analyser: AnalyserNode;
-  bins: Uint8Array<ArrayBuffer>;
-}
-
-const mediaAudioRigCache = new WeakMap<HTMLMediaElement, AudioRig>();
-const mediaAudioRigFailed = new WeakSet<HTMLMediaElement>();
-
-function ensureAudioRig(el: HTMLMediaElement): AudioRig | null {
-  const existing = mediaAudioRigCache.get(el);
-  if (existing) return existing;
-  // An element that failed to bind once (already bound to another graph) can
-  // never join a graph — retrying would build a fresh AudioContext every frame
-  // while audioActive, so remember the failure instead.
-  if (mediaAudioRigFailed.has(el)) return null;
-  let ctx: AudioContext | null = null;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext })
-        .webkitAudioContext;
-    if (!AudioCtx) return null;
-    ctx = new AudioCtx();
-    const source = ctx.createMediaElementSource(el);
-    const analyser = ctx.createAnalyser();
-    analyser.fftSize = 128;
-    analyser.smoothingTimeConstant = 0.82;
-    source.connect(analyser);
-    analyser.connect(ctx.destination);
-    const rig: AudioRig = {
-      ctx,
-      analyser,
-      bins: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
-    };
-    mediaAudioRigCache.set(el, rig);
-    return rig;
-  } catch {
-    // Release the context built for the failed attempt so it doesn't leak,
-    // then cache the failure to stop the per-frame retry loop.
-    ctx?.close().catch(() => {});
-    mediaAudioRigFailed.add(el);
-    return null;
-  }
-}
-
-// Explicitly tear down a rig when its media element is going away for good
-// (player unmount). The rigs of live A/B-toggle elements are deliberately kept:
-// closing them would permanently mute the element once it is toggled back.
-export function releaseAudioRig(el: HTMLMediaElement | null): void {
-  if (!el) return;
-  const rig = mediaAudioRigCache.get(el);
-  if (rig) {
-    void rig.ctx.close().catch(() => {});
-    mediaAudioRigCache.delete(el);
-  }
-  mediaAudioRigFailed.delete(el);
 }
 
 // ============================================================================
@@ -230,6 +172,25 @@ function createRadialGlowTexture(
 // ============================================================================
 
 const SIMPLEX_FBM_GLSL = /* glsl */ `
+// LOW_Q (set via ShaderMaterial.defines on phones / weak GPUs) drops the finest
+// noise octave everywhere: it is sub-pixel at mobile render scales anyway.
+// The *_GAIN factors rescale the shorter sums back to the full amplitude range so
+// threshold-driven features (magma rifts, ember veins, storms) still light up.
+#ifdef LOW_Q
+#define FBM_OCTAVES 3
+#define FBM3_OCTAVES 2
+#define RIDGED_OCTAVES 2
+#define FBM_GAIN 1.0645
+#define FBM3_GAIN 1.1557
+#define RIDGED_GAIN 1.1449
+#else
+#define FBM_OCTAVES 4
+#define FBM3_OCTAVES 3
+#define RIDGED_OCTAVES 3
+#define FBM_GAIN 1.0
+#define FBM3_GAIN 1.0
+#define RIDGED_GAIN 1.0
+#endif
 vec3 mod289(vec3 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec4 mod289(vec4 x) { return x - floor(x * (1.0 / 289.0)) * 289.0; }
 vec4 permute(vec4 x) { return mod289(((x * 34.0) + 1.0) * x); }
@@ -285,37 +246,37 @@ float fbm(vec3 p) {
   float value = 0.0;
   float amp = 0.54;
   float freq = 1.0;
-  for (int i = 0; i < 4; i++) {
+  for (int i = 0; i < FBM_OCTAVES; i++) {
     value += amp * snoise(p * freq);
     freq *= 2.04;
     amp *= 0.48;
   }
-  return value;
+  return value * FBM_GAIN;
 }
 
 float ridgedFbm(vec3 p) {
   float value = 0.0;
   float amp = 0.56;
   float freq = 1.0;
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < RIDGED_OCTAVES; i++) {
     float n = 1.0 - abs(snoise(p * freq));
     value += amp * n * n;
     freq *= 2.1;
     amp *= 0.46;
   }
-  return value;
+  return value * RIDGED_GAIN;
 }
 
 float fbm3(vec3 p) {
   float value = 0.0;
   float amp = 0.55;
   float freq = 1.0;
-  for (int i = 0; i < 3; i++) {
+  for (int i = 0; i < FBM3_OCTAVES; i++) {
     value += amp * snoise(p * freq);
     freq *= 2.02;
     amp *= 0.48;
   }
-  return value;
+  return value * FBM3_GAIN;
 }
 
 float ridged2(vec3 p) {
@@ -534,14 +495,16 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uStarPos - vWorldPos);
 
-  // Smooth object-space 3-sample gradient bump normal (zero 2x2 screen-space dFdx/dFdy stippling)
+  // Smooth object-space gradient bump normal (zero 2x2 screen-space dFdx/dFdy stippling).
+  // Only the tangent-plane gradient matters, so 2 samples along a tangent basis give the
+  // same result as 3 axis samples projected onto the sphere.
   float h0 = sampleElevation(p);
   float e = 0.026;
-  float hx = sampleElevation(p + vec3(e, 0.0, 0.0));
-  float hy = sampleElevation(p + vec3(0.0, e, 0.0));
-  float hz = sampleElevation(p + vec3(0.0, 0.0, e));
-  vec3 objGrad = vec3(hx - h0, hy - h0, hz - h0) / e;
-  vec3 tangentObjGrad = objGrad - p * dot(objGrad, p);
+  vec3 t1 = normalize(cross(abs(p.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), p));
+  vec3 t2 = cross(p, t1);
+  float h1 = sampleElevation(p + t1 * e);
+  float h2 = sampleElevation(p + t2 * e);
+  vec3 tangentObjGrad = (t1 * (h1 - h0) + t2 * (h2 - h0)) / e;
   vec3 worldGrad =
     vModelCol0 * tangentObjGrad.x +
     vModelCol1 * tangentObjGrad.y +
@@ -809,14 +772,15 @@ void main() {
   vec3 V = normalize(cameraPosition - vWorldPos);
   vec3 L = normalize(uStarPos - vWorldPos);
 
-  // Smooth object-space 3-sample gradient bump normal (zero 2x2 dFdx/dFdy stippling)
+  // Smooth object-space gradient bump normal (zero 2x2 dFdx/dFdy stippling), sampled
+  // along a tangent basis: 2 extra samples instead of 3, same projected gradient.
   float n0 = sampleMoonHeight(p);
   float e = 0.026;
-  float nx = sampleMoonHeight(p + vec3(e, 0.0, 0.0));
-  float ny = sampleMoonHeight(p + vec3(0.0, e, 0.0));
-  float nz = sampleMoonHeight(p + vec3(0.0, 0.0, e));
-  vec3 objGrad = vec3(nx - n0, ny - n0, nz - n0) / e;
-  vec3 tangentObjGrad = objGrad - p * dot(objGrad, p);
+  vec3 t1 = normalize(cross(abs(p.y) > 0.98 ? vec3(1.0, 0.0, 0.0) : vec3(0.0, 1.0, 0.0), p));
+  vec3 t2 = cross(p, t1);
+  float n1 = sampleMoonHeight(p + t1 * e);
+  float n2 = sampleMoonHeight(p + t2 * e);
+  vec3 tangentObjGrad = (t1 * (n1 - n0) + t2 * (n2 - n0)) / e;
   vec3 worldGrad =
     vModelCol0 * tangentObjGrad.x +
     vModelCol1 * tangentObjGrad.y +
@@ -1022,10 +986,26 @@ export function SolarSystemNav({
     setEngineMode("webgl");
     const width = container.clientWidth || window.innerWidth;
     const height = container.clientHeight || window.innerHeight;
-    const clampedPixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+    // Adaptive quality: phones / weak devices start lighter, then measured FPS drives resolution.
+    const nav = navigator as Navigator & { deviceMemory?: number };
+    const lowPower =
+      Boolean(window.matchMedia?.("(pointer: coarse)").matches) ||
+      (nav.hardwareConcurrency ?? 8) <= 4 ||
+      (nav.deviceMemory ?? 8) <= 4;
+    const maxPixelRatio = Math.min(window.devicePixelRatio || 1, lowPower ? 1.25 : 1.5);
+    const minPixelRatio = Math.min(maxPixelRatio, lowPower ? 0.75 : 0.8);
+    const bloomDivisor = lowPower ? 4 : 2;
+    // Phones / weak GPUs compile the procedural shaders with one fewer noise octave.
+    const noiseDefines: Record<string, string> = lowPower ? { LOW_Q: "" } : {};
+    let pixelRatio = lowPower ? Math.min(1, maxPixelRatio) : maxPixelRatio;
+    const clampedPixelRatio = pixelRatio;
     renderer.setPixelRatio(clampedPixelRatio);
     renderer.setSize(width, height);
     renderer.setClearColor(0x05060b, 1);
+    // three.js reads every program's link status + info logs right after compiling, which
+    // stalls the main thread until the GPU finishes. The shaders here are fixed, so only
+    // pay for that check in development.
+    renderer.debug.checkShaderErrors = process.env.NODE_ENV !== "production";
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1065,8 +1045,8 @@ export function SolarSystemNav({
     const renderPass = new RenderPass(scene, camera);
     const bloomPass = new UnrealBloomPass(
       new THREE.Vector2(
-        Math.max(1, Math.floor(width / 2)),
-        Math.max(1, Math.floor(height / 2))
+        Math.max(1, Math.floor(width / bloomDivisor)),
+        Math.max(1, Math.floor(height / bloomDivisor))
       ),
       0.4,
       0.52,
@@ -1160,6 +1140,7 @@ export function SolarSystemNav({
       vertexShader: STAR_VERTEX_SHADER,
       fragmentShader: STAR_FRAGMENT_SHADER,
       uniforms: starUniforms,
+      defines: { ...noiseDefines },
     });
     const sunMesh = new THREE.Mesh(sunGeo, sunMat);
     sunMesh.userData = { kind: "star" };
@@ -1360,6 +1341,7 @@ export function SolarSystemNav({
         vertexShader: PLANET_VERTEX_SHADER,
         fragmentShader: PLANET_FRAGMENT_SHADER,
         uniforms: planetUniforms,
+        defines: { ...noiseDefines },
       });
       const surfaceMesh = new THREE.Mesh(sharedPlanetGeo, surfaceMat);
       surfaceMesh.scale.setScalar(cfg.radius);
@@ -1389,6 +1371,7 @@ export function SolarSystemNav({
         vertexShader: PLANET_VERTEX_SHADER,
         fragmentShader: CLOUD_FRAGMENT_SHADER,
         uniforms: cloudUniforms,
+        defines: { ...noiseDefines },
         transparent: true,
         depthWrite: false,
       });
@@ -1520,6 +1503,7 @@ export function SolarSystemNav({
           vertexShader: PLANET_VERTEX_SHADER,
           fragmentShader: MOON_FRAGMENT_SHADER,
           uniforms: mUniforms,
+          defines: { ...noiseDefines },
         });
         const mMesh = new THREE.Mesh(sharedMoonGeo, mMat);
         mMesh.scale.setScalar(mCfg.radius);
@@ -1951,13 +1935,71 @@ export function SolarSystemNav({
       camera.aspect = aspect;
       camera.fov = aspect < 0.75 ? 58 : 42;
       camera.updateProjectionMatrix();
+      renderer.setPixelRatio(pixelRatio);
+      composer.setPixelRatio(pixelRatio);
       renderer.setSize(w, h);
       composer.setSize(w, h);
       bloomPass.resolution.set(
-        Math.max(1, Math.floor(w / 2)),
-        Math.max(1, Math.floor(h / 2))
+        Math.max(1, Math.floor(w / bloomDivisor)),
+        Math.max(1, Math.floor(h / bloomDivisor))
       );
       sizeCacheDirty = true;
+    };
+
+    // Dynamic resolution: step the render scale down when frames drop, back up when there's headroom.
+    let renderedFrames = 0;
+    let throttledWindow = false;
+    let highFpsStreak = 0;
+    let lastScaleChangeMs = 0;
+    let lastRenderMs = 0;
+    // Last-resort tier for weak phones: if even the lowest render scale can't hold
+    // ~30fps for a few seconds, skip the bloom post-process (renderer.render applies
+    // the same tone mapping + sRGB output that OutputPass does, just without glow).
+    let bloomEnabled = true;
+    let slowAtFloorWindows = 0;
+    const adaptResolution = (fps: number, nowMs: number) => {
+      if (throttledWindow) return;
+      if (bloomEnabled && pixelRatio <= minPixelRatio + 0.01) {
+        slowAtFloorWindows = fps < 30 ? slowAtFloorWindows + 1 : 0;
+        if (slowAtFloorWindows >= 3) {
+          bloomEnabled = false;
+          renderer?.domElement.setAttribute("data-solar-bloom", "off");
+        }
+      }
+      if (nowMs - lastScaleChangeMs < 1500) return;
+      let next = pixelRatio;
+      if (fps < 45 && pixelRatio > minPixelRatio + 0.01) {
+        next = Math.max(minPixelRatio, pixelRatio * (fps < 30 ? 0.8 : 0.9));
+        highFpsStreak = 0;
+      } else if (fps >= 57) {
+        highFpsStreak++;
+        if (highFpsStreak >= 4 && pixelRatio < maxPixelRatio - 0.01) {
+          next = Math.min(maxPixelRatio, pixelRatio * 1.1);
+          highFpsStreak = 0;
+        }
+      } else {
+        highFpsStreak = 0;
+      }
+      if (Math.abs(next - pixelRatio) > 0.01) {
+        pixelRatio = next;
+        lastScaleChangeMs = nowMs;
+        onResize();
+        renderer?.domElement.setAttribute("data-solar-scale", pixelRatio.toFixed(2));
+      }
+    };
+
+    // Anything that fully covers the scene (Go Live, mobile sheets, …) can declare
+    // [data-covers-scene] ("mobile" = only below 768px) and the 3D stops drawing under it.
+    let coveredCache = false;
+    let coveredCheckedMs = 0;
+    const isSceneCovered = (nowMs: number) => {
+      if (nowMs - coveredCheckedMs < 250) return coveredCache;
+      coveredCheckedMs = nowMs;
+      const isMobile = (container.clientWidth || window.innerWidth) < 768;
+      coveredCache = Array.from(document.querySelectorAll<HTMLElement>("[data-covers-scene]")).some(
+        (el) => el.getAttribute("data-covers-scene") !== "mobile" || isMobile
+      );
+      return coveredCache;
     };
     window.addEventListener("resize", onResize);
 
@@ -2215,11 +2257,23 @@ export function SolarSystemNav({
           (fpsFrames * 1000) / Math.max(1, nowMs - fpsWindowStart)
         );
         renderer?.domElement.setAttribute("data-solar-fps", String(measuredFps));
+        const renderedFps = Math.round(
+          (renderedFrames * 1000) / Math.max(1, nowMs - fpsWindowStart)
+        );
+        renderer?.domElement.setAttribute("data-solar-render-fps", String(renderedFps));
+        adaptResolution(renderedFps, nowMs);
         fpsFrames = 0;
+        renderedFrames = 0;
+        throttledWindow = false;
         fpsWindowStart = nowMs;
       }
-      if (propsRef.current.paused) {
+      if (propsRef.current.paused || isSceneCovered(nowMs)) {
         wasPropPaused = true;
+        throttledWindow = true;
+        return;
+      }
+      // Cap at ~60 fps: 120 Hz phones would otherwise render every frame twice.
+      if (nowMs - lastRenderMs < 15.5) {
         return;
       }
       if (wasPropPaused) {
@@ -2231,6 +2285,7 @@ export function SolarSystemNav({
       const isMobileDrawerOpen =
         Boolean(propsRef.current.activeMoon) &&
         (container.clientWidth || window.innerWidth) < 768;
+      if (isMobileDrawerOpen) throttledWindow = true;
       if (isMobileDrawerOpen && frameCounter % 3 !== 0) {
         return;
       }
@@ -2518,7 +2573,13 @@ export function SolarSystemNav({
       currentLookAt.lerp(desiredLookAt, lerpAlpha);
       camera.lookAt(currentLookAt);
 
-      composer.render();
+      if (bloomEnabled) {
+        composer.render();
+      } else {
+        renderer!.render(scene, camera);
+      }
+      renderedFrames++;
+      lastRenderMs = nowMs;
 
       // Project & de-overlap borderless editorial spatial labels at 60fps
       const padX = isCompact ? 10 : 14;
@@ -2632,11 +2693,20 @@ export function SolarSystemNav({
     };
     document.addEventListener("visibilitychange", onVisibilityChange);
 
-    if (document.visibilityState !== "hidden") {
-      rafId = requestAnimationFrame(animate);
-    } else {
-      isPaused = true;
-    }
+    // Compile every shader program up front without blocking the main thread
+    // (KHR_parallel_shader_compile where available). Compiling lazily on the first
+    // frame froze phones for seconds; the canvas shows its clear colour meanwhile.
+    const startLoop = () => {
+      // Unmounted / hidden while compiling, or the visibility handler already restarted the loop.
+      if (isPaused || rafId) return;
+      if (document.visibilityState !== "hidden") {
+        lastFrameMs = performance.now();
+        rafId = requestAnimationFrame(animate);
+      } else {
+        isPaused = true;
+      }
+    };
+    renderer.compileAsync(scene, camera).then(startLoop, startLoop);
 
     return () => {
       isPaused = true;

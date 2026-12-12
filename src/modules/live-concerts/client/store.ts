@@ -103,9 +103,19 @@ export const liveApi = {
   pov: (id?: string) => (id ? `${API}/pov/${encodeURIComponent(id)}` : `${API}/pov`),
 };
 
+/** In-app live browser. `pov` opens that concert straight on a specific POV. */
+export function liveWatchUrl(concertId?: string, pov?: string): string {
+  const q = new URLSearchParams();
+  if (concertId) q.set("c", concertId);
+  if (pov) q.set("pov", pov);
+  const qs = q.toString();
+  return qs ? `/live/watch?${qs}` : "/live/watch";
+}
+
 export const SOURCE_LABEL: Record<LiveConcert["source"], string> = {
   ticketmaster: "Ticketmaster",
   youtube: "YouTube Live",
+  recording: "Concert recording",
   fan_live: "Fan Live",
   demo: "Demo Feed",
 };

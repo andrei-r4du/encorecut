@@ -577,13 +577,14 @@ export async function processClipSubmission(
       peakEndSec: finalPeakEndSec,
       syncOffsetSec: finalSyncOffsetSec,
       kineticCaptions: effectiveCaptions,
-      allowStockBroll: Boolean(resolvedSampleSlotId),
-      isUserUpload,
+      allowStockBroll: false,
+      isUserUpload: true,
       audioMode: effectiveAudioMode,
       crowdBedPct: effectiveCrowdBedPct,
       audioMastering: requestedMastering,
       allowShortOverlap,
       studioTempoRatio: syncTempoRatio,
+      cropXRatio: resolvedSampleSlotId ? audioRes.slot.crop_x_ratio : 0.5,
     });
 
     // Confidence & Rights Gate

@@ -8,6 +8,8 @@ import { accentFor } from "@/modules/live-concerts/shared";
  *  - Ticketmaster Discovery (TICKETMASTER_API_KEY): concerts whose start time was in the
  *    last 4 h (= on stage now), local country + worldwide, with venue GPS for POV ranking.
  *  - YouTube Data API (YOUTUBE_API_KEY): music streams that are live right now, embeddable.
+ *  - Recordings (LIVE_CONCERTS_RECORDINGS, default on): real concerts by real artists from
+ *    data/live-recordings.json, played via YouTube embed and labelled "Recorded live".
  *  - Demo (LIVE_CONCERTS_DEMO): the festival's stage timetable with the seeded stage clips,
  *    clearly flagged demo, so the feature is explorable with zero keys.
  * Fan POV lives created in the app are merged in by the router.
@@ -196,6 +198,52 @@ async function loadYouTube(apiKey: string): Promise<LiveConcert[]> {
     });
 }
 
+/* ---------------------------------------------------------------- Recordings */
+
+interface RecordingEntry {
+  artist: string;
+  event: string;
+  venue?: string;
+  city?: string;
+  country?: string;
+  recorded?: string;
+  videoId: string;
+  stage?: { lat: number; lng: number };
+}
+
+function loadRecordings(): LiveConcert[] {
+  try {
+    const file = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "data", "live-recordings.json"), "utf-8")
+    ) as { recordings?: RecordingEntry[] };
+    return (file.recordings ?? [])
+      .filter((r) => r.artist && r.videoId && /^[\w-]{11}$/.test(r.videoId))
+      .map((r) => {
+        const id = `rec_${r.videoId}`;
+        const country = r.country?.toUpperCase();
+        return {
+          id,
+          title: `${r.artist} — ${r.event}`,
+          venue: r.venue,
+          city: r.city,
+          country,
+          scope: country === HOME_COUNTRY ? ("local" as const) : ("international" as const),
+          source: "recording" as const,
+          eventUrl: `https://www.youtube.com/watch?v=${r.videoId}`,
+          stage: r.stage,
+          stream: { kind: "youtube" as const, videoId: r.videoId },
+          imageUrl: `https://i.ytimg.com/vi/${r.videoId}/hqdefault.jpg`,
+          accent: accentFor(id),
+          povCount: 0,
+          hottestPovId: null,
+          recorded: r.recorded || "Recorded",
+        };
+      });
+  } catch {
+    return [];
+  }
+}
+
 /* ---------------------------------------------------------------------- Demo */
 
 interface TimetableLite {
@@ -260,13 +308,15 @@ export async function loadProviderConcerts(): Promise<{
   const tmKey = process.env.TICKETMASTER_API_KEY?.trim();
   const ytKey = process.env.YOUTUBE_API_KEY?.trim();
   const demoMode = (process.env.LIVE_CONCERTS_DEMO || "auto").trim().toLowerCase();
+  const recOn = (process.env.LIVE_CONCERTS_RECORDINGS || "on").trim().toLowerCase() !== "off";
 
   const [tm, yt] = await Promise.all([
     tmKey ? cached("tm", TM_TTL_MS, () => loadTicketmaster(tmKey)) : Promise.resolve([]),
     ytKey ? cached("yt", YT_TTL_MS, () => loadYouTube(ytKey)) : Promise.resolve([]),
   ]);
 
-  const real = [...tm, ...yt];
+  const rec = recOn ? await cached("rec", 60_000, async () => loadRecordings()) : [];
+  const real = [...tm, ...yt, ...rec];
   const useDemo = demoMode === "on" || (demoMode !== "off" && real.length === 0);
   const demo = useDemo ? await cached("demo", 60_000, async () => loadDemo()) : [];
 
@@ -275,6 +325,7 @@ export async function loadProviderConcerts(): Promise<{
     sources: {
       ticketmaster: Boolean(tmKey),
       youtube: Boolean(ytKey),
+      recording: rec.length > 0,
       fan_live: true,
       demo: useDemo,
     },

@@ -139,6 +139,7 @@ export function ClipInspectorDrawer({
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
+      data-covers-scene="mobile"
       className="fixed inset-0 z-50 flex justify-end bg-black/70 backdrop-blur-md"
     >
       <div className="glass-modal flex h-full w-full max-w-2xl flex-col border-l border-white/15">

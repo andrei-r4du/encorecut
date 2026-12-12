@@ -1,0 +1,93 @@
+{
+  "_note": "Real concert recordings on YouTube (official or fan uploads), shown as 'Recorded live' — never as live-now. Each entry: artist, event, venue, city, country (ISO), recorded (year or date), videoId, optional stage GPS for POV distance ranking.",
+  "recordings": [
+    {
+      "artist": "The Motans",
+      "event": "Full Concert · Revelion Centenar",
+      "venue": "Piața Constituției",
+      "city": "București",
+      "country": "RO",
+      "recorded": "31 Dec 2018",
+      "videoId": "s8wOcjo05oU",
+      "stage": { "lat": 44.4272, "lng": 26.0874 }
+    },
+    {
+      "artist": "The Motans",
+      "event": "August, The Concert",
+      "venue": "Romexpo Drive-In",
+      "city": "București",
+      "country": "RO",
+      "recorded": "2020",
+      "videoId": "Z5Q0-inyxL8",
+      "stage": { "lat": 44.4769, "lng": 26.0655 }
+    },
+    {
+      "artist": "INNA",
+      "event": "Live at Electric Castle 2025",
+      "venue": "Bánffy Castle",
+      "city": "Bonțida",
+      "country": "RO",
+      "recorded": "2025",
+      "videoId": "AfI3eCbUxJc",
+      "stage": { "lat": 46.9097, "lng": 23.8114 }
+    },
+    {
+      "artist": "INNA",
+      "event": "Live @ UNTOLD 2025",
+      "venue": "Cluj Arena",
+      "city": "Cluj-Napoca",
+      "country": "RO",
+      "recorded": "2025",
+      "videoId": "nEZAQuNEolo",
+      "stage": { "lat": 46.7684, "lng": 23.5722 }
+    },
+    {
+      "artist": "INNA",
+      "event": "Summer Fest 2022 · Full Concert",
+      "venue": "Budapest Park",
+      "city": "Budapest",
+      "country": "HU",
+      "recorded": "2022",
+      "videoId": "Stt0MmsVh8Y",
+      "stage": { "lat": 47.4688, "lng": 19.0741 }
+    },
+    {
+      "artist": "Lil Uzi Vert",
+      "event": "Rolling Loud Portugal 2023 · Full Set",
+      "venue": "Praia da Rocha",
+      "city": "Portimão",
+      "country": "PT",
+      "recorded": "2023",
+      "videoId": "9fOU2PEg1G4",
+      "stage": { "lat": 37.118, "lng": -8.5365 }
+    },
+    {
+      "artist": "Lil Uzi Vert",
+      "event": "Rolling Loud Europe 2023 · Entire Set",
+      "city": "Rotterdam",
+      "country": "NL",
+      "recorded": "1 Jul 2023",
+      "videoId": "03DSggaw5V4"
+    },
+    {
+      "artist": "Swae Lee",
+      "event": "Sunflower · CANDY LIVE 2024",
+      "venue": "Korea University Tiger Dome",
+      "city": "Seoul",
+      "country": "KR",
+      "recorded": "Aug 2024",
+      "videoId": "lGb4z3YXxuI",
+      "stage": { "lat": 37.5866, "lng": 127.031 }
+    },
+    {
+      "artist": "Post Malone & Swae Lee",
+      "event": "Sunflower · Twelve Carat Tour",
+      "venue": "LANXESS arena",
+      "city": "Köln",
+      "country": "DE",
+      "recorded": "1 May 2023",
+      "videoId": "H2DsQ76-gX4",
+      "stage": { "lat": 50.9384, "lng": 6.983 }
+    }
+  ]
+}

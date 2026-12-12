@@ -27,7 +27,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
-import { releaseAudioRig } from "@/components/SolarSystemNav";
+import { releaseAudioRig } from "@/lib/audio-rig";
 
 interface ReelResultPlayerProps {
   job: ClipJob;

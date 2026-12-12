@@ -288,7 +288,7 @@ export function GoLive({ target, onClose }: { target: GoLiveTarget; onClose: () 
   const isLive = phase === "live";
 
   return (
-    <div className="lc-fade-in fixed inset-0 z-[70] overflow-hidden bg-[#05060B] text-[#F7F7F2]" role="dialog" aria-modal="true" aria-label="Go live">
+    <div className="lc-fade-in fixed inset-0 z-[70] overflow-hidden bg-[#05060B] text-[#F7F7F2]" role="dialog" aria-modal="true" aria-label="Go live" data-covers-scene>
       <video
         ref={videoRef}
         muted
