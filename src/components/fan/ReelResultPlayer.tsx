@@ -2,13 +2,15 @@
 
 import { useEffect, useRef, useState } from "react";
 import {
+  AlertTriangle,
   Check,
-  ChevronDown,
+  CheckCircle2,
   Copy,
   Download,
   ExternalLink,
   Eye,
   Heart,
+  Lock,
   Maximize2,
   MessageCircle,
   Minimize2,
@@ -16,7 +18,9 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Send,
   Share2,
+  ShieldCheck,
   Ticket,
   Volume2,
   VolumeX,
@@ -53,8 +57,23 @@ export function ReelResultPlayer({
   const [duration, setDuration] = useState(job.meta?.duration_sec ?? 12);
   const [captionCopied, setCaptionCopied] = useState(false);
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [justUnlocked, setJustUnlocked] = useState(false);
 
   const peakStart = job.video_analysis.peak_start_sec ?? 0;
+  const needsReview =
+    job.status === "needs_review" ||
+    job.outputs.artist_approval === "pending_review";
+  const prevNeedsReviewRef = useRef(needsReview);
+
+  useEffect(() => {
+    if (prevNeedsReviewRef.current && !needsReview) {
+      setJustUnlocked(true);
+      const t = setTimeout(() => setJustUnlocked(false), 6000);
+      prevNeedsReviewRef.current = needsReview;
+      return () => clearTimeout(t);
+    }
+    prevNeedsReviewRef.current = needsReview;
+  }, [needsReview]);
 
   useEffect(() => {
     setSafeZoneHud(focusMode === "safezone-share");
@@ -214,7 +233,38 @@ export function ReelResultPlayer({
     }
   };
 
-  const shareCaption = `${job.audio_match.artist} — "${job.audio_match.track_title}" live from ${job.meta?.stage_label ?? "Main Stage"} | Studio-synced with EncoreCut #LiveMusic #EncoreCut`;
+  const shareCaption = `${job.audio_match.artist} — "${job.audio_match.track_title}" live from ${job.meta?.stage_label ?? "Main Stage"} | Studio-synced with EncoreCut #BeachPlease #NIBIRU2027 #EncoreCut`;
+
+  const deliveryHref = (() => {
+    const contact = job.fan.contact.trim();
+    const text = encodeURIComponent(
+      `Your EncoreCut 9:16 studio-synced reel (${job.audio_match.artist} — ${job.audio_match.track_title}) is ready! ${shareCaption}`
+    );
+    if (job.fan.channel === "email" || contact.includes("@")) {
+      return `mailto:${encodeURIComponent(contact)}?subject=${encodeURIComponent(`Your EncoreCut Reel — ${job.audio_match.artist}`)}&body=${text}`;
+    }
+    const digits = contact.replace(/[^0-9]/g, "");
+    if (job.fan.channel === "sms") {
+      return `sms:${encodeURIComponent(contact)}?body=${text}`;
+    }
+    return digits ? `https://wa.me/${digits}?text=${text}` : `https://wa.me/?text=${text}`;
+  })();
+
+  const hasLoudnessDelta =
+    typeof job.meta?.raw_mean_db === "number" &&
+    typeof job.meta?.mastered_mean_db === "number";
+
+  const syncStatus = job.meta?.sync_status;
+  const syncBadgeLabel =
+    syncStatus === "locked"
+      ? `PHASE LOCKED +${job.audio_match.sync_offset_sec.toFixed(2)}s${typeof job.meta?.sync_confidence === "number" ? ` (${Math.round(job.meta.sync_confidence * 100)}%)` : ""}`
+      : syncStatus === "outside_preview_window"
+        ? "SMART SYNC GUARD · LIVE EQ RESCUE"
+        : syncStatus === "manual_offset"
+          ? `MANUAL SYNC +${job.audio_match.sync_offset_sec.toFixed(2)}s`
+          : syncStatus === "eq_original" || job.meta?.audio_mode === "eq_master"
+            ? "1:1 LIVE LIP-SYNC · EQ MASTER"
+            : `SYNC +${job.audio_match.sync_offset_sec.toFixed(2)}s`;
 
   const handleCopyCaption = async () => {
     try {
@@ -272,8 +322,6 @@ export function ReelResultPlayer({
       setShareStatus(null);
     }
   };
-
-  const needsReview = job.status === "needs_review";
 
   const isStackedFocus = focusMode !== "full";
 
@@ -409,6 +457,22 @@ export function ReelResultPlayer({
               className="hidden"
             />
 
+            {/* Pending Artist Clearance Preview Badge */}
+            {needsReview && (
+              <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex items-center justify-center gap-1.5 rounded-full border border-[#FF4D1C]/70 bg-black/80 px-3 py-1.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#FF4D1C] backdrop-blur-md">
+                <Lock className="h-3 w-3 shrink-0" />
+                <span>Preview Only · Awaiting Artist Sign-Off</span>
+              </div>
+            )}
+
+            {/* Live SSE Unlock Confirmation Banner */}
+            {justUnlocked && !needsReview && (
+              <div className="pointer-events-none absolute top-3 right-3 left-3 z-20 flex items-center justify-center gap-1.5 rounded-full border border-[#D9FF00]/80 bg-[#07070A]/90 px-3 py-1.5 font-mono-tech text-[9px] font-bold tracking-[0.12em] uppercase text-[#D9FF00] backdrop-blur-md">
+                <CheckCircle2 className="h-3 w-3 shrink-0" />
+                <span>Approved Live · HD Export Unlocked</span>
+              </div>
+            )}
+
             {/* Cross-Platform Safe-Zone Overlay */}
             {safeZoneHud && (
               <div className="pointer-events-none absolute inset-0 z-10">
@@ -542,24 +606,62 @@ export function ReelResultPlayer({
       {/* Minimal Focused Actions Panel */}
       {focusMode === "watch-ab" ? (
         <div className="w-full space-y-2.5">
+          {justUnlocked && (
+            <div className="flex items-center gap-2 rounded-xl border border-[#D9FF00]/50 bg-[#D9FF00]/10 px-3 py-2 text-xs font-semibold text-[#D9FF00]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" />
+              <span>Cleared by Artist Desk! HD download &amp; delivery unlocked live.</span>
+            </div>
+          )}
+
+          {syncStatus === "outside_preview_window" && (
+            <div className="rounded-xl border border-[#00E5FF]/40 bg-[#00E5FF]/10 px-3 py-2.5 text-[11px] leading-relaxed text-[#E6FAFF]">
+              <div className="flex items-center gap-1.5 font-mono-tech text-[10px] font-bold tracking-[0.14em] uppercase text-[#00E5FF]">
+                <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                <span>Smart Sync Guard · Protected Lip-Sync</span>
+              </div>
+              <p className="mt-1 text-[#CBD5E1]">
+                {job.meta?.sync_note ??
+                  "Deezer's 30s preview covers a different section of this song than your video, so EncoreCut applied 5-band Rescue EQ & -14 LUFS mastering to keep your real live audio in exact lip-sync."}
+              </p>
+            </div>
+          )}
+
           <div className="flex items-center justify-between gap-2 rounded-2xl border border-white/10 bg-white/[0.04] px-3.5 py-2.5">
             <div className="min-w-0">
-              <div className="font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#D9FF00]">
-                {needsReview ? "Pending Review" : "9:16 Master Ready"}
+              <div
+                className={`font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase ${
+                  needsReview ? "text-[#FF4D1C]" : "text-[#D9FF00]"
+                }`}
+              >
+                {needsReview ? "Pending Artist Approval" : syncBadgeLabel}
               </div>
               <div className="truncate text-sm font-bold text-[#F7F7F2]">
                 {job.audio_match.artist} — {job.audio_match.track_title}
               </div>
+              {hasLoudnessDelta && (
+                <div className="mt-0.5 font-mono-tech text-[10px] text-[#00E5FF]">
+                  RAW {job.meta!.raw_mean_db!.toFixed(1)} dB → MASTERED{" "}
+                  {job.meta!.mastered_mean_db!.toFixed(1)} dB
+                </div>
+              )}
             </div>
             <div className="flex shrink-0 items-center gap-1.5">
               {onOpenShare && (
                 <button
                   type="button"
                   onClick={onOpenShare}
-                  className="liquid-cta inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase cursor-pointer"
+                  className={`inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-bold uppercase cursor-pointer ${
+                    needsReview
+                      ? "border border-[#FF4D1C]/50 bg-[#FF4D1C]/15 text-[#FF4D1C]"
+                      : "liquid-cta"
+                  }`}
                 >
-                  <Share2 className="h-3 w-3" />
-                  Share
+                  {needsReview ? (
+                    <Lock className="h-3 w-3" />
+                  ) : (
+                    <Share2 className="h-3 w-3" />
+                  )}
+                  {needsReview ? "Gate" : "Share"}
                 </button>
               )}
               <button
@@ -581,11 +683,15 @@ export function ReelResultPlayer({
         >
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
-              <div className="font-mono-tech text-[10px] font-bold tracking-[0.22em] uppercase text-[#00E5FF]">
-                {safeZoneHud
-                  ? "870×1360 Safe-Zone HUD Active"
-                  : needsReview
-                    ? "Pending Approval"
+              <div
+                className={`font-mono-tech text-[10px] font-bold tracking-[0.22em] uppercase ${
+                  needsReview ? "text-[#FF4D1C]" : "text-[#00E5FF]"
+                }`}
+              >
+                {needsReview
+                  ? "Rights Gate · Awaiting Approval"
+                  : safeZoneHud
+                    ? "870×1360 Safe-Zone HUD Active"
                     : "9:16 Export Ready"}
               </div>
               <h2 className="mt-0.5 truncate text-xl font-bold uppercase tracking-tight text-[#F7F7F2]">
@@ -610,24 +716,56 @@ export function ReelResultPlayer({
             </button>
           </div>
 
-          <div className="grid grid-cols-2 gap-2.5">
-            <button
-              type="button"
-              onClick={handleNativeShare}
-              className="liquid-cta flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold uppercase cursor-pointer"
-            >
-              <Share2 className="h-3.5 w-3.5" />
-              Share Reel
-            </button>
-            <a
-              href={job.outputs.rendered_reel_url}
-              download={`${job.job_id}-encorecut-reel.mp4`}
-              className="glass-pill flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold text-[#F7F7F2] hover:bg-white/15"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download MP4
-            </a>
-          </div>
+          {needsReview ? (
+            <div className="rounded-2xl border border-[#FF4D1C]/45 bg-[#FF4D1C]/10 p-3.5 text-xs">
+              <div className="flex items-center gap-2 font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#FF4D1C]">
+                <Lock className="h-3.5 w-3.5 shrink-0" />
+                <span>HD Export Locked Pending Artist Clearance</span>
+              </div>
+              <p className="mt-1.5 text-[11px] leading-relaxed text-[#F7F7F2]/80">
+                {job.meta?.review_reason ??
+                  "Flagged for manual artist approval. Approve this clip in the War Room to unlock HD export & fan delivery live."}
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {justUnlocked && (
+                <div className="flex items-center gap-2 rounded-xl border border-[#D9FF00]/50 bg-[#D9FF00]/10 px-3 py-2 text-xs font-semibold text-[#D9FF00]">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>Approved in War Room! Reel unlocked live.</span>
+                </div>
+              )}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleNativeShare}
+                  className="liquid-cta flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-bold uppercase cursor-pointer"
+                >
+                  <Share2 className="h-3.5 w-3.5" />
+                  Share Reel
+                </button>
+                <a
+                  href={job.outputs.rendered_reel_url}
+                  download={`${job.job_id}-encorecut-reel.mp4`}
+                  className="glass-pill flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold text-[#F7F7F2] hover:bg-white/15"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  Download MP4
+                </a>
+              </div>
+              <a
+                href={deliveryHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="glass-inset flex w-full items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-[#00E5FF] transition-colors hover:border-[#00E5FF]/50 hover:text-white"
+              >
+                <Send className="h-3.5 w-3.5" />
+                <span>
+                  Deliver via {job.fan.channel.toUpperCase()} ({job.fan.contact})
+                </span>
+              </a>
+            </div>
+          )}
 
           {shareStatus && (
             <p className="text-center font-mono-tech text-[11px] text-[#D9FF00]">
@@ -635,7 +773,7 @@ export function ReelResultPlayer({
             </p>
           )}
 
-          {/* Audio Chain, Caption & Links */}
+          {/* Audio Chain, Loudness Proof, Caption & Links */}
           <div className="glass-inset space-y-2.5 p-3.5 text-xs">
             <div className="flex items-center justify-between text-[#9CA3AF]">
               <span>Audio Mode</span>
@@ -647,13 +785,32 @@ export function ReelResultPlayer({
                     : "100% Studio Replace"}
               </span>
             </div>
+            {hasLoudnessDelta && (
+              <div className="flex items-center justify-between text-[#9CA3AF]">
+                <span>Loudness Delta</span>
+                <span className="font-mono-tech font-semibold text-[#00E5FF]">
+                  {job.meta!.raw_mean_db!.toFixed(1)} dB →{" "}
+                  {job.meta!.mastered_mean_db!.toFixed(1)} dB
+                </span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-[#9CA3AF]">
               <span>Score / Sync Lock</span>
               <span className="font-mono-tech text-[#F7F7F2]">
-                {job.video_analysis.viral_score} • +
-                {job.audio_match.sync_offset_sec.toFixed(1)}s
+                {job.video_analysis.viral_score} •{" "}
+                {syncStatus === "outside_preview_window" ||
+                syncStatus === "eq_original" ||
+                job.meta?.audio_mode === "eq_master"
+                  ? "1:1 Live"
+                  : `+${job.audio_match.sync_offset_sec.toFixed(2)}s`}
               </span>
             </div>
+            {syncStatus === "outside_preview_window" && job.meta?.sync_note && (
+              <div className="flex items-start gap-2 rounded-lg border border-[#00E5FF]/30 bg-[#00E5FF]/10 px-2.5 py-2 text-[11px] leading-snug text-[#CBD5E1]">
+                <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[#00E5FF]" />
+                <span>{job.meta.sync_note}</span>
+              </div>
+            )}
             <div className="font-mono-tech truncate text-[10px] text-[#00E5FF]">
               {job.meta?.mastering_chain ??
                 "highpass+acompressor+loudnorm+alimiter"}

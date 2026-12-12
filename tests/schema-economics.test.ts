@@ -62,6 +62,11 @@ describe("ClipJob locked Zod contract & Festival Unit Economics", () => {
       meta: {
         stage_label: "Main Stage — Beach, Please!",
         crowd_sentiment: "euphoric" as const,
+        raw_mean_db: -21.4,
+        raw_peak_db: -1.8,
+        mastered_mean_db: -14.1,
+        mastered_peak_db: -0.5,
+        approved_at: "2027-07-08T22:18:00.000Z",
       },
     };
     const res = ClipJobSchema.safeParse(withMeta);

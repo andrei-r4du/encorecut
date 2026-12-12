@@ -91,14 +91,14 @@ export function FanCrmTab({ jobs, compact = false }: FanCrmTabProps) {
   };
 
   return (
-    <section className="glass-panel p-6">
-      <div className="mb-6 flex flex-wrap items-end justify-between gap-4">
+    <section className={`glass-panel ${compact ? "p-4" : "p-6"}`}>
+      <div className={`flex flex-wrap items-end justify-between gap-3 ${compact ? "mb-4" : "mb-6"}`}>
         <div>
-          <div className="flex items-center gap-2 text-[11px] font-semibold tracking-[0.2em] uppercase text-[#7DD3FC]">
+          <div className="flex items-center gap-2 text-[10px] font-semibold tracking-[0.2em] uppercase text-[#7DD3FC]">
             <Users className="h-3.5 w-3.5" />
             Opted-In Live Audience
           </div>
-          <h2 className="mt-1 text-xl font-bold text-[#F5F7FB]">
+          <h2 className={`mt-1 font-bold text-[#F5F7FB] ${compact ? "text-base" : "text-xl"}`}>
             Artist-Tagged Fan CRM
           </h2>
         </div>
@@ -175,7 +175,7 @@ export function FanCrmTab({ jobs, compact = false }: FanCrmTabProps) {
                   {job.video_analysis.viral_score}
                 </div>
                 <div className="font-mono-tech text-[9px] uppercase text-[#667085]">
-                  score
+                  viral
                 </div>
               </div>
             </div>

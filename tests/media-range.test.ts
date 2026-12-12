@@ -101,4 +101,17 @@ describe("HTTP 206 Partial Content media streaming route", () => {
     expect(res.headers.get("accept-ranges")).toBe("bytes");
     expect(res.headers.get("content-range")).toBe(`bytes */${totalSize}`);
   });
+
+  it("seeds dedicated Swae Lee raw capture and rendered reel assets", () => {
+    const swaeRaw = path.join(process.cwd(), "public", "seed", "raw", "swae-lee-raw.mp4");
+    const swaeReel = path.join(
+      process.cwd(),
+      "data",
+      "runtime",
+      "reels",
+      "clip_seed_swae.mp4"
+    );
+    expect(fs.existsSync(swaeRaw)).toBe(true);
+    expect(fs.existsSync(swaeReel)).toBe(true);
+  });
 });

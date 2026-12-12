@@ -31,6 +31,8 @@ export interface RenderReelParams {
   audioMode?: AudioMixMode;
   crowdBedPct?: number;
   audioMastering?: boolean;
+  allowShortOverlap?: boolean;
+  studioTempoRatio?: number;
 }
 
 export interface RenderReelOutput {
@@ -39,10 +41,33 @@ export interface RenderReelOutput {
   audioMode: AudioMixMode;
   crowdBedPct: number;
   masteringChain: string;
+  rawMeanDb?: number;
+  rawPeakDb?: number;
+  masteredMeanDb?: number;
+  masteredPeakDb?: number;
   visualSource:
     | "user_upload"
     | "custom_or_stock_multicut"
     | "animated_concert_motion";
+}
+
+export async function measureAudioLoudnessDb(
+  filePath: string
+): Promise<{ meanDb?: number; peakDb?: number }> {
+  try {
+    const { stderr } = await runFfmpegCommand(
+      ["-hide_banner", "-i", filePath, "-af", "volumedetect", "-f", "null", "-"],
+      10_000
+    );
+    const meanMatch = stderr.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/);
+    const maxMatch = stderr.match(/max_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/);
+    return {
+      meanDb: meanMatch ? Number(Number(meanMatch[1]).toFixed(1)) : undefined,
+      peakDb: maxMatch ? Number(Number(maxMatch[1]).toFixed(1)) : undefined,
+    };
+  } catch {
+    return {};
+  }
 }
 
 /**
@@ -57,6 +82,7 @@ export function buildAudioFilterGraph(params: {
   audioMode?: AudioMixMode;
   crowdBedPct?: number;
   audioMastering?: boolean;
+  studioTempoRatio?: number;
 }): { filters: string[]; masteringChain: string; resolvedCrowdBedPct: number } {
   const mode: AudioMixMode =
     params.audioMode === "eq_master" ||
@@ -65,6 +91,15 @@ export function buildAudioFilterGraph(params: {
       ? params.audioMode
       : "blend";
   const mastering = params.audioMastering !== false;
+  const tempoRatio =
+    typeof params.studioTempoRatio === "number" &&
+    Number.isFinite(params.studioTempoRatio) &&
+    params.studioTempoRatio >= 0.85 &&
+    params.studioTempoRatio <= 1.15 &&
+    Math.abs(params.studioTempoRatio - 1) >= 0.01
+      ? params.studioTempoRatio
+      : null;
+  const tempoFilter = tempoRatio ? `atempo=${tempoRatio.toFixed(4)},` : "";
 
   // Mode A: Rescue & EQ Original Audio (never mutes or overwrites original track)
   if (mode === "eq_master" && params.hasRawAudio) {
@@ -98,7 +133,7 @@ export function buildAudioFilterGraph(params: {
   if (rawPct <= 0 || !params.hasRawAudio) {
     return {
       filters: [
-        `[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0,${masterFilters}[aout]`,
+        `[1:a]${tempoFilter}aresample=48000,aformat=channel_layouts=stereo,volume=1.0,${masterFilters}[aout]`,
       ],
       masteringChain,
       resolvedCrowdBedPct: 0,
@@ -109,7 +144,7 @@ export function buildAudioFilterGraph(params: {
   return {
     filters: [
       `[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,lowpass=f=7500,volume=${crowdVol}[crowd]`,
-      "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]",
+      `[1:a]${tempoFilter}aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]`,
       `[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,${masterFilters}[aout]`,
     ],
     masteringChain,
@@ -136,22 +171,33 @@ export async function renderVerticalReel(
     audioMode = "blend",
     crowdBedPct,
     audioMastering = true,
+    allowShortOverlap = false,
+    studioTempoRatio,
   } = params;
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
-  const probe = await probeVideoFile(rawVideoPath);
+  const [probe, studioProbe] = await Promise.all([
+    probeVideoFile(rawVideoPath),
+    probeVideoFile(studioPreviewPath).catch(() => ({
+      durationSec: 30,
+      width: 0,
+      height: 0,
+      hasAudio: true,
+      videoCodec: "",
+      audioCodec: "mp3",
+    })),
+  ]);
 
   const rawDuration = Math.max(2, probe.durationSec);
+  const studioDuration = Math.max(2, studioProbe.durationSec || 30);
   const startSec = Math.max(0, Math.min(peakStartSec, Math.max(0, rawDuration - 2)));
+  const requestedSpan = Math.min(rawDuration, peakEndSec) - startSec;
   const clipDuration =
     rawDuration <= 10.5
       ? Number((rawDuration - startSec).toFixed(2))
-      : Number(
-          Math.min(
-            25,
-            Math.max(10, Math.min(rawDuration, peakEndSec) - startSec)
-          ).toFixed(2)
-        );
+      : allowShortOverlap && requestedSpan >= 4.5 && requestedSpan < 10
+        ? Number(requestedSpan.toFixed(2))
+        : Number(Math.min(25, Math.max(10, requestedSpan)).toFixed(2));
 
   // Source video priority order:
   // (1) user-uploaded MP4 -> (2) custom-concert-clips/*.mp4 -> (3) data/runtime/stock/*.mp4
@@ -183,6 +229,8 @@ export async function renderVerticalReel(
       trackTitle,
       stageTag,
       outputPath: badgePath,
+      badgePillText:
+        audioMode === "eq_master" ? "LIVE EQ MASTERED" : "STUDIO SYNCED",
     });
 
     // 2. Render timed kinetic lyric cards (up to 4) strictly inside Y: 1350..1490
@@ -211,7 +259,18 @@ export async function renderVerticalReel(
       });
     }
 
-    const safeOffset = Math.max(0, Math.min(18, syncOffsetSec));
+    const safeOffset = Math.max(
+      0,
+      Math.min(Math.max(0, studioDuration - 1), syncOffsetSec)
+    );
+    const tempoScale =
+      typeof studioTempoRatio === "number" &&
+      Number.isFinite(studioTempoRatio) &&
+      studioTempoRatio >= 0.85 &&
+      studioTempoRatio <= 1.15
+        ? studioTempoRatio
+        : 1;
+    const studioReadDur = Number((clipDuration * tempoScale + 0.25).toFixed(2));
     const args: string[] = [
       "-y",
       "-ss",
@@ -225,7 +284,7 @@ export async function renderVerticalReel(
       "-ss",
       String(safeOffset),
       "-t",
-      String(clipDuration),
+      String(studioReadDur),
       "-i",
       studioPreviewPath,
       "-i",
@@ -317,6 +376,7 @@ export async function renderVerticalReel(
       audioMode,
       crowdBedPct,
       audioMastering,
+      studioTempoRatio,
     });
     filterParts.push(...audioGraph.filters);
 
@@ -353,12 +413,23 @@ export async function renderVerticalReel(
 
     await runFfmpegCommand(args, 90_000);
 
+    const [rawLoudness, masteredLoudness] = await Promise.all([
+      probe.hasAudio
+        ? measureAudioLoudnessDb(rawVideoPath)
+        : Promise.resolve<{ meanDb?: number; peakDb?: number }>({}),
+      measureAudioLoudnessDb(outputPath),
+    ]);
+
     return {
       outputPath,
       durationSec: clipDuration,
       audioMode,
       crowdBedPct: audioGraph.resolvedCrowdBedPct,
       masteringChain: audioGraph.masteringChain,
+      rawMeanDb: rawLoudness.meanDb,
+      rawPeakDb: rawLoudness.peakDb,
+      masteredMeanDb: masteredLoudness.meanDb,
+      masteredPeakDb: masteredLoudness.peakDb,
       visualSource: isUserUpload
         ? "user_upload"
         : useStockMultiCut

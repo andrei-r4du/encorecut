@@ -31,7 +31,10 @@ function resolvePackageBinary(
 ): string | null {
   try {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
-    const mod = require(pkgName);
+    const mod =
+      pkgName === "ffmpeg-static"
+        ? require("ffmpeg-static")
+        : require("ffprobe-static");
     const candidate =
       typeof mod === "string"
         ? mod

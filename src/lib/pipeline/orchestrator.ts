@@ -8,16 +8,26 @@ import {
   updateClipJob,
 } from "@/lib/store";
 import {
+  getSlotByArtist,
   getSlotById,
   getSlotByStageQr,
   getStageByQr,
 } from "@/lib/timetable";
-import { runAudioMatch, runFfmpegCommand } from "./audio-match";
+import {
+  resolveStudioPreview,
+  runAudioMatch,
+  runFfmpegCommand,
+} from "./audio-match";
+import {
+  alignRawWithStudioPreview,
+  type AcousticSyncStatus,
+} from "./audio-sync";
 import { renderVerticalReel, type AudioMixMode } from "./render-reel";
 import { probeVideoFile, runVideoAnalysis } from "./video-analysis";
 
 export interface ProcessClipRequest {
   uploadedFiles?: Array<{ buffer: Buffer; originalName: string }>;
+  studioAudioFile?: { buffer: Buffer; originalName: string };
   sampleSlotId?: string;
   contact: string;
   channel: FanChannel;
@@ -26,6 +36,7 @@ export interface ProcessClipRequest {
   audioMode?: AudioMixMode;
   crowdBedPct?: number;
   audioMastering?: boolean;
+  manualSyncOffsetSec?: number;
   overrideSlotId?: string;
   overrideArtist?: string;
   overrideTrackTitle?: string;
@@ -254,9 +265,26 @@ export async function processClipSubmission(
 
   try {
     const originalFilename = req.uploadedFiles?.[0]?.originalName;
+    const isUserUpload = Boolean(req.uploadedFiles && req.uploadedFiles.length > 0);
+
+    // Optional full-length studio MP3/WAV attached by the user or label FOH desk
+    let customStudioPath: string | null = null;
+    let customStudioUrl: string | null = null;
+    if (req.studioAudioFile && req.studioAudioFile.buffer.byteLength > 1000) {
+      const previewsDir = path.join(process.cwd(), "data", "runtime", "previews");
+      fs.mkdirSync(previewsDir, { recursive: true });
+      const rawExt = path.extname(req.studioAudioFile.originalName || ".mp3").toLowerCase();
+      const safeExt = [".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"].includes(rawExt)
+        ? rawExt
+        : ".mp3";
+      const customName = `studio_${jobId}${safeExt}`;
+      customStudioPath = path.join(previewsDir, customName);
+      fs.writeFileSync(customStudioPath, req.studioAudioFile.buffer);
+      customStudioUrl = `/api/media/previews/${customName}`;
+    }
 
     // Run Stages 1 & 2 in parallel
-    const [audioRes, videoRes] = await Promise.all([
+    let [audioRes, videoRes] = await Promise.all([
       runAudioMatch({
         rawVideoPath,
         stageQr: stage.stage_qr,
@@ -274,35 +302,186 @@ export async function processClipSubmission(
         rawVideoPath,
         stageQr: stage.stage_qr,
         sampleSlotId: resolvedSampleSlotId,
+        isUserUpload,
       }),
     ]);
+
+    // Zero-ACRCloud Multimodal Song ID: if untagged upload fell back to timetable,
+    // use Gemini's recognized artist + song title and fetch its real Deezer 30s studio preview.
+    if (
+      !resolvedSampleSlotId &&
+      audioRes.adapters.audio === "timetable_fallback" &&
+      videoRes.adapter === "gemini_live" &&
+      videoRes.detected_artist &&
+      videoRes.detected_track_title
+    ) {
+      const matchedSlot =
+        getSlotByArtist(videoRes.detected_artist) ?? audioRes.slot;
+      const preview = await resolveStudioPreview(
+        videoRes.detected_artist,
+        videoRes.detected_track_title,
+        matchedSlot
+      );
+      audioRes = {
+        ...audioRes,
+        artist: preview.resolvedArtist || videoRes.detected_artist,
+        track_title: preview.resolvedTrackTitle || videoRes.detected_track_title,
+        confidence: 0.9,
+        studio_preview_url: preview.url,
+        studio_preview_path: preview.filePath,
+        album_cover_xl: preview.albumCoverXl ?? audioRes.album_cover_xl,
+        album_cover_medium:
+          preview.albumCoverMedium ?? audioRes.album_cover_medium,
+        stream_url: preview.streamUrl ?? audioRes.stream_url,
+        detection_source: "gemini_multimodal_deezer",
+        slot: matchedSlot,
+        adapters: {
+          audio: "metadata_deezer_match",
+          preview: preview.adapter,
+        },
+      };
+    }
+
+    if (customStudioPath && customStudioUrl) {
+      audioRes = {
+        ...audioRes,
+        studio_preview_path: customStudioPath,
+        studio_preview_url: customStudioUrl,
+        detection_source: `${audioRes.detection_source}+custom_studio_master`,
+      };
+    }
+
+    const requestedAudioMode: AudioMixMode =
+      req.audioMode === "eq_master" ||
+      req.audioMode === "replace" ||
+      req.audioMode === "blend"
+        ? req.audioMode
+        : "replace";
+    const requestedCrowdBedPct =
+      typeof req.crowdBedPct === "number" && Number.isFinite(req.crowdBedPct)
+        ? Math.max(0, Math.min(25, Math.round(req.crowdBedPct)))
+        : requestedAudioMode === "blend"
+          ? 18
+          : 0;
+    const requestedMastering = req.audioMastering !== false;
+
+    // Stage 2.5: Real Acoustic Chromagram + Onset Flux Phase-Lock Engine
+    let effectiveAudioMode: AudioMixMode = requestedAudioMode;
+    let effectiveCrowdBedPct = requestedCrowdBedPct;
+    let finalPeakStartSec = videoRes.peak_start_sec;
+    let finalPeakEndSec = videoRes.peak_end_sec;
+    let finalSyncOffsetSec = audioRes.sync_offset_sec;
+    let syncStatus: AcousticSyncStatus = "eq_original";
+    let syncConfidence = 1.0;
+    let syncNote =
+      "Original live concert audio preserved in exact 1:1 lip-sync with 5-band Rescue EQ & -14 LUFS mastering.";
+    let syncTempoRatio = 1.0;
+    let allowShortOverlap = false;
+
+    if (requestedAudioMode !== "eq_master") {
+      if (
+        typeof req.manualSyncOffsetSec === "number" &&
+        Number.isFinite(req.manualSyncOffsetSec) &&
+        req.manualSyncOffsetSec >= 0
+      ) {
+        finalSyncOffsetSec = Number(req.manualSyncOffsetSec.toFixed(2));
+        syncStatus = "manual_offset";
+        syncConfidence = 0.9;
+        syncNote = `Manual studio sync offset applied at +${finalSyncOffsetSec.toFixed(2)}s.`;
+      } else {
+        try {
+          const syncRes = await alignRawWithStudioPreview({
+            rawVideoPath,
+            studioPreviewPath: audioRes.studio_preview_path,
+            desiredPeakStartSec: videoRes.peak_start_sec,
+            desiredPeakEndSec: videoRes.peak_end_sec,
+          });
+          syncConfidence = syncRes.confidence;
+          syncNote = syncRes.note;
+          syncTempoRatio = syncRes.tempoRatio;
+
+          if (syncRes.matched) {
+            syncStatus = "locked";
+            finalPeakStartSec = syncRes.recommendedPeakStartSec;
+            finalPeakEndSec = syncRes.recommendedPeakEndSec;
+            finalSyncOffsetSec = syncRes.syncOffsetSec;
+            allowShortOverlap = true;
+          } else {
+            // Smart Sync Guard: never overwrite a live performance with mismatched audio from another section!
+            syncStatus = "outside_preview_window";
+            effectiveAudioMode = "eq_master";
+            effectiveCrowdBedPct = 100;
+            finalSyncOffsetSec = 0;
+          }
+        } catch {
+          // If PCM extraction fails on an unusual codec, keep original audio safely in sync
+          syncStatus = "outside_preview_window";
+          syncConfidence = 0.25;
+          syncNote =
+            "Acoustic alignment could not decode audio stream — protected lip-sync with Live EQ Rescue.";
+          effectiveAudioMode = "eq_master";
+          effectiveCrowdBedPct = 100;
+          finalSyncOffsetSec = 0;
+        }
+      }
+    } else {
+      finalSyncOffsetSec = 0;
+    }
 
     const isPresetArtist =
       audioRes.artist.toLowerCase() === audioRes.slot.artist.toLowerCase() &&
       audioRes.track_title.toLowerCase() === audioRes.slot.track_title.toLowerCase();
 
-    const effectiveCaptions = isPresetArtist
-      ? videoRes.kinetic_captions
-      : [
-          {
-            start_sec: 0.6,
-            end_sec: 4.0,
-            text: `${audioRes.artist.toUpperCase()} — ${audioRes.track_title.toUpperCase()}`,
-            highlight_word: audioRes.track_title.split(/\s+/)[0]?.toUpperCase() || "",
-          },
-          {
-            start_sec: 4.4,
-            end_sec: 8.2,
-            text: `${stage.short_tag} LIVE AUDIO MASTER`,
-            highlight_word: "MASTER",
-          },
-          {
-            start_sec: 8.6,
-            end_sec: 11.8,
-            text: `ENCORECUT STUDIO ${req.audioMode === "eq_master" ? "EQ RESCUE" : "SYNC"}`,
-            highlight_word: req.audioMode === "eq_master" ? "RESCUE" : "SYNC",
-          },
-        ];
+    const hasLiveGeminiCaptions =
+      videoRes.adapter === "gemini_live" && videoRes.kinetic_captions.length >= 2;
+
+    const rawEffectiveCaptions =
+      isPresetArtist || hasLiveGeminiCaptions
+        ? videoRes.kinetic_captions
+        : [
+            {
+              start_sec: 0.6,
+              end_sec: 4.0,
+              text: `${audioRes.artist.toUpperCase()} — ${audioRes.track_title.toUpperCase()}`,
+              highlight_word:
+                audioRes.track_title.split(/\s+/)[0]?.toUpperCase() || "",
+            },
+            {
+              start_sec: 4.4,
+              end_sec: 8.2,
+              text: `${stage.short_tag} LIVE AUDIO MASTER`,
+              highlight_word: "MASTER",
+            },
+            {
+              start_sec: 8.6,
+              end_sec: 11.8,
+              text: `ENCORECUT STUDIO ${effectiveAudioMode === "eq_master" ? "EQ RESCUE" : "SYNC"}`,
+              highlight_word:
+                effectiveAudioMode === "eq_master" ? "RESCUE" : "SYNC",
+            },
+          ];
+
+    // If acoustic sync shifted peak_start_sec to stay inside the studio overlap window,
+    // shift relative lyric timestamps by the same delta so captions remain frame-accurate.
+    const peakDelta = finalPeakStartSec - videoRes.peak_start_sec;
+    const effectiveClipSpan = Math.max(4, finalPeakEndSec - finalPeakStartSec);
+    const effectiveCaptions =
+      Math.abs(peakDelta) >= 0.25
+        ? rawEffectiveCaptions
+            .map((cap) => {
+              const shiftedStart = Number(
+                Math.max(0.2, cap.start_sec - peakDelta).toFixed(2)
+              );
+              const shiftedEnd = Number(
+                Math.min(
+                  effectiveClipSpan - 0.15,
+                  Math.max(shiftedStart + 1.0, cap.end_sec - peakDelta)
+                ).toFixed(2)
+              );
+              return { ...cap, start_sec: shiftedStart, end_sec: shiftedEnd };
+            })
+            .filter((cap) => cap.start_sec < effectiveClipSpan - 0.5)
+        : rawEffectiveCaptions;
 
     // Broadcast intermediate progress before Stage 3 FFmpeg render
     const preRenderJob: ClipJob = ClipJobSchema.parse({
@@ -312,12 +491,12 @@ export async function processClipSubmission(
         track_title: audioRes.track_title,
         match_method: audioRes.match_method,
         confidence: audioRes.confidence,
-        sync_offset_sec: audioRes.sync_offset_sec,
+        sync_offset_sec: finalSyncOffsetSec,
         studio_preview_url: audioRes.studio_preview_url,
       },
       video_analysis: {
-        peak_start_sec: videoRes.peak_start_sec,
-        peak_end_sec: videoRes.peak_end_sec,
+        peak_start_sec: finalPeakStartSec,
+        peak_end_sec: finalPeakEndSec,
         viral_score: videoRes.viral_score,
         brand_safe: videoRes.brand_safe,
         detected_sponsors: videoRes.detected_sponsors,
@@ -334,11 +513,16 @@ export async function processClipSubmission(
           audioRes.album_cover_xl ?? audioRes.slot.album_cover_xl,
         album_cover_medium:
           audioRes.album_cover_medium ?? audioRes.slot.album_cover_medium,
+        sync_status: syncStatus,
+        sync_confidence: syncConfidence,
+        sync_note: syncNote,
+        sync_tempo_ratio: syncTempoRatio,
+        custom_studio_audio: Boolean(customStudioPath),
         detection_source: audioRes.detection_source,
         adapters: {
           audio: audioRes.adapters.audio,
           video: videoRes.adapter,
-          preview: audioRes.adapters.preview,
+          preview: customStudioPath ? "custom_studio_upload" : audioRes.adapters.preview,
         },
       },
     });
@@ -350,20 +534,6 @@ export async function processClipSubmission(
     const reelFilename = `${jobId}.mp4`;
     const reelPath = path.join(reelsDir, reelFilename);
 
-    const requestedAudioMode: AudioMixMode =
-      req.audioMode === "eq_master" ||
-      req.audioMode === "replace" ||
-      req.audioMode === "blend"
-        ? req.audioMode
-        : "replace";
-    const requestedCrowdBedPct =
-      typeof req.crowdBedPct === "number" && Number.isFinite(req.crowdBedPct)
-        ? Math.max(0, Math.min(25, Math.round(req.crowdBedPct)))
-        : requestedAudioMode === "blend"
-          ? 18
-          : 0;
-    const requestedMastering = req.audioMastering !== false;
-
     const rendered = await renderVerticalReel({
       rawVideoPath,
       studioPreviewPath: audioRes.studio_preview_path,
@@ -371,15 +541,17 @@ export async function processClipSubmission(
       artist: audioRes.artist,
       trackTitle: audioRes.track_title,
       stageTag: stage.short_tag,
-      peakStartSec: videoRes.peak_start_sec,
-      peakEndSec: videoRes.peak_end_sec,
-      syncOffsetSec: audioRes.sync_offset_sec,
+      peakStartSec: finalPeakStartSec,
+      peakEndSec: finalPeakEndSec,
+      syncOffsetSec: finalSyncOffsetSec,
       kineticCaptions: effectiveCaptions,
       allowStockBroll: Boolean(resolvedSampleSlotId),
-      isUserUpload: Boolean(req.uploadedFiles && req.uploadedFiles.length > 0),
-      audioMode: requestedAudioMode,
-      crowdBedPct: requestedCrowdBedPct,
+      isUserUpload,
+      audioMode: effectiveAudioMode,
+      crowdBedPct: effectiveCrowdBedPct,
       audioMastering: requestedMastering,
+      allowShortOverlap,
+      studioTempoRatio: syncTempoRatio,
     });
 
     // Confidence & Rights Gate
@@ -425,6 +597,10 @@ export async function processClipSubmission(
         crowd_bed_pct: rendered.crowdBedPct,
         audio_mastering: requestedMastering,
         mastering_chain: rendered.masteringChain,
+        raw_mean_db: rendered.rawMeanDb,
+        raw_peak_db: rendered.rawPeakDb,
+        mastered_mean_db: rendered.masteredMeanDb,
+        mastered_peak_db: rendered.masteredPeakDb,
         track_override_used: audioRes.adapters.audio === "manual_override",
         detection_source: audioRes.detection_source,
       },

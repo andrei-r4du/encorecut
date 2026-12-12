@@ -1,4 +1,5 @@
 import { resolveFfmpegBinaries } from "@/lib/ffmpeg/binaries";
+import { getStockFootageAdapterStatus } from "@/lib/pipeline/stock-footage";
 import {
   getStoreMode,
   listArtistSettings,
@@ -8,7 +9,21 @@ import {
 import { loadStageTimetable } from "@/lib/timetable";
 import type { ArtistSetting, ClipJob, SupercutRecord } from "@/lib/schema";
 import type { StageTimetable } from "@/lib/timetable";
-import type { SystemStatusSnapshot } from "@/components/war-room/WarRoomDashboard";
+
+export interface SystemStatusSnapshot {
+  realtime_mode: "supabase" | "local_sse";
+  adapters: {
+    gemini: { label: string; status: string };
+    acrcloud: { label: string; status: string };
+    deepgram: { label: string; status: string };
+    deezer: { label: string; status: string };
+    ffmpeg: { label: string; status: string };
+    stock_footage?: { label: string; status: string };
+  };
+  supabase_public: {
+    enabled: boolean;
+  };
+}
 
 export interface SolarAppBootstrap {
   timetable: StageTimetable;
@@ -63,6 +78,7 @@ export async function loadSolarAppBootstrap(): Promise<SolarAppBootstrap> {
         label: "FFmpeg 9:16 Engine",
         status: ffmpegStatus,
       },
+      stock_footage: getStockFootageAdapterStatus(),
     },
     supabase_public: {
       enabled: Boolean(

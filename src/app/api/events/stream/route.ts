@@ -5,7 +5,7 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 const activeStreamCleanups: Array<() => void> = [];
-const MAX_CONCURRENT_SSE = 2;
+const MAX_CONCURRENT_SSE = 8;
 
 export async function GET(req: Request) {
   const url = new URL(req.url);

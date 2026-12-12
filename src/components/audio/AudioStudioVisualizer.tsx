@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Pause, Play, Volume2 } from "lucide-react";
 
 interface AudioStudioVisualizerProps {
@@ -14,10 +14,33 @@ interface AudioStudioVisualizerProps {
   energyRef?: React.MutableRefObject<number>;
 }
 
+interface RawDspRig {
+  ctx: AudioContext;
+  analyser: AnalyserNode;
+  bins: Uint8Array<ArrayBuffer>;
+  rawBypassGain: GainNode;
+  eqProcessedGain: GainNode;
+  studioGain?: GainNode;
+  studioAttachedEl?: HTMLAudioElement;
+}
+
 const BAR_COUNT = 28;
 const INITIAL_BARS = Array.from({ length: BAR_COUNT }, (_, i) =>
   Math.round(18 + Math.sin(i * 0.45) * 12 + (i % 3) * 4)
 );
+
+function isSameOriginUrl(url: string): boolean {
+  if (!url) return false;
+  if (url.startsWith("/") || url.startsWith("blob:") || url.startsWith("data:")) {
+    return true;
+  }
+  if (typeof window === "undefined") return false;
+  try {
+    return new URL(url, window.location.origin).origin === window.location.origin;
+  } catch {
+    return false;
+  }
+}
 
 export function AudioStudioVisualizer({
   mode,
@@ -32,13 +55,207 @@ export function AudioStudioVisualizer({
     "processed"
   );
   const [isPlaying, setIsPlaying] = useState(false);
+  const [dspActive, setDspActive] = useState(false);
 
   const rawAudioRef = useRef<HTMLAudioElement | null>(null);
   const studioAudioRef = useRef<HTMLAudioElement | null>(null);
+  const dspRigRef = useRef<RawDspRig | null>(null);
   const barRefs = useRef<Array<SVGRectElement | null>>([]);
   const rafRef = useRef<number>(0);
 
-  // Stop audition cleanly on unmount or when media source changes
+  const studioIsSameOrigin = isSameOriginUrl(studioPreviewUrl);
+
+  /**
+   * Builds a genuine browser Web Audio API DSP graph mirroring FFmpeg's rescue EQ chain:
+   *  - Bypass path: raw -> rawBypassGain -> analyser -> destination
+   *  - Rescue EQ path: raw -> HPF(45Hz) -> LPF(16.5kHz) -> Peak(320Hz,-5.5dB)
+   *    -> Peak(4.5kHz,-4.5dB) -> HighShelf(10kHz,+3dB) -> DynamicsCompressor -> makeup(1.28)
+   *    -> eqProcessedGain -> analyser -> destination
+   */
+  const ensureDspRig = useCallback((): RawDspRig | null => {
+    const raw = rawAudioRef.current;
+    const studio = studioAudioRef.current;
+    if (!raw || typeof window === "undefined") return null;
+
+    if (!dspRigRef.current) {
+      try {
+        const AudioCtx =
+          window.AudioContext ||
+          (window as unknown as { webkitAudioContext?: typeof AudioContext })
+            .webkitAudioContext;
+        if (!AudioCtx) return null;
+
+        const ctx = new AudioCtx();
+        const analyser = ctx.createAnalyser();
+        analyser.fftSize = 256;
+        analyser.smoothingTimeConstant = 0.78;
+        analyser.connect(ctx.destination);
+
+        const rawSource = ctx.createMediaElementSource(raw);
+
+        // Path A: Unprocessed raw mic bypass
+        const rawBypassGain = ctx.createGain();
+        rawBypassGain.gain.value = 0;
+        rawSource.connect(rawBypassGain);
+        rawBypassGain.connect(analyser);
+
+        // Path B: Real-time Rescue EQ + Mastering chain matching FFmpeg eq_master
+        const hpf = ctx.createBiquadFilter();
+        hpf.type = "highpass";
+        hpf.frequency.value = 45;
+        hpf.Q.value = 0.707;
+
+        const lpf = ctx.createBiquadFilter();
+        lpf.type = "lowpass";
+        lpf.frequency.value = 16500;
+        lpf.Q.value = 0.707;
+
+        const mudCut = ctx.createBiquadFilter();
+        mudCut.type = "peaking";
+        mudCut.frequency.value = 320;
+        mudCut.Q.value = 1.2;
+        mudCut.gain.value = -5.5;
+
+        const deEss = ctx.createBiquadFilter();
+        deEss.type = "peaking";
+        deEss.frequency.value = 4500;
+        deEss.Q.value = 1.8;
+        deEss.gain.value = -4.5;
+
+        const airBoost = ctx.createBiquadFilter();
+        airBoost.type = "highshelf";
+        airBoost.frequency.value = 10000;
+        airBoost.gain.value = 3.0;
+
+        const compressor = ctx.createDynamicsCompressor();
+        compressor.threshold.value = -18;
+        compressor.knee.value = 12;
+        compressor.ratio.value = 3.5;
+        compressor.attack.value = 0.012;
+        compressor.release.value = 0.18;
+
+        const makeupGain = ctx.createGain();
+        makeupGain.gain.value = 1.28;
+
+        const eqProcessedGain = ctx.createGain();
+        eqProcessedGain.gain.value = 1;
+
+        rawSource
+          .connect(hpf)
+          .connect(lpf)
+          .connect(mudCut)
+          .connect(deEss)
+          .connect(airBoost)
+          .connect(compressor)
+          .connect(makeupGain)
+          .connect(eqProcessedGain)
+          .connect(analyser);
+
+        dspRigRef.current = {
+          ctx,
+          analyser,
+          bins: new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount)),
+          rawBypassGain,
+          eqProcessedGain,
+        };
+        setDspActive(true);
+      } catch {
+        return null;
+      }
+    }
+
+    const rig = dspRigRef.current;
+    if (rig && studio && studioIsSameOrigin && !rig.studioAttachedEl) {
+      try {
+        const studioSource = rig.ctx.createMediaElementSource(studio);
+        const studioGain = rig.ctx.createGain();
+        studioGain.gain.value = 0;
+        studioSource.connect(studioGain);
+        studioGain.connect(rig.analyser);
+        rig.studioGain = studioGain;
+        rig.studioAttachedEl = studio;
+      } catch {
+        // External or already connected; native audio fallback remains active
+      }
+    }
+
+    if (rig && rig.ctx.state === "suspended") {
+      rig.ctx.resume().catch(() => {});
+    }
+    return rig;
+  }, [studioIsSameOrigin]);
+
+  const applyRouting = useCallback(() => {
+    const raw = rawAudioRef.current;
+    const studio = studioAudioRef.current;
+    if (!raw || !studio) return;
+
+    const rig = dspRigRef.current;
+    const bed = Math.max(0, Math.min(0.25, crowdBedPct / 100));
+
+    if (rig) {
+      const now = rig.ctx.currentTime;
+      const ramp = (param: AudioParam, target: number) => {
+        param.cancelScheduledValues(now);
+        param.setTargetAtTime(target, now, 0.025);
+      };
+
+      raw.muted = false;
+      raw.volume = 1.0;
+
+      if (auditionSide === "raw") {
+        ramp(rig.rawBypassGain.gain, 1.0);
+        ramp(rig.eqProcessedGain.gain, 0.0);
+        if (rig.studioGain) {
+          ramp(rig.studioGain.gain, 0.0);
+          studio.muted = false;
+        } else {
+          studio.muted = true;
+        }
+      } else if (mode === "eq_master") {
+        // Real-time Web Audio rescue EQ + dynamics mastering on original mic
+        ramp(rig.rawBypassGain.gain, 0.0);
+        ramp(rig.eqProcessedGain.gain, 1.0);
+        if (rig.studioGain) {
+          ramp(rig.studioGain.gain, 0.0);
+          studio.muted = false;
+        } else {
+          studio.muted = true;
+        }
+      } else {
+        // Studio replacement + optional cleaned crowd bed
+        ramp(rig.rawBypassGain.gain, 0.0);
+        ramp(rig.eqProcessedGain.gain, bed);
+        if (rig.studioGain) {
+          ramp(rig.studioGain.gain, 1.0);
+          studio.muted = false;
+          studio.volume = 1.0;
+        } else {
+          studio.muted = false;
+          studio.volume = 1.0;
+        }
+      }
+      return;
+    }
+
+    // Fallback routing before Web Audio context initializes
+    if (auditionSide === "raw") {
+      raw.muted = false;
+      raw.volume = 1.0;
+      studio.muted = true;
+    } else if (mode === "replace") {
+      studio.muted = false;
+      studio.volume = 1.0;
+      raw.muted = bed <= 0.005;
+      raw.volume = bed;
+    } else {
+      raw.muted = false;
+      raw.volume = 0.96;
+      studio.muted = true;
+    }
+  }, [auditionSide, crowdBedPct, mode]);
+
+  // Stop audition cleanly when media source changes
   useEffect(() => {
     const raw = rawAudioRef.current;
     const studio = studioAudioRef.current;
@@ -48,30 +265,23 @@ export function AudioStudioVisualizer({
     if (energyRef) energyRef.current = 0;
   }, [rawMediaUrl, studioPreviewUrl, energyRef]);
 
-  // Sync mute & volume state on A/B switch or mode switch
+  // Clean up AudioContext on unmount
   useEffect(() => {
-    const raw = rawAudioRef.current;
-    const studio = studioAudioRef.current;
-    if (!raw || !studio) return;
+    return () => {
+      const rig = dspRigRef.current;
+      if (rig) {
+        rig.ctx.close().catch(() => {});
+        dspRigRef.current = null;
+      }
+    };
+  }, []);
 
-    if (auditionSide === "raw") {
-      raw.muted = false;
-      raw.volume = 1.0;
-      studio.muted = true;
-    } else if (mode === "replace") {
-      studio.muted = false;
-      studio.volume = 1.0;
-      const bed = Math.max(0, Math.min(0.25, crowdBedPct / 100));
-      raw.muted = bed <= 0.005;
-      raw.volume = bed;
-    } else {
-      raw.muted = false;
-      raw.volume = 0.92;
-      studio.muted = true;
-    }
-  }, [auditionSide, crowdBedPct, mode]);
+  // Sync mute & DSP routing immediately on A/B toggle, mode toggle, or crowd bed drag
+  useEffect(() => {
+    applyRouting();
+  }, [applyRouting]);
 
-  // 60fps direct SVG DOM updates via refs (ZERO React setState calls per frame)
+  // 60fps real FFT spectrum updates via direct SVG DOM refs (ZERO React re-renders per frame)
   useEffect(() => {
     if (!isPlaying) {
       cancelAnimationFrame(rafRef.current);
@@ -92,36 +302,49 @@ export function AudioStudioVisualizer({
     const tick = () => {
       if (pausedByTab) return;
       phase += 0.12;
+
+      const rig = dspRigRef.current;
+      let hasLiveFft = false;
+      if (rig) {
+        rig.analyser.getByteFrequencyData(rig.bins);
+        for (let i = 0; i < 48; i++) {
+          if (rig.bins[i] > 2) {
+            hasLiveFft = true;
+            break;
+          }
+        }
+      }
+
       let sum = 0;
       for (let i = 0; i < BAR_COUNT; i++) {
-        const norm = i / (BAR_COUNT - 1);
-        let shape = 1.0;
-        if (auditionSide === "raw") {
-          shape =
-            norm < 0.28
-              ? 1.25
-              : norm > 0.62 && norm < 0.8
-                ? 1.18
-                : 0.72;
-        } else if (mode === "eq_master") {
-          shape =
-            norm < 0.1
-              ? 0.35
-              : norm > 0.22 && norm < 0.36
-                ? 0.62
-                : norm > 0.65 && norm < 0.82
-                  ? 0.72
-                  : 0.95;
+        let val = 12;
+        if (hasLiveFft && rig) {
+          // Logarithmic frequency bin mapping across 28 perceptual EQ bands
+          const binStart = Math.floor(Math.pow(i / BAR_COUNT, 1.55) * 68);
+          const binEnd = Math.max(
+            binStart + 1,
+            Math.floor(Math.pow((i + 1) / BAR_COUNT, 1.55) * 68)
+          );
+          let acc = 0;
+          let count = 0;
+          for (let b = binStart; b < Math.min(binEnd, rig.bins.length); b++) {
+            acc += rig.bins[b];
+            count++;
+          }
+          const avg = count > 0 ? acc / count : 0;
+          val = Math.max(8, Math.min(96, (avg / 255) * 112));
         } else {
-          shape = 0.85 + Math.sin(norm * Math.PI) * 0.28;
+          // Smooth fallback only when streaming external non-CORS preview audio
+          const norm = i / (BAR_COUNT - 1);
+          const shape = 0.85 + Math.sin(norm * Math.PI) * 0.28;
+          const wave =
+            0.5 +
+            0.32 * Math.sin(phase * 1.4 + i * 0.55) +
+            0.18 * Math.cos(phase * 2.3 - i * 0.37);
+          val = Math.max(10, Math.min(96, wave * shape * 86));
         }
-        const wave =
-          0.5 +
-          0.32 * Math.sin(phase * 1.4 + i * 0.55) +
-          0.18 * Math.cos(phase * 2.3 - i * 0.37);
-        const val = Math.max(10, Math.min(96, wave * shape * 86));
-        sum += val;
 
+        sum += val;
         const rect = barRefs.current[i];
         if (rect) {
           const h = (val / 100) * 68;
@@ -129,8 +352,9 @@ export function AudioStudioVisualizer({
           rect.setAttribute("height", h.toFixed(1));
         }
       }
+
       if (energyRef) {
-        energyRef.current = Math.min(1, sum / (BAR_COUNT * 85));
+        energyRef.current = Math.min(1, sum / (BAR_COUNT * 80));
       }
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -167,10 +391,18 @@ export function AudioStudioVisualizer({
       return;
     }
 
+    ensureDspRig();
+    applyRouting();
+
     try {
-      raw.currentTime = 2.0;
-      studio.currentTime = 4.2;
+      if (Number.isFinite(raw.duration) && raw.duration > 2.5) {
+        raw.currentTime = 2.0;
+      }
+      if (Number.isFinite(studio.duration) && studio.duration > 4.6) {
+        studio.currentTime = 4.2;
+      }
       await Promise.allSettled([raw.play(), studio.play()]);
+      applyRouting();
       setIsPlaying(true);
     } catch {
       setIsPlaying(false);
@@ -193,8 +425,20 @@ export function AudioStudioVisualizer({
 
   return (
     <div className="space-y-3 border-y border-white/10 py-4">
-      <audio ref={rawAudioRef} src={rawMediaUrl} loop preload="none" />
-      <audio ref={studioAudioRef} src={studioPreviewUrl} loop preload="none" />
+      <audio
+        ref={rawAudioRef}
+        src={rawMediaUrl}
+        crossOrigin="anonymous"
+        loop
+        preload="metadata"
+      />
+      <audio
+        ref={studioAudioRef}
+        src={studioPreviewUrl}
+        crossOrigin={studioIsSameOrigin ? "anonymous" : undefined}
+        loop
+        preload="metadata"
+      />
 
       {/* Header + Instant A/B Listen Controls */}
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -218,7 +462,7 @@ export function AudioStudioVisualizer({
                 {auditionSide === "raw"
                   ? "RAW PHONE MIC"
                   : mode === "eq_master"
-                    ? "EQ RESCUED"
+                    ? "LIVE WEB AUDIO EQ"
                     : `STUDIO + ${crowdBedPct}% CROWD`}
               </span>
             </div>
@@ -254,12 +498,15 @@ export function AudioStudioVisualizer({
         </div>
       </div>
 
-      {/* Interactive Visual EQ / Frequency Curve + Direct-Ref Live Spectrum */}
+      {/* Interactive Visual EQ / Frequency Curve + Live FFT Spectrum */}
       <div className="relative overflow-hidden bg-black/45 px-3 pt-3 pb-2">
+        <div className="pointer-events-none absolute top-2 right-2.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#00E5FF]/85">
+          {isPlaying && dspActive ? "LIVE FFT DSP" : "28-BAND ANALYSER"}
+        </div>
         <svg
           viewBox="0 0 320 96"
           className="h-24 w-full"
-          aria-label="Live EQ frequency curve and spectrum visualizer"
+          aria-label="Live EQ frequency curve and FFT spectrum visualizer"
         >
           <defs>
             <linearGradient id="eqFillGrad" x1="0" y1="0" x2="0" y2="1">
@@ -304,7 +551,7 @@ export function AudioStudioVisualizer({
                 height={h}
                 rx="1.5"
                 fill={curveColor}
-                opacity={isPlaying ? 0.36 : 0.16}
+                opacity={isPlaying ? 0.58 : 0.16}
               />
             );
           })}
@@ -329,7 +576,7 @@ export function AudioStudioVisualizer({
 
         <div className="mt-1 flex items-center justify-between font-mono-tech text-[9px] uppercase text-[#636878]">
           <span>45Hz HPF</span>
-          <span>310Hz MUD</span>
+          <span>320Hz MUD</span>
           <span>1kHz</span>
           <span>4.5kHz DE-ESS</span>
           <span>16.5kHz</span>
@@ -340,10 +587,10 @@ export function AudioStudioVisualizer({
         <span className="inline-flex items-center gap-1.5">
           <Volume2 className="h-3 w-3 text-[#00E5FF]" />
           {auditionSide === "raw"
-            ? "Unprocessed concert crowd mic"
+            ? "Bypassed raw concert phone microphone"
             : mode === "eq_master"
-              ? "HPF 45Hz · EQ Cut 310Hz/4.5kHz · -14 LUFS Limiter"
-              : `Studio 30s Master + ${crowdBedPct}% Crowd Ambience (normalize=0)`}
+              ? "Live Biquad DSP: HPF 45Hz · -5.5dB@320Hz · -4.5dB@4.5kHz · Comp"
+              : `Studio 30s Master + ${crowdBedPct}% Cleaned Crowd Bed (normalize=0)`}
         </span>
       </div>
     </div>

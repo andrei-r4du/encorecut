@@ -62,10 +62,29 @@ function runFfmpeg(ffmpegBin, args) {
     });
     proc.on("error", reject);
     proc.on("close", (code) => {
-      if (code === 0) resolve();
+      if (code === 0) resolve(stderr);
       else reject(new Error(`FFmpeg failed (${code}): ${stderr.slice(-700)}`));
     });
   });
+}
+
+function measureLoudnessDb(ffmpegBin, filePath) {
+  try {
+    const res = spawnSync(
+      ffmpegBin,
+      ["-hide_banner", "-i", filePath, "-af", "volumedetect", "-f", "null", "-"],
+      { encoding: "utf-8", windowsHide: true, timeout: 10_000 }
+    );
+    const stderr = res.stderr || "";
+    const meanMatch = stderr.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/);
+    const maxMatch = stderr.match(/max_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/);
+    return {
+      meanDb: meanMatch ? Number(Number(meanMatch[1]).toFixed(1)) : undefined,
+      peakDb: maxMatch ? Number(Number(maxMatch[1]).toFixed(1)) : undefined,
+    };
+  } catch {
+    return { meanDb: undefined, peakDb: undefined };
+  }
 }
 
 function loadFonts() {
@@ -163,37 +182,12 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
 
       fs.writeFileSync(outMp3Path, mp3Buf);
 
-      const coverXl = hit.album?.cover_xl || slot.album_cover_xl || "";
-      const coverMedium = hit.album?.cover_medium || slot.album_cover_medium || "";
-      let coverDataUri = null;
-
-      if (coverXl || coverMedium) {
-        try {
-          const imgController = new AbortController();
-          const imgTimer = setTimeout(() => imgController.abort(), 8000);
-          const imgRes = await fetch(coverMedium || coverXl, {
-            signal: imgController.signal,
-          });
-          clearTimeout(imgTimer);
-          if (imgRes.ok) {
-            const imgBuf = Buffer.from(await imgRes.arrayBuffer());
-            if (imgBuf.byteLength > 1000) {
-              const mime = imgRes.headers.get("content-type") || "image/jpeg";
-              coverDataUri = `data:${mime};base64,${imgBuf.toString("base64")}`;
-            }
-          }
-        } catch {
-          // Non-fatal
-        }
-      }
-
       return {
         matchedTitle: hit.title || slot.track_title,
         matchedArtist: hit.artist?.name || slot.artist,
         streamUrl: hit.link || slot.stream_url,
-        coverXl,
-        coverMedium,
-        coverDataUri,
+        coverXl: hit.album?.cover_xl || slot.album_cover_xl || "",
+        coverMedium: hit.album?.cover_medium || slot.album_cover_medium || "",
         bytes: mp3Buf.byteLength,
       };
     } catch {
@@ -320,6 +314,7 @@ async function synthesizeOfflineFallbackMp3(ffmpeg, outPath, idx) {
     "0.22*sin(2*PI*220*t)*exp(-1.2*mod(t,1.935))+0.42*sin(2*PI*(52+90*exp(-28*mod(t,0.4838)))*mod(t,0.4838))*exp(-14*mod(t,0.4838))",
     "0.20*sin(2*PI*261.63*t)+0.44*sin(2*PI*(55+110*exp(-30*mod(t,0.46875)))*mod(t,0.46875))*exp(-15*mod(t,0.46875))",
     "0.28*sin(2*PI*146.83*t)*exp(-2.5*mod(t,0.8))+0.46*sin(2*PI*(48+120*exp(-34*mod(t,0.4)))*mod(t,0.4))*exp(-12*mod(t,0.4))",
+    "0.24*sin(2*PI*196.00*t)*exp(-1.5*mod(t,1.333))+0.40*sin(2*PI*(50+95*exp(-26*mod(t,0.666)))*mod(t,0.666))*exp(-13*mod(t,0.666))",
   ];
   const expr = presets[idx % presets.length];
   await runFfmpeg(ffmpeg, [
@@ -336,859 +331,6 @@ async function synthesizeOfflineFallbackMp3(ffmpeg, outPath, idx) {
     "192k",
     outPath,
   ]);
-}
-
-/**
- * Renders 4 genuinely distinct concert camera-angle scenes (780x1380) per stage slot:
- *   Scene 1: Wide Festival Arena & Towering Stage Truss / Horizon Lights
- *   Scene 2: Low-Angle Pulsing Festival Crowd Pit & Phone Bokeh / Confetti Energy
- *   Scene 3: Close-Up Stage LED Jumbotron (artist/track + embedded cover inside LED monitor) & Sponsor Fascia
- *   Scene 4: High-Energy Drop Zoom & Twin Pyro Flame Finale
- */
-async function renderFourConcertScenes(spec, coverDataUri, fonts, tempDir) {
-  const paths = [];
-
-  // SCENE 1: Wide Festival Arena Horizon & Overhead Truss Rig
-  const scene1Path = path.join(tempDir, `${spec.slotId}-scene1-wide.png`);
-  await renderPng(
-    {
-      type: "div",
-      props: {
-        style: {
-          width: "780px",
-          height: "1380px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          backgroundImage: `linear-gradient(180deg, #030408 0%, ${spec.skyTint} 38%, #0E1019 68%, #050609 100%)`,
-          fontFamily: "Space Grotesk",
-          position: "relative",
-          overflow: "hidden",
-        },
-        children: [
-          // Wide overhead truss lights
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                paddingTop: "42px",
-                gap: "18px",
-              },
-              children: [
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      display: "flex",
-                      justifyContent: "space-between",
-                      width: "700px",
-                      padding: "10px 24px",
-                      borderTop: "4px solid #2A303E",
-                      borderBottom: "2px solid #2A303E",
-                      backgroundColor: "rgba(5,6,9,0.7)",
-                    },
-                    children: Array.from({ length: 7 }).map((_, i) => ({
-                      type: "div",
-                      key: `rig-${i}`,
-                      props: {
-                        style: {
-                          width: "26px",
-                          height: "26px",
-                          borderRadius: "13px",
-                          backgroundColor: i % 2 === 0 ? spec.accent : "#FFFFFF",
-                          border: `4px solid ${i % 2 === 0 ? "#D4FF00" : "#00E5FF"}`,
-                        },
-                      },
-                    })),
-                  },
-                },
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      color: "#D8E0EE",
-                      fontSize: "18px",
-                      fontWeight: 700,
-                      letterSpacing: "0.24em",
-                    },
-                    children: `${spec.stageBanner} • WIDE CAM 01`,
-                  },
-                },
-              ],
-            },
-          },
-          // Distant wide stage silhouette + dual side towers
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "18px",
-              },
-              children: [
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      display: "flex",
-                      alignItems: "flex-end",
-                      justifyContent: "center",
-                      gap: "16px",
-                      width: "700px",
-                    },
-                    children: [
-                      {
-                        type: "div",
-                        props: {
-                          style: {
-                            width: "96px",
-                            height: "260px",
-                            backgroundColor: "#0B0D13",
-                            border: `2px solid ${spec.accent}`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            color: spec.accent,
-                            fontSize: "18px",
-                            fontWeight: 700,
-                          },
-                          children: "PA L",
-                        },
-                      },
-                      {
-                        type: "div",
-                        props: {
-                          style: {
-                            flex: 1,
-                            height: "220px",
-                            backgroundImage: `radial-gradient(circle at 50% 60%, ${spec.stageGlow} 0%, #090B10 85%)`,
-                            border: "2px solid #2C3344",
-                            borderRadius: "8px",
-                            display: "flex",
-                            flexDirection: "column",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            gap: "8px",
-                          },
-                          children: [
-                            {
-                              type: "div",
-                              props: {
-                                style: {
-                                  color: "#FFFFFF",
-                                  fontSize: "44px",
-                                  fontWeight: 700,
-                                  letterSpacing: "0.08em",
-                                },
-                                children: spec.artist.toUpperCase(),
-                              },
-                            },
-                            {
-                              type: "div",
-                              props: {
-                                style: {
-                                  color: "#D4FF00",
-                                  fontSize: "20px",
-                                  fontWeight: 700,
-                                  letterSpacing: "0.2em",
-                                },
-                                children: "MAIN LIVE ARENA",
-                              },
-                            },
-                          ],
-                        },
-                      },
-                      {
-                        type: "div",
-                        props: {
-                          style: {
-                            width: "96px",
-                            height: "260px",
-                            backgroundColor: "#0B0D13",
-                            border: `2px solid ${spec.accent}`,
-                            display: "flex",
-                            alignItems: "center",
-                            justifyContent: "center",
-                            color: spec.accent,
-                            fontSize: "18px",
-                            fontWeight: 700,
-                          },
-                          children: "PA R",
-                        },
-                      },
-                    ],
-                  },
-                },
-                // Wide sponsor ribbon
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      display: "flex",
-                      width: "700px",
-                      gap: "10px",
-                    },
-                    children: spec.sponsors.map((sp) => ({
-                      type: "div",
-                      key: `s1-${sp.name}`,
-                      props: {
-                        style: {
-                          flex: 1,
-                          display: "flex",
-                          justifyContent: "center",
-                          backgroundColor: sp.bg,
-                          color: sp.fg,
-                          padding: "10px 8px",
-                          borderRadius: "6px",
-                          fontSize: "18px",
-                          fontWeight: 700,
-                        },
-                        children: sp.name.toUpperCase(),
-                      },
-                    })),
-                  },
-                },
-              ],
-            },
-          },
-          // Deep wide horizon crowd field
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-end",
-                height: "360px",
-                padding: "0 12px",
-                backgroundImage:
-                  "linear-gradient(180deg, rgba(4,5,8,0) 0%, #050609 65%)",
-              },
-              children: Array.from({ length: 24 }).map((_, i) => ({
-                type: "div",
-                key: `wcr-${i}`,
-                props: {
-                  style: {
-                    width: "26px",
-                    height: `${70 + ((i * 41) % 130)}px`,
-                    backgroundColor: i % 2 === 0 ? "#090B10" : "#111520",
-                    borderTop:
-                      i % 5 === 0
-                        ? `3px solid ${spec.accent}`
-                        : "1px solid rgba(255,255,255,0.14)",
-                    borderTopLeftRadius: "14px",
-                    borderTopRightRadius: "14px",
-                  },
-                },
-              })),
-            },
-          },
-        ],
-      },
-    },
-    780,
-    1380,
-    fonts,
-    scene1Path
-  );
-  paths.push(scene1Path);
-
-  // SCENE 2: Low-Angle Pulsing Festival Crowd Pit & Strobe/Confetti Energy
-  const scene2Path = path.join(tempDir, `${spec.slotId}-scene2-crowd.png`);
-  const confetti = [
-    { x: 90, y: 240, w: 18, h: 10, c: "#D4FF00" },
-    { x: 240, y: 310, w: 14, h: 14, c: spec.accent },
-    { x: 420, y: 210, w: 20, h: 9, c: "#00E5FF" },
-    { x: 610, y: 290, w: 16, h: 12, c: "#FFFFFF" },
-    { x: 160, y: 470, w: 16, h: 10, c: "#FF5500" },
-    { x: 340, y: 520, w: 14, h: 14, c: "#D4FF00" },
-    { x: 540, y: 440, w: 22, h: 9, c: "#FFFFFF" },
-    { x: 680, y: 510, w: 15, h: 11, c: "#00E5FF" },
-    { x: 110, y: 690, w: 18, h: 10, c: "#D4FF00" },
-    { x: 470, y: 660, w: 16, h: 12, c: spec.accent },
-  ];
-  await renderPng(
-    {
-      type: "div",
-      props: {
-        style: {
-          width: "780px",
-          height: "1380px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "flex-end",
-          backgroundImage: `radial-gradient(circle at 50% 22%, ${spec.stageGlow} 0%, #140A12 40%, #07080C 78%, #030406 100%)`,
-          fontFamily: "Space Grotesk",
-          position: "relative",
-          overflow: "hidden",
-        },
-        children: [
-          // Overhead burst of stadium spotlights
-          {
-            type: "div",
-            props: {
-              style: {
-                position: "absolute",
-                top: "52px",
-                left: "60px",
-                right: "60px",
-                display: "flex",
-                justifyContent: "space-between",
-              },
-              children: [0, 1, 2, 3].map((i) => ({
-                type: "div",
-                key: `spot2-${i}`,
-                props: {
-                  style: {
-                    width: "48px",
-                    height: "48px",
-                    borderRadius: "24px",
-                    backgroundColor: "#FFFFFF",
-                    border: `8px solid ${i % 2 === 0 ? spec.accent : "#00E5FF"}`,
-                  },
-                },
-              })),
-            },
-          },
-          // Confetti & Pyro Sparks floating above crowd
-          ...confetti.map((p, idx) => ({
-            type: "div",
-            key: `cf-${idx}`,
-            props: {
-              style: {
-                position: "absolute",
-                left: `${p.x}px`,
-                top: `${p.y}px`,
-                width: `${p.w}px`,
-                height: `${p.h}px`,
-                borderRadius: "3px",
-                backgroundColor: p.c,
-              },
-            },
-          })),
-          // Midground stage banner glow
-          {
-            type: "div",
-            props: {
-              style: {
-                position: "absolute",
-                top: "540px",
-                left: "48px",
-                width: "684px",
-                display: "flex",
-                justifyContent: "space-between",
-                gap: "12px",
-                opacity: 0.92,
-              },
-              children: spec.sponsors.map((sp) => ({
-                type: "div",
-                key: `s2-${sp.name}`,
-                props: {
-                  style: {
-                    flex: 1,
-                    display: "flex",
-                    justifyContent: "center",
-                    backgroundColor: sp.bg,
-                    color: sp.fg,
-                    padding: "14px 8px",
-                    borderRadius: "8px",
-                    border: "2px solid rgba(255,255,255,0.28)",
-                    fontSize: "20px",
-                    fontWeight: 700,
-                  },
-                  children: sp.name.toUpperCase(),
-                },
-              })),
-            },
-          },
-          // Large close-up foreground silhouettes of fans with raised hands & glowing phones
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-end",
-                height: "610px",
-                padding: "0 10px",
-                position: "relative",
-              },
-              children: Array.from({ length: 11 }).map((_, i) => ({
-                type: "div",
-                key: `pit-${i}`,
-                props: {
-                  style: {
-                    width: "62px",
-                    height: `${240 + ((i * 83) % 260)}px`,
-                    backgroundColor: i % 2 === 0 ? "#06070B" : "#0D1018",
-                    borderTop:
-                      i % 3 === 0
-                        ? `4px solid ${spec.accent}`
-                        : "3px solid rgba(212,255,0,0.45)",
-                    borderTopLeftRadius: "32px",
-                    borderTopRightRadius: "32px",
-                    display: "flex",
-                    justifyContent: "center",
-                    paddingTop: "18px",
-                  },
-                  children:
-                    i % 2 === 1
-                      ? [
-                          {
-                            type: "div",
-                            props: {
-                              style: {
-                                width: "24px",
-                                height: "40px",
-                                borderRadius: "4px",
-                                backgroundColor: "#E8F6FF",
-                                border: "3px solid #00E5FF",
-                              },
-                            },
-                          },
-                        ]
-                      : [],
-                },
-              })),
-            },
-          },
-        ],
-      },
-    },
-    780,
-    1380,
-    fonts,
-    scene2Path
-  );
-  paths.push(scene2Path);
-
-  // SCENE 3: Close-Up Stage LED Jumbotron (embedded album cover strictly inside LED monitor) & Sponsor Fascia
-  const scene3Path = path.join(tempDir, `${spec.slotId}-scene3-led.png`);
-  await renderPng(
-    {
-      type: "div",
-      props: {
-        style: {
-          width: "780px",
-          height: "1380px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          backgroundImage: `radial-gradient(circle at 50% 42%, ${spec.stageGlow} 0%, ${spec.skyTint} 50%, #050609 92%)`,
-          fontFamily: "Space Grotesk",
-          position: "relative",
-          overflow: "hidden",
-        },
-        children: [
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                paddingTop: "48px",
-                gap: "124px",
-              },
-              children: [
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      backgroundColor: "rgba(5, 6, 9, 0.9)",
-                      border: `2px solid ${spec.accent}`,
-                      borderRadius: "8px",
-                      padding: "8px 20px",
-                      color: "#FFFFFF",
-                      fontSize: "19px",
-                      fontWeight: 700,
-                      letterSpacing: "0.14em",
-                    },
-                    children: `${spec.stageBanner} • STAGE LED CAM`,
-                  },
-                },
-                // Stage LED Jumbotron Frame (album cover strictly inside monitor bezel)
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      width: "676px",
-                      height: "368px",
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "space-between",
-                      padding: "24px 28px",
-                      backgroundImage: `linear-gradient(135deg, rgba(7, 9, 13, 0.94) 0%, ${spec.beamTint} 55%, rgba(7, 9, 13, 0.94) 100%)`,
-                      border: `3px solid ${spec.accent}`,
-                      borderRadius: "14px",
-                      gap: "24px",
-                    },
-                    children: [
-                      ...(coverDataUri
-                        ? [
-                            {
-                              type: "img",
-                              props: {
-                                src: coverDataUri,
-                                width: 228,
-                                height: 228,
-                                style: {
-                                  width: "228px",
-                                  height: "228px",
-                                  borderRadius: "10px",
-                                  border: "3px solid rgba(255,255,255,0.3)",
-                                  objectFit: "cover",
-                                },
-                              },
-                            },
-                          ]
-                        : []),
-                      {
-                        type: "div",
-                        props: {
-                          style: {
-                            flex: 1,
-                            display: "flex",
-                            flexDirection: "column",
-                            gap: "10px",
-                          },
-                          children: [
-                            {
-                              type: "div",
-                              props: {
-                                style: {
-                                  color: spec.accent,
-                                  fontSize: "17px",
-                                  fontWeight: 700,
-                                  letterSpacing: "0.18em",
-                                },
-                                children: "LIVE // STAGE JUMBOTRON",
-                              },
-                            },
-                            {
-                              type: "div",
-                              props: {
-                                style: {
-                                  color: "#FFFFFF",
-                                  fontSize: "46px",
-                                  fontWeight: 700,
-                                  lineHeight: "1.05",
-                                },
-                                children: spec.artist.toUpperCase(),
-                              },
-                            },
-                            {
-                              type: "div",
-                              props: {
-                                style: {
-                                  color: "#D4FF00",
-                                  fontSize: "26px",
-                                  fontWeight: 700,
-                                },
-                                children: spec.track.toUpperCase(),
-                              },
-                            },
-                          ],
-                        },
-                      },
-                    ],
-                  },
-                },
-              ],
-            },
-          },
-          // Crisp Glowing Sponsor Fascia LED Panels
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "12px",
-                padding: "0 44px",
-              },
-              children: [
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      display: "flex",
-                      width: "676px",
-                      gap: "12px",
-                    },
-                    children: spec.sponsors.map((sp) => ({
-                      type: "div",
-                      key: `s3-${sp.name}`,
-                      props: {
-                        style: {
-                          flex: 1,
-                          display: "flex",
-                          justifyContent: "center",
-                          backgroundColor: sp.bg,
-                          color: sp.fg,
-                          border: "2px solid rgba(255,255,255,0.3)",
-                          borderRadius: "8px",
-                          padding: "18px 10px",
-                          fontSize: "22px",
-                          fontWeight: 700,
-                        },
-                        children: sp.name.toUpperCase(),
-                      },
-                    })),
-                  },
-                },
-              ],
-            },
-          },
-          // Lower crowd rim
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                justifyContent: "space-around",
-                alignItems: "flex-end",
-                height: "320px",
-                padding: "0 16px",
-                backgroundImage:
-                  "linear-gradient(180deg, rgba(6,7,10,0) 0%, #040508 70%)",
-              },
-              children: Array.from({ length: 15 }).map((_, i) => ({
-                type: "div",
-                key: `s3c-${i}`,
-                props: {
-                  style: {
-                    width: "40px",
-                    height: `${90 + ((i * 47) % 110)}px`,
-                    backgroundColor: "#0B0D12",
-                    borderTop: `2px solid ${spec.accent}`,
-                    borderTopLeftRadius: "20px",
-                    borderTopRightRadius: "20px",
-                  },
-                },
-              })),
-            },
-          },
-        ],
-      },
-    },
-    780,
-    1380,
-    fonts,
-    scene3Path
-  );
-  paths.push(scene3Path);
-
-  // SCENE 4: High-Energy Drop Zoom & Twin Pyro Flame Finale
-  const scene4Path = path.join(tempDir, `${spec.slotId}-scene4-pyro.png`);
-  await renderPng(
-    {
-      type: "div",
-      props: {
-        style: {
-          width: "780px",
-          height: "1380px",
-          display: "flex",
-          flexDirection: "column",
-          justifyContent: "space-between",
-          backgroundImage:
-            "radial-gradient(circle at 50% 56%, rgba(255, 85, 0, 0.56) 0%, rgba(212, 255, 0, 0.16) 34%, #1A0A06 62%, #050609 94%)",
-          fontFamily: "Space Grotesk",
-          position: "relative",
-          overflow: "hidden",
-        },
-        children: [
-          // Twin Pyro Flame Plumes on Left & Right Stage Wings
-          {
-            type: "div",
-            props: {
-              style: {
-                position: "absolute",
-                left: "44px",
-                top: "290px",
-                width: "140px",
-                height: "520px",
-                borderRadius: "70px",
-                backgroundImage:
-                  "linear-gradient(180deg, rgba(255,230,120,0.92) 0%, rgba(255,85,0,0.85) 55%, rgba(255,46,84,0.12) 100%)",
-              },
-            },
-          },
-          {
-            type: "div",
-            props: {
-              style: {
-                position: "absolute",
-                right: "44px",
-                top: "290px",
-                width: "140px",
-                height: "520px",
-                borderRadius: "70px",
-                backgroundImage:
-                  "linear-gradient(180deg, rgba(255,230,120,0.92) 0%, rgba(255,85,0,0.85) 55%, rgba(255,46,84,0.12) 100%)",
-              },
-            },
-          },
-          // Top drop flash header
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                justifyContent: "center",
-                paddingTop: "48px",
-                position: "relative",
-              },
-              children: [
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      backgroundColor: "rgba(7,8,10,0.85)",
-                      border: "2px solid #D4FF00",
-                      borderRadius: "8px",
-                      padding: "8px 22px",
-                      color: "#D4FF00",
-                      fontSize: "20px",
-                      fontWeight: 700,
-                      letterSpacing: "0.2em",
-                    },
-                    children: "PYRO DROP CAM • 150K HANDS UP",
-                  },
-                },
-              ],
-            },
-          },
-          // Center fiery drop stage silhouette + giant artist monogram + sponsor barricade
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                flexDirection: "column",
-                alignItems: "center",
-                gap: "24px",
-                position: "relative",
-              },
-              children: [
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      display: "flex",
-                      flexDirection: "column",
-                      alignItems: "center",
-                      backgroundColor: "rgba(7,8,10,0.72)",
-                      border: "3px solid #FF5500",
-                      borderRadius: "14px",
-                      padding: "28px 42px",
-                      gap: "8px",
-                    },
-                    children: [
-                      {
-                        type: "div",
-                        props: {
-                          style: {
-                            color: "#FFFFFF",
-                            fontSize: "52px",
-                            fontWeight: 700,
-                            letterSpacing: "0.06em",
-                          },
-                          children: spec.artist.toUpperCase(),
-                        },
-                      },
-                      {
-                        type: "div",
-                        props: {
-                          style: {
-                            color: "#FF5500",
-                            fontSize: "28px",
-                            fontWeight: 700,
-                            letterSpacing: "0.14em",
-                          },
-                          children: `${spec.track.toUpperCase()} • LIVE DROP`,
-                        },
-                      },
-                    ],
-                  },
-                },
-                {
-                  type: "div",
-                  props: {
-                    style: {
-                      display: "flex",
-                      width: "680px",
-                      gap: "12px",
-                    },
-                    children: spec.sponsors.map((sp) => ({
-                      type: "div",
-                      key: `s4-${sp.name}`,
-                      props: {
-                        style: {
-                          flex: 1,
-                          display: "flex",
-                          justifyContent: "center",
-                          backgroundColor: sp.bg,
-                          color: sp.fg,
-                          border: "2px solid rgba(255,255,255,0.35)",
-                          borderRadius: "8px",
-                          padding: "16px 10px",
-                          fontSize: "21px",
-                          fontWeight: 700,
-                        },
-                        children: sp.name.toUpperCase(),
-                      },
-                    })),
-                  },
-                },
-              ],
-            },
-          },
-          // High-energy backlit crowd jump wave
-          {
-            type: "div",
-            props: {
-              style: {
-                display: "flex",
-                justifyContent: "space-between",
-                alignItems: "flex-end",
-                height: "370px",
-                padding: "0 12px",
-                position: "relative",
-              },
-              children: Array.from({ length: 16 }).map((_, i) => ({
-                type: "div",
-                key: `s4c-${i}`,
-                props: {
-                  style: {
-                    width: "40px",
-                    height: `${130 + ((i * 59) % 170)}px`,
-                    backgroundColor: "#06070A",
-                    borderTop: "4px solid #FF5500",
-                    borderTopLeftRadius: "20px",
-                    borderTopRightRadius: "20px",
-                  },
-                },
-              })),
-            },
-          },
-        ],
-      },
-    },
-    780,
-    1380,
-    fonts,
-    scene4Path
-  );
-  paths.push(scene4Path);
-
-  return paths;
 }
 
 async function renderBadgeOverlay(slot, stageTag, fonts, outputPath) {
@@ -1393,6 +535,11 @@ async function main() {
       path.join(RAW_DIR, "the-motans-raw.mp4"),
       path.join(RAW_DIR, "inna-raw.mp4"),
       path.join(RAW_DIR, "lil-uzi-vert-raw.mp4"),
+      path.join(RAW_DIR, "swae-lee-raw.mp4"),
+      path.join(RUNTIME_REELS_DIR, "clip_seed_motans.mp4"),
+      path.join(RUNTIME_REELS_DIR, "clip_seed_inna.mp4"),
+      path.join(RUNTIME_REELS_DIR, "clip_seed_uzi.mp4"),
+      path.join(RUNTIME_REELS_DIR, "clip_seed_swae.mp4"),
       path.join(RUNTIME_DIR, "jobs.json"),
     ];
     if (required.every((p) => fs.existsSync(p))) {
@@ -1402,7 +549,7 @@ async function main() {
   }
 
   console.log(
-    "[EncoreCut Seed] Fetching real 30s Deezer studio previews & building multi-cut concert reels..."
+    "[EncoreCut Seed] Fetching real 30s Deezer studio previews & building 4 artist concert reels..."
   );
   const ffmpeg = resolveFfmpeg();
   const fonts = loadFonts();
@@ -1421,7 +568,6 @@ async function main() {
   }
 
   const timetable = JSON.parse(fs.readFileSync(TIMETABLE_PATH, "utf-8"));
-  const coverDataUriBySlot = new Map();
 
   // 1. Download real 30s studio MP3 previews + official album cover art via Deezer Public API
   for (let i = 0; i < timetable.slots.length; i++) {
@@ -1433,7 +579,6 @@ async function main() {
       if (deezer.coverXl) slot.album_cover_xl = deezer.coverXl;
       if (deezer.coverMedium) slot.album_cover_medium = deezer.coverMedium;
       if (deezer.streamUrl) slot.stream_url = deezer.streamUrl;
-      if (deezer.coverDataUri) coverDataUriBySlot.set(slot.id, deezer.coverDataUri);
       console.log(
         `  ✓ Deezer 30s studio MP3 cached: public/seed/previews/${slot.preview_filename} (${Math.round(deezer.bytes / 1024)} KB — ${deezer.matchedArtist} - ${deezer.matchedTitle})`
       );
@@ -1475,18 +620,12 @@ async function main() {
         previewFilename: "the-motans.mp3",
         artist: slotMap.get("slot_the_motans_main").artist,
         track: slotMap.get("slot_the_motans_main").track_title,
-        stageBanner: "MAIN STAGE • LIVE SET",
-        accent: "#FF5500",
-        skyTint: "#1F0F0A",
-        stageGlow: "rgba(255, 85, 0, 0.44)",
-        beamTint: "rgba(212, 255, 0, 0.22)",
+        stageBanner: "MAIN STAGE • BEACH, PLEASE!",
         sponsors: [
           { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
           { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
           { name: "Ursus", bg: "#1B3B2B", fg: "#F5D061" },
         ],
-        laserColor: "0xFF5500@0.34",
-        spotColor: "0xD4FF00@0.22",
       },
       {
         slotId: "slot_inna_arena",
@@ -1494,18 +633,12 @@ async function main() {
         previewFilename: "inna.mp3",
         artist: slotMap.get("slot_inna_arena").artist,
         track: slotMap.get("slot_inna_arena").track_title,
-        stageBanner: "ARENA STAGE • LIVE SET",
-        accent: "#00E5FF",
-        skyTint: "#071924",
-        stageGlow: "rgba(0, 229, 255, 0.40)",
-        beamTint: "rgba(0, 229, 255, 0.24)",
+        stageBanner: "NIBIRU ARENA • LIVE SET",
         sponsors: [
           { name: "eMAG", bg: "#005EB8", fg: "#FFFFFF" },
           { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
           { name: "Bumbu", bg: "#2B1B12", fg: "#F2C14E" },
         ],
-        laserColor: "0x00E5FF@0.34",
-        spotColor: "0xFF5500@0.20",
       },
       {
         slotId: "slot_lil_uzi_side",
@@ -1513,22 +646,31 @@ async function main() {
         previewFilename: "lil-uzi-vert.mp3",
         artist: slotMap.get("slot_lil_uzi_side").artist,
         track: slotMap.get("slot_lil_uzi_side").track_title,
-        stageBanner: "SIDE STAGE • LIVE SET",
-        accent: "#D4FF00",
-        skyTint: "#1B1907",
-        stageGlow: "rgba(212, 255, 0, 0.36)",
-        beamTint: "rgba(255, 85, 0, 0.26)",
+        stageBanner: "ESSENCE STAGE • LIVE SET",
         sponsors: [
           { name: "Bumbu", bg: "#2B1B12", fg: "#F2C14E" },
           { name: "Ursus", bg: "#1B3B2B", fg: "#F5D061" },
           { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
         ],
-        laserColor: "0xD4FF00@0.32",
-        spotColor: "0xFF5500@0.24",
+      },
+      {
+        slotId: "slot_swae_lee_main",
+        rawFilename: "swae-lee-raw.mp4",
+        previewFilename: "swae-lee.mp3",
+        artist: slotMap.get("slot_swae_lee_main").artist,
+        track: slotMap.get("slot_swae_lee_main").track_title,
+        stageBanner: "MAIN STAGE • BEACH, PLEASE!",
+        sponsors: [
+          { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
+          { name: "eMAG", bg: "#005EB8", fg: "#FFFFFF" },
+          { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
+        ],
       },
     ];
 
-    // 3. Build 3 distinct 14s multi-cut raw concert MP4s in public/seed/raw/
+    // 3. Build 4 distinct 14s concert raw captures in public/seed/raw/
+    const rawLoudnessBySlot = new Map();
+
     for (let idx = 0; idx < rawSpecs.length; idx++) {
       const spec = rawSpecs[idx];
       const rawOutPath = path.join(RAW_DIR, spec.rawFilename);
@@ -1546,7 +688,6 @@ async function main() {
         ].join(";");
 
       if (externalPool.length > 0) {
-        // Real custom or stock concert footage stitched into a 14s multi-cut raw phone capture
         const chosen = [];
         for (let k = 0; k < Math.min(3, externalPool.length); k++) {
           chosen.push(externalPool[(idx + k) % externalPool.length]);
@@ -1625,9 +766,6 @@ async function main() {
           `  ✓ Real footage concert clip mixed (${chosen.length} cuts): public/seed/raw/${spec.rawFilename}`
         );
       } else {
-        // Priority 4 (Zero-key default): 24fps beat-reactive animated concert motion-graphic scene
-        // featuring custom artist performer + 21 parallax dancing crowd silhouettes + sweeping lasers + pyro
-        // mixed with the real artist 30s studio MP3 (+4.2s offset) through distant-PA + crowd-roar audio chain
         await renderAnimatedConcertSceneMp4({
           ffmpegBin: ffmpeg,
           artist: spec.artist,
@@ -1667,14 +805,19 @@ async function main() {
           `  ✓ 24fps animated artist + dancing crowd capture rendered: public/seed/raw/${spec.rawFilename}`
         );
       }
+
+      rawLoudnessBySlot.set(spec.slotId, measureLoudnessDb(ffmpeg, rawOutPath));
     }
 
-    // 4. Pre-render 3 real 1080x1920 9:16 reels via Satori + FFmpeg compositor
+    // 4. Pre-render 4 distinct 1080x1920 9:16 reels via Satori + FFmpeg compositor
     const preRenderSpecs = [
       { slotId: "slot_the_motans_main", outName: "clip_seed_motans.mp4" },
       { slotId: "slot_inna_arena", outName: "clip_seed_inna.mp4" },
       { slotId: "slot_lil_uzi_side", outName: "clip_seed_uzi.mp4" },
+      { slotId: "slot_swae_lee_main", outName: "clip_seed_swae.mp4" },
     ];
+
+    const masteredLoudnessBySlot = new Map();
 
     for (const item of preRenderSpecs) {
       const slot = slotMap.get(item.slotId);
@@ -1733,9 +876,9 @@ async function main() {
         prev = next;
       }
       fParts.push(
-        "[0:a]aresample=48000,aformat=channel_layouts=stereo,volume=0.18[crowd]",
+        "[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,lowpass=f=7500,volume=0.14[crowd]",
         "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]",
-        "[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,alimiter=limit=0.95[aout]"
+        "[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=35,acompressor=threshold=-16dB:ratio=2.5:attack=15:release=180:makeup=1.5,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95[aout]"
       );
 
       args.push(
@@ -1768,7 +911,8 @@ async function main() {
       );
 
       await runFfmpeg(ffmpeg, args);
-      console.log(`  ✓ Pre-rendered 4-cut 9:16 reel: data/runtime/reels/${item.outName}`);
+      masteredLoudnessBySlot.set(item.slotId, measureLoudnessDb(ffmpeg, outPath));
+      console.log(`  ✓ Pre-rendered 9:16 reel: data/runtime/reels/${item.outName}`);
     }
 
     // 5. Populate 6 initial ClipJob records strictly matching the locked ClipJob contract
@@ -1776,6 +920,17 @@ async function main() {
     const inna = slotMap.get("slot_inna_arena");
     const uzi = slotMap.get("slot_lil_uzi_side");
     const swae = slotMap.get("slot_swae_lee_main");
+
+    const loudnessMeta = (slotId) => ({
+      audio_mode: "replace",
+      crowd_bed_pct: 14,
+      audio_mastering: true,
+      mastering_chain: "highpass+acompressor+loudnorm+alimiter",
+      raw_mean_db: rawLoudnessBySlot.get(slotId)?.meanDb,
+      raw_peak_db: rawLoudnessBySlot.get(slotId)?.peakDb,
+      mastered_mean_db: masteredLoudnessBySlot.get(slotId)?.meanDb,
+      mastered_peak_db: masteredLoudnessBySlot.get(slotId)?.peakDb,
+    });
 
     const nowMs = Date.now();
     const initialJobs = [
@@ -1816,7 +971,7 @@ async function main() {
         meta: {
           created_at: new Date(nowMs - 4 * 60_000).toISOString(),
           updated_at: new Date(nowMs - 4 * 60_000).toISOString(),
-          stage_label: "Main Stage",
+          stage_label: stageMap.get("main_stage").name,
           crowd_sentiment: "euphoric",
           kinetic_captions: motans.chorus_lyrics,
           stream_url: motans.stream_url,
@@ -1824,6 +979,7 @@ async function main() {
           album_cover_xl: motans.album_cover_xl,
           album_cover_medium: motans.album_cover_medium,
           duration_sec: 12.6,
+          ...loudnessMeta("slot_the_motans_main"),
           adapters: {
             audio: "timetable_fallback",
             video: "ffprobe_astats_fallback",
@@ -1867,7 +1023,7 @@ async function main() {
         meta: {
           created_at: new Date(nowMs - 9 * 60_000).toISOString(),
           updated_at: new Date(nowMs - 9 * 60_000).toISOString(),
-          stage_label: "Main Stage",
+          stage_label: stageMap.get("main_stage").name,
           crowd_sentiment: "euphoric",
           kinetic_captions: motans.chorus_lyrics,
           stream_url: motans.stream_url,
@@ -1875,6 +1031,7 @@ async function main() {
           album_cover_xl: motans.album_cover_xl,
           album_cover_medium: motans.album_cover_medium,
           duration_sec: 12.6,
+          ...loudnessMeta("slot_the_motans_main"),
         },
       },
       {
@@ -1914,7 +1071,7 @@ async function main() {
         meta: {
           created_at: new Date(nowMs - 14 * 60_000).toISOString(),
           updated_at: new Date(nowMs - 14 * 60_000).toISOString(),
-          stage_label: "Arena Stage",
+          stage_label: stageMap.get("arena_stage").name,
           crowd_sentiment: "euphoric",
           kinetic_captions: inna.chorus_lyrics,
           stream_url: inna.stream_url,
@@ -1922,6 +1079,7 @@ async function main() {
           album_cover_xl: inna.album_cover_xl,
           album_cover_medium: inna.album_cover_medium,
           duration_sec: 12.6,
+          ...loudnessMeta("slot_inna_arena"),
         },
       },
       {
@@ -1960,7 +1118,7 @@ async function main() {
         meta: {
           created_at: new Date(nowMs - 21 * 60_000).toISOString(),
           updated_at: new Date(nowMs - 21 * 60_000).toISOString(),
-          stage_label: "Arena Stage",
+          stage_label: stageMap.get("arena_stage").name,
           crowd_sentiment: "high_energy",
           kinetic_captions: inna.chorus_lyrics,
           stream_url: inna.stream_url,
@@ -1968,6 +1126,7 @@ async function main() {
           album_cover_xl: inna.album_cover_xl,
           album_cover_medium: inna.album_cover_medium,
           duration_sec: 12.6,
+          ...loudnessMeta("slot_inna_arena"),
         },
       },
       {
@@ -1998,15 +1157,15 @@ async function main() {
           ],
         },
         outputs: {
-          raw_video_url: "/api/media/raw/the-motans-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_motans.mp4",
+          raw_video_url: "/api/media/raw/swae-lee-raw.mp4",
+          rendered_reel_url: "/api/media/reels/clip_seed_swae.mp4",
           artist_approval: "auto_approved",
           compute_cost_usd: 0.024,
         },
         meta: {
           created_at: new Date(nowMs - 28 * 60_000).toISOString(),
           updated_at: new Date(nowMs - 28 * 60_000).toISOString(),
-          stage_label: "Main Stage",
+          stage_label: stageMap.get("main_stage").name,
           crowd_sentiment: "high_energy",
           kinetic_captions: swae.chorus_lyrics,
           stream_url: swae.stream_url,
@@ -2014,6 +1173,7 @@ async function main() {
           album_cover_xl: swae.album_cover_xl,
           album_cover_medium: swae.album_cover_medium,
           duration_sec: 12.6,
+          ...loudnessMeta("slot_swae_lee_main"),
         },
       },
       {
@@ -2053,7 +1213,7 @@ async function main() {
         meta: {
           created_at: new Date(nowMs - 34 * 60_000).toISOString(),
           updated_at: new Date(nowMs - 34 * 60_000).toISOString(),
-          stage_label: "Side Stage",
+          stage_label: stageMap.get("side_stage").name,
           crowd_sentiment: "euphoric",
           kinetic_captions: uzi.chorus_lyrics,
           stream_url: uzi.stream_url,
@@ -2063,6 +1223,7 @@ async function main() {
           review_reason:
             "Audio confidence 64% < 70% • Lil Uzi Vert Manual Review Mode active",
           duration_sec: 12.6,
+          ...loudnessMeta("slot_lil_uzi_side"),
         },
       },
     ];
@@ -2091,7 +1252,7 @@ async function main() {
 
     fs.writeFileSync(SEED_FLAG, new Date().toISOString(), "utf-8");
     console.log(
-      "[EncoreCut Seed] Complete: 4 real Deezer 30s studio MP3s, 3 dynamic 4-cut concert captures, 3 9:16 reels, 6 War Room jobs."
+      "[EncoreCut Seed] Complete: 4 real Deezer 30s studio MP3s, 4 artist concert captures, 4 9:16 reels, 6 War Room jobs."
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

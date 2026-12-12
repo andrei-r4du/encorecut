@@ -28,6 +28,8 @@ export interface VideoAnalysisResult {
   crowd_sentiment: CrowdSentiment;
   detected_sponsors: DetectedSponsor[];
   kinetic_captions: KineticCaption[];
+  detected_artist?: string;
+  detected_track_title?: string;
   duration_sec: number;
   adapter: "gemini_live" | "ffprobe_astats_fallback";
 }
@@ -137,6 +139,16 @@ function isModelNotFoundError(err: unknown): boolean {
   );
 }
 
+function isTransientUnavailableError(err: unknown): boolean {
+  const msg = String(err ?? "").toLowerCase();
+  return (
+    msg.includes("503") ||
+    msg.includes("unavailable") ||
+    msg.includes("overloaded") ||
+    msg.includes("high demand")
+  );
+}
+
 const GEMINI_RESPONSE_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -173,6 +185,8 @@ const GEMINI_RESPONSE_SCHEMA = {
         required: ["start_sec", "end_sec", "text", "highlight_word"],
       },
     },
+    detected_artist: { type: Type.STRING },
+    detected_track_title: { type: Type.STRING },
   },
   required: [
     "peak_start_sec",
@@ -188,7 +202,8 @@ const GEMINI_RESPONSE_SCHEMA = {
 async function tryGeminiAnalysis(
   rawVideoPath: string,
   probe: MediaProbeInfo,
-  slot: TimetableSlot
+  slot: TimetableSlot,
+  isUserUpload = false
 ): Promise<VideoAnalysisResult | null> {
   if (!process.env.GEMINI_API_KEY?.trim()) return null;
 
@@ -221,11 +236,14 @@ async function tryGeminiAnalysis(
     }
 
     const prompt = [
-      `Analyze this ${probe.durationSec.toFixed(1)}s live concert clip (${slot.artist} — ${slot.track_title}).`,
+      isUserUpload
+        ? `Analyze this ${probe.durationSec.toFixed(1)}s user-uploaded live concert clip objectively from its audio and visuals.`
+        : `Analyze this ${probe.durationSec.toFixed(1)}s live concert clip (stage context: ${slot.artist} — ${slot.track_title}).`,
       `1. Locate the single highest-energy drop/chorus window [peak_start_sec, peak_end_sec] between 10s and 25s (clamped to clip length ${probe.durationSec.toFixed(1)}s).`,
       `2. Score viral_score (0-100), brand_safe (boolean), and crowd_sentiment ("euphoric" | "high_energy" | "chill").`,
-      `3. Audit visible stage banners/logos specifically checking for festival partners: Coca-Cola, Banca Transilvania, eMAG, Bumbu, Ursus, plus any other clearly legible sponsor brand, with visible_sec and confidence (0-1).`,
-      `4. Write 3 to 5 punchy uppercase kinetic_captions synced to seconds relative to peak_start_sec (starting at 0.4s), each with a single highlight_word.`,
+      `3. Audit visible stage banners/logos specifically checking for festival partners: Coca-Cola, Banca Transilvania, eMAG, Bumbu, Ursus, plus any other clearly legible sponsor brand, with visible_sec and confidence (0-1). Return an empty array if no sponsor logo is actually visible.`,
+      `4. Write 3 to 5 punchy uppercase kinetic_captions transcribed from the real sung lyrics or live stage energy, synced to seconds relative to peak_start_sec (starting at 0.4s), each with a single highlight_word.`,
+      `5. If you can clearly identify the real artist and song title from the clip's audio vocals, melody, or stage screens, provide detected_artist and detected_track_title; otherwise return empty strings.`,
     ].join("\n");
 
     const contents = createUserContent([
@@ -247,7 +265,10 @@ async function tryGeminiAnalysis(
     try {
       response = await invokeModel(primaryModel);
     } catch (err) {
-      if (primaryModel !== "gemini-2.5-flash" && isModelNotFoundError(err)) {
+      if (isTransientUnavailableError(err)) {
+        await sleep(1500);
+        response = await invokeModel(primaryModel);
+      } else if (primaryModel !== "gemini-2.5-flash" && isModelNotFoundError(err)) {
         response = await invokeModel("gemini-2.5-flash");
       } else {
         throw err;
@@ -264,6 +285,8 @@ async function tryGeminiAnalysis(
       crowd_sentiment: CrowdSentiment;
       detected_sponsors: DetectedSponsor[];
       kinetic_captions: KineticCaption[];
+      detected_artist?: string;
+      detected_track_title?: string;
     };
 
     const window = clampPeakWindow(
@@ -280,15 +303,35 @@ async function tryGeminiAnalysis(
         confidence: Number(Math.max(0, Math.min(1, s.confidence)).toFixed(2)),
       }));
 
-    const captions: KineticCaption[] =
+    const rawCaptions =
       parsed.kinetic_captions && parsed.kinetic_captions.length >= 2
-        ? parsed.kinetic_captions.slice(0, 5).map((c) => ({
-            start_sec: Number(Math.max(0, c.start_sec).toFixed(2)),
-            end_sec: Number(Math.max(c.start_sec + 1.2, c.end_sec).toFixed(2)),
+        ? parsed.kinetic_captions.slice(0, 5)
+        : null;
+
+    // Normalize if Gemini emitted absolute clip timestamps instead of offsets relative to peak_start_sec
+    const minCaptionStart = rawCaptions
+      ? Math.min(...rawCaptions.map((c) => c.start_sec ?? 0))
+      : 0;
+    const captionShift =
+      rawCaptions && window.start > 0.5 && minCaptionStart >= window.start - 0.2
+        ? window.start
+        : 0;
+
+    const captions: KineticCaption[] = rawCaptions
+      ? rawCaptions.map((c) => {
+          const start = Math.max(0.2, (c.start_sec ?? 0) - captionShift);
+          const end = Math.max(start + 1.2, (c.end_sec ?? start + 2.2) - captionShift);
+          return {
+            start_sec: Number(start.toFixed(2)),
+            end_sec: Number(end.toFixed(2)),
             text: c.text.toUpperCase().slice(0, 64),
             highlight_word: (c.highlight_word || "").toUpperCase(),
-          }))
-        : slot.chorus_lyrics;
+          };
+        })
+      : slot.chorus_lyrics;
+
+    const detectedArtist = parsed.detected_artist?.trim() || undefined;
+    const detectedTrack = parsed.detected_track_title?.trim() || undefined;
 
     return {
       peak_start_sec: window.start,
@@ -296,9 +339,20 @@ async function tryGeminiAnalysis(
       viral_score: Math.round(Math.max(0, Math.min(100, parsed.viral_score ?? 88))),
       brand_safe: Boolean(parsed.brand_safe ?? true),
       crowd_sentiment: parsed.crowd_sentiment ?? "euphoric",
-      detected_sponsors:
-        sponsors.length > 0 ? sponsors : slot.stage_sponsors,
+      detected_sponsors: isUserUpload
+        ? sponsors
+        : sponsors.length > 0
+          ? sponsors
+          : slot.stage_sponsors,
       kinetic_captions: captions,
+      detected_artist:
+        detectedArtist && !/^(unknown|none|n\/a)$/i.test(detectedArtist)
+          ? detectedArtist
+          : undefined,
+      detected_track_title:
+        detectedTrack && !/^(unknown|none|n\/a)$/i.test(detectedTrack)
+          ? detectedTrack
+          : undefined,
       duration_sec: probe.durationSec,
       adapter: "gemini_live",
     };
@@ -362,8 +416,9 @@ export async function runVideoAnalysis(params: {
   rawVideoPath: string;
   stageQr: string;
   sampleSlotId?: string;
+  isUserUpload?: boolean;
 }): Promise<VideoAnalysisResult> {
-  const { rawVideoPath, stageQr, sampleSlotId } = params;
+  const { rawVideoPath, stageQr, sampleSlotId, isUserUpload = false } = params;
   const slot =
     (sampleSlotId ? getSlotById(sampleSlotId) : undefined) ??
     getSlotByStageQr(stageQr);
@@ -372,7 +427,9 @@ export async function runVideoAnalysis(params: {
   const stat = fs.statSync(rawVideoPath);
   const cacheKey = crypto
     .createHash("sha256")
-    .update(`${rawVideoPath}:${stat.size}:${stageQr}:${slot.id}:${Boolean(process.env.GEMINI_API_KEY)}`)
+    .update(
+      `${rawVideoPath}:${stat.size}:${stageQr}:${slot.id}:${isUserUpload}:${Boolean(process.env.GEMINI_API_KEY)}`
+    )
     .digest("hex");
 
   const cached = analysisCache.get(cacheKey);
@@ -381,7 +438,12 @@ export async function runVideoAnalysis(params: {
   const probe = await probeVideoFile(rawVideoPath);
 
   // 1. Live Gemini 3.8 Flash multimodal video analysis
-  const geminiResult = await tryGeminiAnalysis(rawVideoPath, probe, slot);
+  const geminiResult = await tryGeminiAnalysis(
+    rawVideoPath,
+    probe,
+    slot,
+    isUserUpload
+  );
   if (geminiResult) {
     analysisCache.set(cacheKey, geminiResult);
     return geminiResult;
