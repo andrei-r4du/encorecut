@@ -1041,6 +1041,54 @@ function stripDiacritics(input: string): string {
   return input.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 }
 
+function normalizeForMatch(input: string): string {
+  return stripDiacritics(input)
+    .toLowerCase()
+    .replace(/\([^)]*\)|\[[^\]]*\]/g, " ")
+    .replace(/\s(feat\.?|ft\.?|featuring|with)\s.*$/g, " ")
+    .replace(/&/g, " and ")
+    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/^the\s+/, "")
+    .trim();
+}
+
+function wordPrefixMatch(a: string, b: string): boolean {
+  if (!a || !b) return false;
+  return a === b || a.startsWith(`${b} `) || b.startsWith(`${a} `);
+}
+
+/**
+ * Deezer search is fuzzy: "The Motans Weekend" can return a totally different
+ * artist's "Weekend" first. Only accept hits whose artist AND title actually
+ * correspond to what we asked for, so we never show another song's cover/audio.
+ */
+export function isMatchingDeezerHit(
+  hit: { title?: string; title_short?: string; artist?: { name?: string } },
+  artist: string,
+  trackTitle: string,
+  artistAlreadyFiltered = false
+): boolean {
+  const wantArtist = normalizeForMatch(artist);
+  const wantTitle = normalizeForMatch(trackTitle);
+  const gotArtist = normalizeForMatch(hit.artist?.name ?? "");
+  const gotTitles = [hit.title_short, hit.title]
+    .filter((t): t is string => Boolean(t))
+    .map(normalizeForMatch);
+
+  const artistOk =
+    !wantArtist ||
+    gotArtist === wantArtist ||
+    ` ${gotArtist} `.includes(` ${wantArtist} `) ||
+    ` ${wantArtist} `.includes(` ${gotArtist} `);
+  const titleOk =
+    !wantTitle || gotTitles.some((t) => wordPrefixMatch(t, wantTitle));
+
+  // Deezer's strict `artist:"…"` search also matches featured artists
+  // (e.g. Swae Lee on Post Malone's "Sunflower"), so the title is enough there.
+  if (artistAlreadyFiltered) return titleOk;
+  return Boolean(gotArtist) && artistOk && titleOk;
+}
+
 async function queryDeezerTrack(
   artist: string,
   trackTitle: string
@@ -1058,6 +1106,7 @@ async function queryDeezerTrack(
   ].filter(Boolean) as string[];
 
   for (const url of urls) {
+    const strictArtistSearch = url.includes("/search/track?");
     try {
       const controller = new AbortController();
       const timer = setTimeout(() => controller.abort(), 5000);
@@ -1069,7 +1118,8 @@ async function queryDeezerTrack(
       const hit = json.data?.find(
         (item) =>
           typeof item.preview === "string" &&
-          item.preview.trim().startsWith("http")
+          item.preview.trim().startsWith("http") &&
+          isMatchingDeezerHit(item, artist, trackTitle, strictArtistSearch)
       );
       if (hit) return hit;
     } catch {
@@ -1113,9 +1163,11 @@ export async function resolveStudioPreview(
   fs.mkdirSync(runtimePreviewsDir, { recursive: true });
 
   const slug = slugifyTrack(artist || "track", trackTitle || "studio");
-  const cachedFilename = `deezer-${slug}.mp3`;
+  // "v2" = only verified artist+title matches. Older caches could hold another
+  // song's preview/cover from an unverified first Deezer hit, so ignore them.
+  const cachedFilename = `deezer-v2-${slug}.mp3`;
   const cachedPath = path.join(runtimePreviewsDir, cachedFilename);
-  const cachedMetaPath = path.join(runtimePreviewsDir, `deezer-${slug}.json`);
+  const cachedMetaPath = path.join(runtimePreviewsDir, `deezer-v2-${slug}.json`);
 
   if (fs.existsSync(cachedPath) && fs.statSync(cachedPath).size > 10_000) {
     let savedMeta: {
