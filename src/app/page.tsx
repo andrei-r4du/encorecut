@@ -1,5 +1,6 @@
 import { loadSolarAppBootstrap } from "@/lib/server-bootstrap";
 import { EncoreCutSolarApp } from "@/components/EncoreCutSolarApp";
+import { OnboardingTour } from "@/components/OnboardingTour";
 import type { FeedTab } from "@/lib/social/schema";
 
 export const dynamic = "force-dynamic";
@@ -101,18 +102,21 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   }
 
   return (
-    <EncoreCutSolarApp
-      timetable={data.timetable}
-      initialJobs={data.initialJobs}
-      initialArtists={data.initialArtists}
-      initialSupercuts={data.initialSupercuts}
-      systemStatus={data.systemStatus}
-      initialStageQr="main_stage"
-      initialUniverseId={universeParam}
-      initialPlanet={initialPlanet}
-      initialMoon={initialMoon}
-      initialFeedTab={initialFeedTab}
-      initialFocusPostId={postParam}
-    />
+    <div>
+      <OnboardingTour />
+      <EncoreCutSolarApp
+        timetable={data.timetable}
+        initialJobs={data.initialJobs}
+        initialArtists={data.initialArtists}
+        initialSupercuts={data.initialSupercuts}
+        systemStatus={data.systemStatus}
+        initialStageQr="main_stage"
+        initialUniverseId={universeParam}
+        initialPlanet={initialPlanet}
+        initialMoon={initialMoon}
+        initialFeedTab={initialFeedTab}
+        initialFocusPostId={postParam}
+      />
+    </div>
   );
 }

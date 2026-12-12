@@ -287,11 +287,6 @@ export const CredentialLoginBodySchema = z.object({
     .max(128, "Password is too long."),
 });
 
-export const LoginBodySchema = z.union([
-  DemoLoginBodySchema,
-  CredentialLoginBodySchema,
-]);
-
 export const CreatePostBodySchema = z.object({
   jobId: z.string().trim().min(1).max(64).optional(),
   videoUrl: SafeMediaUrlSchema.optional(),

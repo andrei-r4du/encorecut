@@ -1243,14 +1243,13 @@ export function EncoreCutSolarApp({
   const planetBadges = useMemo(
     () => ({
       capture:
-        (uploadedFiles.length > 0
-          ? `${uploadedFiles.length} FILE`
-          : activeStage?.short_tag ?? "STAGE") +
-        (selectedCatalogTrack
-          ? " · CUSTOM"
-          : audioMode === "eq_master"
-            ? " · EQ"
-            : ""),
+        uploadedFiles.length > 0
+          ? `${uploadedFiles.length} CLIP`
+          : selectedCatalogTrack
+            ? "CUSTOM"
+            : audioMode === "eq_master"
+              ? "EQ"
+              : undefined,
       cinema: isRendering
         ? "RENDER"
         : activeCinemaJob
@@ -1258,14 +1257,13 @@ export function EncoreCutSolarApp({
           : undefined,
       "war-room":
         pendingReviewCount > 0
-          ? `${activeJobs.length} CLIPS · ${pendingReviewCount} REVIEW`
+          ? `${pendingReviewCount} REVIEW`
           : `${activeJobs.length} CLIPS`,
-      feed: feedPostCount !== null ? `${feedPostCount} DROPS` : "LIVE",
+      feed: feedPostCount !== null ? `${feedPostCount} REELS` : "LIVE",
     }),
     [
       activeCinemaJob,
       activeJobs.length,
-      activeStage,
       audioMode,
       feedPostCount,
       isRendering,
@@ -1468,8 +1466,6 @@ export function EncoreCutSolarApp({
     selectedCatalogTrack?.artist ?? activeSlot?.artist ?? "Coldplay";
   const detectedTrack =
     selectedCatalogTrack?.track_title ?? activeSlot?.track_title ?? "Viva La Vida";
-  const detectedCover =
-    selectedCatalogTrack?.album_cover_medium ?? activeSlot?.album_cover_medium;
 
   const isCaptureWorkspace =
     isCoreWorkspacePlanet &&
@@ -1577,36 +1573,26 @@ export function EncoreCutSolarApp({
         >
           {!activeDynamicPlanet ? (
             /* Clean borderless editorial wordmark + clickable current universe badge */
-            <div className="flex flex-col items-start gap-1">
-              <div className="flex items-center gap-2 sm:gap-2.5">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[#D9FF00] shadow-[0_0_12px_#D9FF00]" />
-                <span className="text-xs font-bold tracking-[0.22em] uppercase text-[#F7F7F2] sm:text-sm sm:tracking-[0.28em]">
-                  ENCORECUT
-                </span>
-                <button
-                  type="button"
-                  data-universe-badge="true"
-                  onClick={() => {
-                    setMapInitialTab("multiverse");
-                    setMapOpen(true);
-                  }}
-                  title="Switch universe in Multiverse Map"
-                  className="hidden items-center gap-1 rounded-full border border-[#00E5FF]/35 bg-[#00E5FF]/10 px-2 py-0.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] transition-colors hover:border-[#00E5FF] hover:bg-[#00E5FF]/20 cursor-pointer sm:inline-flex"
-                >
-                  <Globe2 className="h-2.5 w-2.5" />
-                  <span>
-                    {activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()}
-                  </span>
-                </button>
-              </div>
-              <p
-                className="max-w-[132px] pl-4 text-[10px] font-medium leading-snug text-[#D1D5DB]/85 sm:max-w-none sm:pl-4.5 sm:text-xs"
-                style={{ textShadow: "0 2px 12px rgba(0,0,0,0.95)" }}
+            <div className="flex items-center gap-2 sm:gap-2.5">
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#D9FF00] shadow-[0_0_12px_#D9FF00]" />
+              <span className="text-xs font-bold tracking-[0.22em] uppercase text-[#F7F7F2] sm:text-sm sm:tracking-[0.28em]">
+                ENCORECUT
+              </span>
+              <button
+                type="button"
+                data-universe-badge="true"
+                onClick={() => {
+                  setMapInitialTab("multiverse");
+                  setMapOpen(true);
+                }}
+                title="Switch universe in Multiverse Map"
+                className="hidden items-center gap-1 rounded-full border border-[#00E5FF]/35 bg-[#00E5FF]/10 px-2 py-0.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] transition-colors hover:border-[#00E5FF] hover:bg-[#00E5FF]/20 cursor-pointer sm:inline-flex"
               >
-                {activeUniverseId === DEFAULT_UNIVERSE_ID
-                  ? "Turn concert phone clips into studio-mastered vertical reels"
-                  : activeUniverseEntry?.subtitle ?? "Multiverse showcase sector"}
-              </p>
+                <Globe2 className="h-2.5 w-2.5" />
+                <span>
+                  {activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()}
+                </span>
+              </button>
             </div>
           ) : (
             /* Tactile, unmistakable ← BACK button whenever zoomed into ANY Planet or Moon */
@@ -1754,28 +1740,20 @@ export function EncoreCutSolarApp({
               })}
             </div>
 
-            <span
-              className="hidden items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF] lg:inline-flex"
-              title={`Realtime: ${systemStatus.realtime_mode}`}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  connectionState === "live"
-                    ? "bg-[#D9FF00] shadow-[0_0_8px_#D9FF00]"
-                    : "bg-[#FF4D1C]"
-                }`}
-              />
-              {liveAudioPlaying
-                ? "STAR REACTIVE"
-                : connectionState === "live"
-                  ? "LIVE"
-                  : "SYNC"}
-            </span>
-
             <details className="group relative hidden shrink-0 sm:block">
-              <summary className="glass-pill inline-flex list-none items-center gap-1 rounded-full px-2 py-1 font-mono-tech text-[10px] font-semibold tracking-[0.14em] uppercase text-[#9CA3AF] hover:text-[#F7F7F2] cursor-pointer sm:gap-1.5 sm:px-2.5">
+              <summary
+                className="glass-pill inline-flex list-none items-center gap-1.5 rounded-full px-2.5 py-1 font-mono-tech text-[10px] font-semibold tracking-[0.14em] uppercase text-[#9CA3AF] hover:text-[#F7F7F2] cursor-pointer"
+                title={`Realtime: ${systemStatus.realtime_mode} · ${liveAudioPlaying ? "Star Reactive" : connectionState === "live" ? "Live" : "Syncing"}`}
+              >
+                <span
+                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
+                    connectionState === "live"
+                      ? "bg-[#D9FF00] shadow-[0_0_8px_#D9FF00]"
+                      : "bg-[#FF4D1C]"
+                  }`}
+                />
                 <SlidersHorizontal className="h-3 w-3 text-[#00E5FF]" />
-                <span className="hidden sm:inline">Pipeline</span>
+                <span>Pipeline</span>
                 <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
               </summary>
               <div className="glass-modal absolute right-0 z-50 mt-2.5 w-64 rounded-2xl p-4">
@@ -1846,57 +1824,33 @@ export function EncoreCutSolarApp({
           </div>
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5">
             {activeUniverseId === DEFAULT_UNIVERSE_ID ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleSelectMoon("capture", "sample-clips")}
-                  className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
-                >
-                  <span>Start Studio</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectMoon("war-room", "live-clips")}
-                  className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] hover:border-[#FF4D1C]/70 hover:text-[#FF4D1C] transition-colors cursor-pointer"
-                >
-                  <span>War Room ({activeJobs.length})</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => handleSelectMoon("capture", "sample-clips")}
+                className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
+              >
+                <span>Start Studio</span>
+                <ArrowRight className="h-3.5 w-3.5" />
+              </button>
             ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleWarpToUniverse(DEFAULT_UNIVERSE_ID, null)}
-                  data-return-core="true"
-                  className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Return to Encore Core</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMapInitialTab("multiverse");
-                    setMapOpen(true);
-                  }}
-                  className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] hover:border-[#00E5FF] transition-colors cursor-pointer"
-                >
-                  <Globe2 className="h-3.5 w-3.5" />
-                  <span>Multiverse Map</span>
-                </button>
-              </>
+              <button
+                type="button"
+                onClick={() => handleWarpToUniverse(DEFAULT_UNIVERSE_ID, null)}
+                data-return-core="true"
+                className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
+              >
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span>Return to Encore Core</span>
+              </button>
             )}
           </div>
           <span
-            className="font-mono-tech text-[9px] tracking-[0.22em] uppercase text-[#9CA3AF]/75 sm:tracking-[0.26em]"
+            className="font-mono-tech text-[9px] tracking-[0.2em] uppercase text-[#9CA3AF]/75 sm:tracking-[0.24em]"
             style={{ textShadow: "0 2px 12px rgba(0,0,0,0.9)" }}
           >
-            <span className="sm:hidden">
-              TAP A PLANET · PRESS MAP FOR 2D JUMP
-            </span>
+            <span className="sm:hidden">TAP A PLANET TO LAUNCH</span>
             <span className="hidden sm:inline">
-              SELECT A PLANET TO ENTER ORBIT · PRESS M FOR STAR-CHART · DRAG TO ROTATE
+              CLICK A PLANET · DRAG TO ORBIT · M FOR MAP
             </span>
           </span>
         </div>
@@ -2315,90 +2269,61 @@ export function EncoreCutSolarApp({
                 </div>
 
                 {/* ============================================================
-                    MERGED AUDIO STUDIO — TRACK IDENTITY, SEARCH & MODE
+                    AUDIO STUDIO — TRACK OVERRIDE & FULL STEM
                    ============================================================ */}
                 <div className="space-y-3 border-b border-white/10 pb-5">
-                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
-                    SOUNDTRACK · TRACK IDENTITY
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
+                      SOUNDTRACK OVERRIDE
+                    </span>
+                    {!selectedCatalogTrack && (
+                      <span className="truncate font-mono-tech text-[9px] uppercase text-[#9CA3AF]">
+                        {uploadedFiles.length > 0
+                          ? "Auto-detect on render"
+                          : `Synced · ${detectedArtist}`}
+                      </span>
+                    )}
                   </div>
 
-                  {/* Single Deduplicated Track Identity Card */}
-                  <div
-                    className={`flex items-center gap-3.5 border-l-2 px-3.5 py-2.5 ${
-                      selectedCatalogTrack
-                        ? "border-[#D9FF00] bg-[#D9FF00]/[0.08]"
-                        : "border-[#00E5FF] bg-white/[0.03]"
-                    }`}
-                  >
-                    {selectedCatalogTrack ? (
-                      selectedCatalogTrack.album_cover_medium ? (
+                  {/* Show override banner only when a custom catalog track is actively chosen */}
+                  {selectedCatalogTrack && (
+                    <div className="flex items-center gap-3.5 border-l-2 border-[#D9FF00] bg-[#D9FF00]/[0.08] px-3.5 py-2.5">
+                      {selectedCatalogTrack.album_cover_medium ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
                           src={selectedCatalogTrack.album_cover_medium}
                           alt={`${selectedCatalogTrack.artist} — ${selectedCatalogTrack.track_title}`}
-                          className="h-11 w-11 shrink-0 object-cover"
+                          className="h-10 w-10 shrink-0 object-cover"
                           loading="lazy"
                           decoding="async"
                         />
                       ) : (
-                        <div className="flex h-11 w-11 shrink-0 items-center justify-center bg-white/10 text-[#D9FF00]">
-                          <Music className="h-5 w-5" />
+                        <div className="flex h-10 w-10 shrink-0 items-center justify-center bg-white/10 text-[#D9FF00]">
+                          <Music className="h-4 w-4" />
                         </div>
-                      )
-                    ) : uploadedFiles.length > 0 ? (
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center bg-white/10 text-[#D9FF00]">
-                        <Film className="h-5 w-5" />
-                      </div>
-                    ) : detectedCover ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={detectedCover}
-                        alt={`${detectedArtist} — ${detectedTrack}`}
-                        className="h-11 w-11 shrink-0 object-cover"
-                          loading="lazy"
-                          decoding="async"
-                      />
-                    ) : (
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center bg-white/10 text-[#00E5FF]">
-                        <Music className="h-5 w-5" />
-                      </div>
-                    )}
+                      )}
 
-                    <div className="min-w-0 flex-1">
-                      <div
-                        className={`font-mono-tech text-[9px] font-bold tracking-[0.16em] uppercase ${
-                          selectedCatalogTrack
-                            ? "text-[#D9FF00]"
-                            : "text-[#00E5FF]"
-                        }`}
-                      >
-                        {selectedCatalogTrack
-                          ? selectedCatalogTrack.source === "deezer_live"
-                            ? "SELECTED STUDIO TRACK · 30S PREVIEW READY"
-                            : "SELECTED STUDIO TRACK"
-                          : uploadedFiles.length > 0
-                            ? "CUSTOM CLIP · AUTO-DETECT ON RENDER"
-                            : "STAGE SAMPLE TRACK"}
+                      <div className="min-w-0 flex-1">
+                        <div className="font-mono-tech text-[9px] font-bold tracking-[0.16em] uppercase text-[#D9FF00]">
+                          {selectedCatalogTrack.source === "deezer_live"
+                            ? "STUDIO TRACK · 30S PREVIEW READY"
+                            : "STUDIO TRACK OVERRIDE"}
+                        </div>
+                        <div className="truncate text-sm font-bold text-[#F7F7F2]">
+                          {selectedCatalogTrack.artist} —{" "}
+                          {selectedCatalogTrack.track_title}
+                        </div>
                       </div>
-                      <div className="truncate text-sm font-bold text-[#F7F7F2]">
-                        {selectedCatalogTrack
-                          ? `${selectedCatalogTrack.artist} — ${selectedCatalogTrack.track_title}`
-                          : uploadedFiles.length > 0
-                            ? uploadedFiles[0].name
-                            : `${detectedArtist} — ${detectedTrack}`}
-                      </div>
-                    </div>
 
-                    {selectedCatalogTrack && (
                       <button
                         type="button"
                         onClick={() => setSelectedCatalogTrack(null)}
                         className="shrink-0 whitespace-nowrap rounded-full border border-white/15 bg-black/40 px-2.5 py-1 font-mono-tech text-[10px] font-bold uppercase text-[#D1D5DB] transition-colors hover:border-[#D9FF00]/60 hover:text-white cursor-pointer"
                       >
-                        Reset to Auto
+                        Reset
                       </button>
-                    )}
-                  </div>
+                    </div>
+                  )}
 
                   <TrackSearchPicker
                     selectedTrack={selectedCatalogTrack}

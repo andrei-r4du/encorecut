@@ -3332,7 +3332,7 @@ export function SolarSystemNav({
                 </span>
                 {badge && (
                   <span
-                    className="max-w-[118px] truncate font-mono-tech text-[8px] tracking-[0.08em] uppercase opacity-85 sm:max-w-none sm:text-[9px] sm:tracking-[0.12em]"
+                    className="hidden font-mono-tech text-[9px] tracking-[0.12em] uppercase opacity-85 sm:inline"
                     style={{ color: planet.accent }}
                   >
                     · {badge}

@@ -95,16 +95,3 @@ export function getSlotByArtist(artist: string): TimetableSlot | undefined {
   const needle = artist.trim().toLowerCase();
   return tt.slots.find((s) => s.artist.toLowerCase() === needle);
 }
-
-export function getSeededSampleSlots(): TimetableSlot[] {
-  const tt = loadStageTimetable();
-  const seen = new Set<string>();
-  const unique: TimetableSlot[] = [];
-  for (const slot of tt.slots) {
-    if (!seen.has(slot.sample_raw_filename)) {
-      seen.add(slot.sample_raw_filename);
-      unique.push(slot);
-    }
-  }
-  return unique;
-}

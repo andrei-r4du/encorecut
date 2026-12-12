@@ -800,17 +800,19 @@ export function ReelResultPlayer({
               <Volume2 className="h-4 w-4" />
             )}
           </button>
-          <button
-            type="button"
-            onClick={() => setSafeZoneHud((v) => !v)}
-            className={`cursor-pointer transition-colors ${
-              safeZoneHud ? "text-[#D9FF00]" : "text-[#9CA3AF] hover:text-white"
-            }`}
-            aria-label="Toggle TikTok / Reels Safe-Zone Guide"
-            title="Safe-Zone Guide"
-          >
-            <Eye className="h-4 w-4" />
-          </button>
+          {focusMode !== "safezone-share" && (
+            <button
+              type="button"
+              onClick={() => setSafeZoneHud((v) => !v)}
+              className={`cursor-pointer transition-colors ${
+                safeZoneHud ? "text-[#D9FF00]" : "text-[#9CA3AF] hover:text-white"
+              }`}
+              aria-label="Toggle TikTok / Reels Safe-Zone Guide"
+              title="Safe-Zone Guide"
+            >
+              <Eye className="h-4 w-4" />
+            </button>
+          )}
           <button
             type="button"
             onClick={handleToggleFullscreen}
