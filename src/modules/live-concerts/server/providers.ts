@@ -1,0 +1,282 @@
+import fs from "node:fs";
+import path from "node:path";
+import type { ConcertSource, LiveConcert } from "@/modules/live-concerts/types";
+import { accentFor } from "@/modules/live-concerts/shared";
+
+/**
+ * Concert sources. Every provider is optional and fails soft:
+ *  - Ticketmaster Discovery (TICKETMASTER_API_KEY): concerts whose start time was in the
+ *    last 4 h (= on stage now), local country + worldwide, with venue GPS for POV ranking.
+ *  - YouTube Data API (YOUTUBE_API_KEY): music streams that are live right now, embeddable.
+ *  - Demo (LIVE_CONCERTS_DEMO): the festival's stage timetable with the seeded stage clips,
+ *    clearly flagged demo, so the feature is explorable with zero keys.
+ * Fan POV lives created in the app are merged in by the router.
+ */
+
+export const HOME_COUNTRY = (process.env.LIVE_CONCERTS_HOME_COUNTRY || "RO").trim().toUpperCase();
+
+const TM_TTL_MS = 3 * 60_000;
+// search.list costs 100 quota units; 15 min keeps a single server under the free 10k/day.
+const YT_TTL_MS = 15 * 60_000;
+const ON_STAGE_WINDOW_MS = 4 * 3600_000;
+
+const cache = new Map<string, { at: number; data: LiveConcert[] }>();
+const inflight = new Map<string, Promise<LiveConcert[]>>();
+
+async function cached(
+  key: string,
+  ttl: number,
+  load: () => Promise<LiveConcert[]>
+): Promise<LiveConcert[]> {
+  const hit = cache.get(key);
+  if (hit && Date.now() - hit.at < ttl) return hit.data;
+  const running = inflight.get(key);
+  if (running) return running;
+  const p = load()
+    .then((data) => {
+      cache.set(key, { at: Date.now(), data });
+      return data;
+    })
+    .catch(() => hit?.data ?? [])
+    .finally(() => inflight.delete(key));
+  inflight.set(key, p);
+  return p;
+}
+
+async function getJson<T>(url: string, timeoutMs = 6000): Promise<T> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    return (await res.json()) as T;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+const isoNoMs = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, "Z");
+
+/* -------------------------------------------------------------- Ticketmaster */
+
+interface TmEvent {
+  id: string;
+  name: string;
+  url?: string;
+  images?: Array<{ url: string; ratio?: string; width?: number }>;
+  dates?: { start?: { dateTime?: string }; status?: { code?: string } };
+  _embedded?: {
+    venues?: Array<{
+      name?: string;
+      city?: { name?: string };
+      country?: { countryCode?: string };
+      location?: { latitude?: string; longitude?: string };
+    }>;
+  };
+}
+
+async function loadTicketmaster(apiKey: string): Promise<LiveConcert[]> {
+  const now = Date.now();
+  const base = new URLSearchParams({
+    apikey: apiKey,
+    classificationName: "music",
+    startDateTime: isoNoMs(new Date(now - ON_STAGE_WINDOW_MS)),
+    endDateTime: isoNoMs(new Date(now)),
+    sort: "date,desc",
+    size: "40",
+  });
+  const local = new URLSearchParams(base);
+  local.set("countryCode", HOME_COUNTRY);
+
+  const results = await Promise.allSettled([
+    getJson<{ _embedded?: { events?: TmEvent[] } }>(
+      `https://app.ticketmaster.com/discovery/v2/events.json?${local}`
+    ),
+    getJson<{ _embedded?: { events?: TmEvent[] } }>(
+      `https://app.ticketmaster.com/discovery/v2/events.json?${base}`
+    ),
+  ]);
+
+  const seen = new Set<string>();
+  const out: LiveConcert[] = [];
+  for (const r of results) {
+    if (r.status !== "fulfilled") continue;
+    for (const ev of r.value._embedded?.events ?? []) {
+      if (seen.has(ev.id)) continue;
+      const status = ev.dates?.status?.code ?? "";
+      if (/cancel|postpon|reschedul/i.test(status)) continue;
+      const start = ev.dates?.start?.dateTime ? Date.parse(ev.dates.start.dateTime) : NaN;
+      if (!Number.isFinite(start) || start > now || now - start > ON_STAGE_WINDOW_MS) continue;
+      seen.add(ev.id);
+
+      const venue = ev._embedded?.venues?.[0];
+      const lat = Number(venue?.location?.latitude);
+      const lng = Number(venue?.location?.longitude);
+      const country = venue?.country?.countryCode?.toUpperCase();
+      const image =
+        ev.images?.filter((i) => i.ratio === "16_9").sort((a, b) => (a.width ?? 0) - (b.width ?? 0))
+          .find((i) => (i.width ?? 0) >= 500) ?? ev.images?.[0];
+      const id = `tm_${ev.id}`;
+      out.push({
+        id,
+        title: ev.name,
+        venue: venue?.name,
+        city: venue?.city?.name,
+        country,
+        scope: country === HOME_COUNTRY ? "local" : "international",
+        source: "ticketmaster",
+        startedAt: new Date(start).toISOString(),
+        eventUrl: ev.url,
+        stage: Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined,
+        imageUrl: image?.url,
+        accent: accentFor(id),
+        povCount: 0,
+        hottestPovId: null,
+      });
+    }
+  }
+  return out;
+}
+
+/* ------------------------------------------------------------------- YouTube */
+
+interface YtSearch {
+  items?: Array<{
+    id?: { videoId?: string };
+    snippet?: {
+      title?: string;
+      channelTitle?: string;
+      publishedAt?: string;
+      thumbnails?: { medium?: { url?: string }; high?: { url?: string } };
+    };
+  }>;
+}
+
+function decodeEntities(s: string): string {
+  return s
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">");
+}
+
+async function loadYouTube(apiKey: string): Promise<LiveConcert[]> {
+  const params = new URLSearchParams({
+    key: apiKey,
+    part: "snippet",
+    eventType: "live",
+    type: "video",
+    videoCategoryId: "10",
+    videoEmbeddable: "true",
+    safeSearch: "moderate",
+    q: "live concert",
+    maxResults: "12",
+  });
+  const json = await getJson<YtSearch>(`https://www.googleapis.com/youtube/v3/search?${params}`);
+  return (json.items ?? [])
+    .filter((it) => it.id?.videoId && it.snippet?.title)
+    .map((it) => {
+      const videoId = it.id!.videoId!;
+      const id = `yt_${videoId}`;
+      return {
+        id,
+        title: decodeEntities(it.snippet!.title!).slice(0, 90),
+        venue: it.snippet?.channelTitle ? decodeEntities(it.snippet.channelTitle) : undefined,
+        scope: "international" as const,
+        source: "youtube" as const,
+        startedAt: it.snippet?.publishedAt,
+        eventUrl: `https://www.youtube.com/watch?v=${videoId}`,
+        stream: { kind: "youtube" as const, videoId },
+        imageUrl: it.snippet?.thumbnails?.high?.url ?? it.snippet?.thumbnails?.medium?.url,
+        accent: accentFor(id),
+        povCount: 0,
+        hottestPovId: null,
+      };
+    });
+}
+
+/* ---------------------------------------------------------------------- Demo */
+
+interface TimetableLite {
+  stages?: Array<{ stage_qr: string; name?: string; location?: string }>;
+  slots?: Array<{
+    id: string;
+    stage_qr: string;
+    artist: string;
+    track_title?: string;
+    sample_raw_filename?: string;
+    ticket_url?: string;
+    album_cover_xl?: string;
+  }>;
+}
+
+// Approximate stage GPS for the demo festival grounds (Black Sea coast).
+const DEMO_STAGE_GPS: Record<string, { lat: number; lng: number }> = {
+  main_stage: { lat: 43.9496, lng: 28.6369 },
+  arena_stage: { lat: 43.9512, lng: 28.6342 },
+  side_stage: { lat: 43.9481, lng: 28.6391 },
+};
+
+function loadDemo(): LiveConcert[] {
+  try {
+    const tt = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "data", "stage-timetable.json"), "utf-8")
+    ) as TimetableLite;
+    return (tt.slots ?? []).map((slot) => {
+      const stage = tt.stages?.find((s) => s.stage_qr === slot.stage_qr);
+      const id = `demo_${slot.id}`;
+      return {
+        id,
+        title: slot.artist,
+        venue: stage?.name ?? slot.stage_qr,
+        city: stage?.location,
+        country: HOME_COUNTRY,
+        scope: "local" as const,
+        source: "demo" as const,
+        eventUrl: slot.ticket_url,
+        stage: DEMO_STAGE_GPS[slot.stage_qr],
+        stream: slot.sample_raw_filename
+          ? { kind: "video" as const, url: `/api/media/raw/${slot.sample_raw_filename}` }
+          : undefined,
+        imageUrl: slot.album_cover_xl,
+        accent: accentFor(id),
+        povCount: 0,
+        hottestPovId: null,
+        demo: true,
+      };
+    });
+  } catch {
+    return [];
+  }
+}
+
+/* --------------------------------------------------------------------- merge */
+
+export async function loadProviderConcerts(): Promise<{
+  concerts: LiveConcert[];
+  sources: Record<ConcertSource, boolean>;
+}> {
+  const tmKey = process.env.TICKETMASTER_API_KEY?.trim();
+  const ytKey = process.env.YOUTUBE_API_KEY?.trim();
+  const demoMode = (process.env.LIVE_CONCERTS_DEMO || "auto").trim().toLowerCase();
+
+  const [tm, yt] = await Promise.all([
+    tmKey ? cached("tm", TM_TTL_MS, () => loadTicketmaster(tmKey)) : Promise.resolve([]),
+    ytKey ? cached("yt", YT_TTL_MS, () => loadYouTube(ytKey)) : Promise.resolve([]),
+  ]);
+
+  const real = [...tm, ...yt];
+  const useDemo = demoMode === "on" || (demoMode !== "off" && real.length === 0);
+  const demo = useDemo ? await cached("demo", 60_000, async () => loadDemo()) : [];
+
+  return {
+    concerts: [...real, ...demo],
+    sources: {
+      ticketmaster: Boolean(tmKey),
+      youtube: Boolean(ytKey),
+      fan_live: true,
+      demo: useDemo,
+    },
+  };
+}

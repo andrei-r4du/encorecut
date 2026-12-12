@@ -7,6 +7,7 @@ import "@fontsource/jetbrains-mono/400.css";
 import "@fontsource/jetbrains-mono/500.css";
 import "@fontsource/jetbrains-mono/700.css";
 import "./globals.css";
+import { LegoGlobalUi } from "@/modules/lego/LegoGlobalUi"; // @lego
 
 export const metadata: Metadata = {
   title: "EncoreCut — Live Concert Reel Studio",
@@ -29,6 +30,7 @@ export default function RootLayout({
     <html lang="en" className="dark">
       <body className="liquid-canvas min-h-screen text-[#F5F7FB] antialiased selection:bg-[#7DD3FC] selection:text-[#090B10]">
         {children}
+        <LegoGlobalUi /> {/* @lego */}
       </body>
     </html>
   );

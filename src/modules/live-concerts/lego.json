@@ -1,0 +1,28 @@
+{
+  "id": "live-concerts",
+  "name": "Live Concerts",
+  "description": "Live local & international concerts as rotating planets, in-app streams, fan POV live broadcasting with automatic HOTTEST POV.",
+  "solarPlugins": [
+    {
+      "import": "@/modules/live-concerts/client/solar-plugin",
+      "export": "liveConcertsSolarPlugin"
+    }
+  ],
+  "globalUi": [
+    {
+      "import": "@/modules/live-concerts/client/LiveConcertsDock",
+      "export": "LiveConcertsDock"
+    }
+  ],
+  "env": [
+    "# Live Concerts module (optional — works with zero keys using in-app fan POV lives + demo feeds)",
+    "# Ticketmaster Discovery API: real concerts happening right now (local + international)",
+    "TICKETMASTER_API_KEY=",
+    "# YouTube Data API v3: official live concert streams playable inside the app",
+    "YOUTUBE_API_KEY=",
+    "# ISO country code treated as \"local\" (default RO)",
+    "LIVE_CONCERTS_HOME_COUNTRY=RO",
+    "# Demo feeds from the stage timetable: auto (only when no real concerts) | on | off",
+    "LIVE_CONCERTS_DEMO=auto"
+  ]
+}

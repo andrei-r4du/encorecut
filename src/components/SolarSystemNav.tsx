@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
+import { mountSolarPlugins } from "@/modules/lego/solar-host"; // @lego
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
@@ -1140,6 +1141,7 @@ export function SolarSystemNav({
     const sunMesh = new THREE.Mesh(sunGeo, sunMat);
     sunMesh.userData = { kind: "star" };
     scene.add(sunMesh);
+    const legoSolar = mountSolarPlugins({ scene, camera, container, getActivePlanet: () => propsRef.current.activePlanet, getActiveMoon: () => propsRef.current.activeMoon }); // @lego
     disposables.push(sunGeo, sunMat);
 
     const innerGlowTex = createRadialGlowTexture(
@@ -1868,6 +1870,7 @@ export function SolarSystemNav({
         const isTouch = (e.pointerType || downPointerType) === "touch";
         const tapSlop = isTouch ? 20 : 8;
         if (totalMove < tapSlop) {
+          if (legoSolar.handleTap(e.clientX, e.clientY, isTouch)) return; // @lego
           const hit =
             pickTarget(e.clientX, e.clientY, isTouch) ??
             pickTarget(downX, downY, isTouch);
@@ -2576,6 +2579,7 @@ export function SolarSystemNav({
         }
       }
 
+      legoSolar.update(performance.now()); // @lego
       flushResolvedLabels(safeTop, safeBottom, starCoreAvoid);
     };
 
@@ -2617,6 +2621,7 @@ export function SolarSystemNav({
           // Ignore double-dispose
         }
       }
+      legoSolar.dispose(); // @lego
       bloomPass.dispose();
       composer.dispose();
       renderer?.dispose();
