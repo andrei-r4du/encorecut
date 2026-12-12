@@ -27,14 +27,28 @@ function writeJsonAtomic(filePath: string, data: unknown): void {
   fs.renameSync(tmpFile, filePath);
 }
 
-function readJsonSafe<T>(filePath: string, fallback: T): T {
+function readJsonSafe<T extends unknown[]>(filePath: string, fallback: T): T {
+  let content: string;
   try {
-    if (!fs.existsSync(filePath)) return fallback;
-    const content = fs.readFileSync(filePath, "utf-8");
-    return JSON.parse(content) as T;
+    content = fs.readFileSync(filePath, "utf-8");
   } catch {
-    return fallback;
+    return fallback; // missing or unreadable
   }
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (Array.isArray(parsed)) return parsed as T;
+  } catch {
+    // fall through
+  }
+  // Corrupt or unexpected content: keep a copy before the next write replaces it, instead
+  // of silently overwriting every stored job/supercut with an empty list.
+  try {
+    fs.renameSync(filePath, `${filePath}.corrupt-${Date.now()}`);
+    console.error(`[local-store] ${path.basename(filePath)} was unreadable; moved aside.`);
+  } catch {
+    // ignore
+  }
+  return fallback;
 }
 
 export function readLocalJobs(): ClipJob[] {

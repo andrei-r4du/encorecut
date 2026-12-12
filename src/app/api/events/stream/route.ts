@@ -13,6 +13,18 @@ const activeStreamCleanups: Array<() => void> = [];
 // "abort" when its client disconnects.
 const MAX_CONCURRENT_SSE = 250;
 
+// A broadcast event is serialized once, not once per connected War Room screen.
+const encodedEvents = new WeakMap<object, Uint8Array>();
+const sharedEncoder = new TextEncoder();
+function encodeEvent(data: object): Uint8Array {
+  let bytes = encodedEvents.get(data);
+  if (!bytes) {
+    bytes = sharedEncoder.encode(`data: ${JSON.stringify(data)}\n\n`);
+    encodedEvents.set(data, bytes);
+  }
+  return bytes;
+}
+
 export async function GET(req: Request) {
   const url = new URL(req.url);
   // Gracefully terminate legacy pre-visibility-aware background tabs (HTTP 204 stops EventSource reconnects per spec)
@@ -20,18 +32,15 @@ export async function GET(req: Request) {
     return new Response(null, { status: 204 });
   }
 
-  const encoder = new TextEncoder();
 
   const stream = new ReadableStream<Uint8Array>({
     start(controller) {
       let closed = false;
 
-      const send = (data: unknown) => {
+      const send = (data: object) => {
         if (closed) return;
         try {
-          controller.enqueue(
-            encoder.encode(`data: ${JSON.stringify(data)}\n\n`)
-          );
+          controller.enqueue(encodeEvent(data));
         } catch {
           // Stream closed
         }

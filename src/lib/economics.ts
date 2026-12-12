@@ -1,5 +1,6 @@
 import type { ClipJob } from "./schema";
 import { FESTIVAL_SPONSORS } from "./schema";
+import { canonicalBrand, sponsorSourceOf } from "./sponsors";
 
 export interface RoiSimulationInput {
   attendees: number; // Beach, Please! default: 150,000
@@ -122,6 +123,12 @@ export interface SponsorAttributionRow {
   brand: string;
   clipCount: number;
   cumulativeVisibleSec: number;
+  /** Seconds measured on screen by the vision model (subset of cumulativeVisibleSec). */
+  measuredVisibleSec: number;
+  /** Seconds taken from the stage timetable because no clip analysis was available. */
+  estimatedVisibleSec: number;
+  /** Number of separate on-screen appearances (measured clips only). */
+  appearanceCount: number;
   meanConfidence: number;
   dominantSentiment: "euphoric" | "high_energy" | "chill";
   estimatedViews: number;
@@ -136,39 +143,63 @@ export function aggregateSponsorAttribution(
     {
       clips: number;
       visibleSec: number;
+      measuredSec: number;
+      estimatedSec: number;
+      appearances: number;
       confSum: number;
       viralSum: number;
       sentiments: Record<"euphoric" | "high_energy" | "chill", number>;
     }
   >();
+  const emptyStats = () => ({
+    clips: 0,
+    visibleSec: 0,
+    measuredSec: 0,
+    estimatedSec: 0,
+    appearances: 0,
+    confSum: 0,
+    viralSum: 0,
+    sentiments: { euphoric: 0, high_energy: 0, chill: 0 },
+  });
 
   for (const brand of FESTIVAL_SPONSORS) {
-    brandMap.set(brand, {
-      clips: 0,
-      visibleSec: 0,
-      confSum: 0,
-      viralSum: 0,
-      sentiments: { euphoric: 0, high_energy: 0, chill: 0 },
-    });
+    brandMap.set(brand, emptyStats());
   }
 
   for (const job of jobs) {
     if (job.meta?.rejected) continue;
     const sentiment = job.meta?.crowd_sentiment ?? "high_energy";
+    const source = sponsorSourceOf(job.meta);
+    const duration = job.meta?.duration_sec;
+    // One entry per brand per clip: "Coca Cola" + "COCA-COLA" in the same clip is one brand,
+    // and its screen time can never exceed the clip length.
+    const perClip = new Map<string, { sec: number; conf: number }>();
     for (const sp of job.video_analysis.detected_sponsors) {
-      const existing = brandMap.get(sp.brand) ?? {
-        clips: 0,
-        visibleSec: 0,
-        confSum: 0,
-        viralSum: 0,
-        sentiments: { euphoric: 0, high_energy: 0, chill: 0 },
-      };
+      const brand = canonicalBrand(sp.brand);
+      if (!brand) continue;
+      const prev = perClip.get(brand);
+      const sec = (prev?.sec ?? 0) + sp.visible_sec;
+      perClip.set(brand, {
+        sec: duration && duration > 0 ? Math.min(duration, sec) : sec,
+        conf: Math.max(prev?.conf ?? 0, sp.confidence),
+      });
+    }
+    const appearanceCounts = new Map<string, number>();
+    for (const a of job.meta?.sponsor_appearances ?? []) {
+      const brand = canonicalBrand(a.brand);
+      appearanceCounts.set(brand, (appearanceCounts.get(brand) ?? 0) + 1);
+    }
+    for (const [brand, { sec, conf }] of perClip) {
+      const existing = brandMap.get(brand) ?? emptyStats();
       existing.clips += 1;
-      existing.visibleSec += sp.visible_sec;
-      existing.confSum += sp.confidence;
+      existing.visibleSec += sec;
+      if (source === "gemini_detected") existing.measuredSec += sec;
+      else existing.estimatedSec += sec;
+      existing.appearances += appearanceCounts.get(brand) ?? 0;
+      existing.confSum += conf;
       existing.viralSum += job.video_analysis.viral_score;
       existing.sentiments[sentiment] += 1;
-      brandMap.set(sp.brand, existing);
+      brandMap.set(brand, existing);
     }
   }
 
@@ -205,6 +236,9 @@ export function aggregateSponsorAttribution(
       brand,
       clipCount: stats.clips,
       cumulativeVisibleSec: Number(stats.visibleSec.toFixed(1)),
+      measuredVisibleSec: Number(stats.measuredSec.toFixed(1)),
+      estimatedVisibleSec: Number(stats.estimatedSec.toFixed(1)),
+      appearanceCount: stats.appearances,
       meanConfidence,
       dominantSentiment,
       estimatedViews,

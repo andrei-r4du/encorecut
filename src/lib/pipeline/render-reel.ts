@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { withRenderSlot } from "./render-limiter";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -173,6 +174,12 @@ export function buildAudioFilterGraph(params: {
 }
 
 export async function renderVerticalReel(
+  params: RenderReelParams
+): Promise<RenderReelOutput> {
+  return withRenderSlot(() => renderVerticalReelNow(params));
+}
+
+async function renderVerticalReelNow(
   params: RenderReelParams
 ): Promise<RenderReelOutput> {
   const {

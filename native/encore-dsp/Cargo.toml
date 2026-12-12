@@ -1,0 +1,17 @@
+[package]
+name = "encore-dsp"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Acoustic sync DSP kernels (chromagram + lag correlation) for EncoreCut, compiled to WebAssembly"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+path = "src/lib.rs"
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

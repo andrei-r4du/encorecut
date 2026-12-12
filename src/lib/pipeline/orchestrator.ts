@@ -23,11 +23,29 @@ import {
   type AcousticSyncStatus,
 } from "./audio-sync";
 import { renderVerticalReel, type AudioMixMode } from "./render-reel";
+import { moveUploadedFile } from "@/lib/upload/multipart-to-disk";
 import { probeVideoFile, runVideoAnalysis } from "./video-analysis";
 
+/**
+ * An uploaded file: either already on disk (streamed there by the upload route — the
+ * pipeline moves it, no copy in memory) or an in-memory buffer (tests, small callers).
+ */
+export type UploadedMedia =
+  | { tempPath: string; size: number; originalName: string; buffer?: undefined }
+  | { buffer: Buffer; originalName: string; tempPath?: undefined };
+
+function uploadedSize(file: UploadedMedia): number {
+  return file.tempPath !== undefined ? file.size : file.buffer.byteLength;
+}
+
+function saveUploadedMedia(file: UploadedMedia, dest: string): void {
+  if (file.tempPath !== undefined) moveUploadedFile(file.tempPath, dest);
+  else fs.writeFileSync(dest, file.buffer);
+}
+
 export interface ProcessClipRequest {
-  uploadedFiles?: Array<{ buffer: Buffer; originalName: string }>;
-  studioAudioFile?: { buffer: Buffer; originalName: string };
+  uploadedFiles?: UploadedMedia[];
+  studioAudioFile?: UploadedMedia;
   sampleSlotId?: string;
   contact: string;
   channel: FanChannel;
@@ -48,7 +66,7 @@ export interface ProcessClipRequest {
 
 async function prepareRawInputVideo(params: {
   jobId: string;
-  uploadedFiles?: Array<{ buffer: Buffer; originalName: string }>;
+  uploadedFiles?: UploadedMedia[];
   sampleSlotId?: string;
   stageQr: string;
 }): Promise<{
@@ -73,7 +91,7 @@ async function prepareRawInputVideo(params: {
         const rawExt = path.extname(uploadedFiles[i].originalName || ".mp4");
         const ext = /^\.[a-z0-9]{1,5}$/i.test(rawExt) ? rawExt.toLowerCase() : ".mp4";
         const filePath = path.join(rawDir, `${jobId}_part${i}${ext}`);
-        fs.writeFileSync(filePath, uploadedFiles[i].buffer);
+        saveUploadedMedia(uploadedFiles[i], filePath);
         tempPaths.push(filePath);
         const probe = await probeVideoFile(filePath);
         if (probe.durationSec > 32) {
@@ -302,7 +320,7 @@ export async function processClipSubmission(
     // Optional full-length studio MP3/WAV attached by the user or label FOH desk
     let customStudioPath: string | null = null;
     let customStudioUrl: string | null = null;
-    if (req.studioAudioFile && req.studioAudioFile.buffer.byteLength > 1000) {
+    if (req.studioAudioFile && uploadedSize(req.studioAudioFile) > 1000) {
       const previewsDir = path.join(process.cwd(), "data", "runtime", "previews");
       fs.mkdirSync(previewsDir, { recursive: true });
       const rawExt = path.extname(req.studioAudioFile.originalName || ".mp3").toLowerCase();
@@ -311,7 +329,7 @@ export async function processClipSubmission(
         : ".mp3";
       const customName = `studio_${jobId}${safeExt}`;
       customStudioPath = path.join(previewsDir, customName);
-      fs.writeFileSync(customStudioPath, req.studioAudioFile.buffer);
+      saveUploadedMedia(req.studioAudioFile, customStudioPath);
       customStudioUrl = `/api/media/previews/${customName}`;
     }
 
@@ -551,6 +569,8 @@ export async function processClipSubmission(
         sync_tempo_ratio: syncTempoRatio,
         custom_studio_audio: Boolean(customStudioPath),
         detection_source: audioRes.detection_source,
+        sponsor_source: videoRes.sponsor_source,
+        sponsor_appearances: videoRes.sponsor_appearances,
         adapters: {
           audio: audioRes.adapters.audio,
           video: videoRes.adapter,

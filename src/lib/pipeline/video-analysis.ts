@@ -1,4 +1,10 @@
 import { spawn } from "node:child_process";
+import {
+  buildSponsorDetections,
+  type RawSponsorReport,
+  type SponsorAppearance,
+  type SponsorSource,
+} from "@/lib/sponsors";
 import crypto from "node:crypto";
 import fs from "node:fs";
 import {
@@ -19,6 +25,7 @@ import {
   type TimetableSlot,
 } from "@/lib/timetable";
 import { runFfmpegCommand } from "./audio-match";
+import { FESTIVAL_SPONSORS } from "@/lib/schema";
 
 export interface VideoAnalysisResult {
   peak_start_sec: number;
@@ -27,6 +34,9 @@ export interface VideoAnalysisResult {
   brand_safe: boolean;
   crowd_sentiment: CrowdSentiment;
   detected_sponsors: DetectedSponsor[];
+  /** Intervals in which each detected brand is visible (empty unless measured). */
+  sponsor_appearances: SponsorAppearance[];
+  sponsor_source: SponsorSource;
   kinetic_captions: KineticCaption[];
   detected_artist?: string;
   detected_track_title?: string;
@@ -191,10 +201,20 @@ const GEMINI_RESPONSE_SCHEMA = {
         type: Type.OBJECT,
         properties: {
           brand: { type: Type.STRING },
-          visible_sec: { type: Type.NUMBER },
           confidence: { type: Type.NUMBER },
+          appearances: {
+            type: Type.ARRAY,
+            items: {
+              type: Type.OBJECT,
+              properties: {
+                start_sec: { type: Type.NUMBER },
+                end_sec: { type: Type.NUMBER },
+              },
+              required: ["start_sec", "end_sec"],
+            },
+          },
         },
-        required: ["brand", "visible_sec", "confidence"],
+        required: ["brand", "confidence", "appearances"],
       },
     },
     kinetic_captions: {
@@ -266,15 +286,17 @@ async function tryGeminiAnalysis(
         : `Analyze this ${probe.durationSec.toFixed(1)}s live concert clip (stage context: ${slot.artist} — ${slot.track_title}).`,
       `1. Locate the single highest-energy drop/chorus window [peak_start_sec, peak_end_sec] between 10s and 25s (clamped to clip length ${probe.durationSec.toFixed(1)}s).`,
       `2. Score viral_score (0-100), brand_safe (boolean), and crowd_sentiment ("euphoric" | "high_energy" | "chill").`,
-      `3. Audit visible stage banners/logos specifically checking for festival partners: Coca-Cola, Banca Transilvania, eMAG, Bumbu, Ursus, plus any other clearly legible sponsor brand, with visible_sec and confidence (0-1). Return an empty array if no sponsor logo is actually visible.`,
+      `3. Brand screen-time audit: list every brand logo or brand name that is actually legible on screen at any moment (stage banners, LED walls, screens, signage, cups/merch). For each brand give EVERY time interval [start_sec, end_sec] on the clip timeline (0 to ${probe.durationSec.toFixed(1)}s) during which it is visible, and a confidence (0-1) that the brand is really there. Only report what you can see in the frames — do not infer sponsors from the event, the artist or the audio, and return an empty array if no brand is legible. Spell known festival partners exactly as: ${FESTIVAL_SPONSORS.join(", ")}.`,
       `4. Write 3 to 5 punchy uppercase kinetic_captions transcribed from the real sung lyrics or live stage energy, synced to seconds relative to peak_start_sec (starting at 0.4s), each with a single highlight_word.`,
       `5. If you can clearly identify the real artist and song title from the clip's audio vocals, melody, or stage screens, provide detected_artist and detected_track_title; otherwise return empty strings.`,
     ].join("\n");
 
-    const contents = createUserContent([
-      createPartFromUri(currentFile.uri, currentFile.mimeType || "video/mp4"),
-      prompt,
-    ]);
+    // Short clips are sampled at 2 fps (default 1) so brand intervals are timed to ~0.5s.
+    const videoPart = createPartFromUri(currentFile.uri, currentFile.mimeType || "video/mp4");
+    if (probe.durationSec > 0 && probe.durationSec <= 90) {
+      videoPart.videoMetadata = { fps: 2 };
+    }
+    const contents = createUserContent([videoPart, prompt]);
 
     const invokeModel = async (modelName: string) =>
       ai.models.generateContent({
@@ -308,7 +330,7 @@ async function tryGeminiAnalysis(
       viral_score: number;
       brand_safe: boolean;
       crowd_sentiment: CrowdSentiment;
-      detected_sponsors: DetectedSponsor[];
+      detected_sponsors: RawSponsorReport[];
       kinetic_captions: KineticCaption[];
       detected_artist?: string;
       detected_track_title?: string;
@@ -320,19 +342,11 @@ async function tryGeminiAnalysis(
       probe.durationSec
     );
 
-    const sponsors: DetectedSponsor[] = (parsed.detected_sponsors ?? [])
-      .filter(
-        (s) =>
-          s.brand &&
-          Number.isFinite(s.confidence) &&
-          Number.isFinite(s.visible_sec) &&
-          s.confidence > 0
-      )
-      .map((s) => ({
-        brand: s.brand,
-        visible_sec: Number(Math.max(0.5, Math.min(probe.durationSec, s.visible_sec)).toFixed(1)),
-        confidence: Number(Math.max(0, Math.min(1, s.confidence)).toFixed(2)),
-      }));
+    // Screen time = union of the reported intervals (duplicates merged, names canonical).
+    const { sponsors, appearances } = buildSponsorDetections(
+      parsed.detected_sponsors,
+      probe.durationSec
+    );
 
     const rawCaptions =
       parsed.kinetic_captions && parsed.kinetic_captions.length >= 2
@@ -377,11 +391,11 @@ async function tryGeminiAnalysis(
       viral_score: Math.round(Math.max(0, Math.min(100, parsed.viral_score ?? 88))),
       brand_safe: Boolean(parsed.brand_safe ?? true),
       crowd_sentiment: sentiment,
-      detected_sponsors: isUserUpload
-        ? sponsors
-        : sponsors.length > 0
-          ? sponsors
-          : slot.stage_sponsors,
+      // What Gemini measured is the answer — also when it saw no brand at all. (Previously an
+      // empty result on seeded clips was replaced by the timetable's hard-coded sponsors.)
+      detected_sponsors: sponsors,
+      sponsor_appearances: appearances,
+      sponsor_source: "gemini_detected",
       kinetic_captions: captions,
       detected_artist:
         detectedArtist && !/^(unknown|none|n\/a)$/i.test(detectedArtist)
@@ -518,7 +532,12 @@ export async function runVideoAnalysis(params: {
     viral_score: viralScore,
     brand_safe: true,
     crowd_sentiment: viralScore >= 90 ? "euphoric" : "high_energy",
-    detected_sponsors: slot.stage_sponsors.map((sp) => ({ ...sp })),
+    // No vision model: nothing was measured. A fan upload gets no sponsors (instead of the
+    // timetable's made-up numbers); the seeded demo clips keep the timetable figures,
+    // explicitly labelled as an estimate in the War Room.
+    detected_sponsors: isUserUpload ? [] : slot.stage_sponsors.map((sp) => ({ ...sp })),
+    sponsor_appearances: [],
+    sponsor_source: isUserUpload ? "not_analyzed" : "timetable_estimate",
     kinetic_captions: slot.chorus_lyrics.map((c) => ({ ...c })),
     duration_sec: probe.durationSec,
     adapter: "ffprobe_astats_fallback",

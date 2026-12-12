@@ -1,7 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FanChannelSchema } from "@/lib/schema";
 import { listClipJobs, updateClipJob } from "@/lib/store";
-import { processClipSubmission } from "@/lib/pipeline/orchestrator";
+import { processClipSubmission, type UploadedMedia } from "@/lib/pipeline/orchestrator";
+import {
+  parseMultipartToDisk,
+  UploadError,
+  type DiskUpload,
+} from "@/lib/upload/multipart-to-disk";
 import { getSessionFromRequest } from "@/lib/social/auth";
 import { createSocialPost } from "@/lib/social/store";
 import { AudioModeBadgeSchema, type AudioModeBadge } from "@/lib/social/schema";
@@ -51,6 +56,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
+  let diskUpload: DiskUpload | null = null;
   try {
     // Cheap pre-gate before any body parsing happens: reject oversized bodies
     // based on Content-Length (approximate; enforced again per-file below).
@@ -84,11 +90,35 @@ export async function POST(req: NextRequest) {
     let postAudioModeBadge: AudioModeBadge | undefined;
     let guestHandle: string | undefined;
     let guestDisplayName: string | undefined;
-    const uploadedFiles: Array<{ buffer: Buffer; originalName: string }> = [];
-    let studioAudioFile: { buffer: Buffer; originalName: string } | undefined;
+    const uploadedFiles: UploadedMedia[] = [];
+    let studioAudioFile: UploadedMedia | undefined;
 
     if (contentType.includes("multipart/form-data")) {
-      const formData = await req.formData();
+      // Stream files to disk (bounded memory, limits enforced while bytes arrive).
+      try {
+        diskUpload = await parseMultipartToDisk(req, {
+          totalBytes: MAX_TOTAL_UPLOAD_BYTES,
+          maxFiles: 4, // up to 3 concert clips + 1 studio track
+          perField: {
+            files: MAX_VIDEO_FILE_BYTES,
+            file: MAX_VIDEO_FILE_BYTES,
+            studio_audio: MAX_STUDIO_AUDIO_BYTES,
+          },
+          describe: (field, name) =>
+            field === "studio_audio"
+              ? "Studio audio exceeds the 50 MB limit."
+              : `"${name}" exceeds the 150 MB per-clip limit.`,
+        });
+      } catch (err) {
+        if (err instanceof UploadError) {
+          return err.status === 413
+            ? tooLargeError(err.message)
+            : NextResponse.json({ error: err.message }, { status: 400 });
+        }
+        throw err;
+      }
+      const fields = diskUpload.fields;
+      const formData = { get: (key: string): string | null => fields.get(key) ?? null };
       contact = String(formData.get("contact") || "").trim();
       channelRaw = String(formData.get("channel") || "whatsapp").trim();
       stageQr = String(
@@ -164,50 +194,32 @@ export async function POST(req: NextRequest) {
       const gDisplay = String(formData.get("guest_display_name") || "").trim();
       if (gDisplay) guestDisplayName = gDisplay;
 
-      const studioAudioEntry = formData.get("studio_audio");
-      if (studioAudioEntry instanceof File && studioAudioEntry.size > 0) {
-        if (studioAudioEntry.size > MAX_STUDIO_AUDIO_BYTES) {
-          return tooLargeError(
-            "Studio audio exceeds the 50 MB limit."
-          );
-        }
-        const audioBuf = await studioAudioEntry.arrayBuffer();
+      const studioUpload = diskUpload.files.find(
+        (f) => f.field === "studio_audio" && f.size > 0
+      );
+      if (studioUpload) {
         studioAudioFile = {
-          buffer: Buffer.from(audioBuf),
-          originalName: studioAudioEntry.name || "studio.mp3",
+          tempPath: studioUpload.tempPath,
+          size: studioUpload.size,
+          originalName: studioUpload.originalName || "studio.mp3",
         };
       }
 
-      const fileEntries = [
-        ...formData.getAll("files"),
-        ...formData.getAll("file"),
-      ].filter((entry): entry is File => entry instanceof File);
-
-      if (fileEntries.length > 0 && fileEntries.every((f) => f.size === 0)) {
+      const videoUploads = diskUpload.files.filter(
+        (f) => f.field === "files" || f.field === "file"
+      );
+      if (videoUploads.length > 0 && videoUploads.every((f) => f.size === 0)) {
         return NextResponse.json(
           { error: "Uploaded video file is empty." },
           { status: 400 }
         );
       }
-
-      let totalUploadBytes = 0;
-      for (const entry of fileEntries) {
+      for (const entry of videoUploads) {
         if (entry.size > 0) {
-          if (entry.size > MAX_VIDEO_FILE_BYTES) {
-            return tooLargeError(
-              `"${entry.name}" exceeds the 150 MB per-clip limit.`
-            );
-          }
-          totalUploadBytes += entry.size;
-          if (totalUploadBytes > MAX_TOTAL_UPLOAD_BYTES) {
-            return tooLargeError(
-              "Upload too large. Maximum total upload size is 400 MB."
-            );
-          }
-          const arrayBuf = await entry.arrayBuffer();
           uploadedFiles.push({
-            buffer: Buffer.from(arrayBuf),
-            originalName: entry.name || "concert.mp4",
+            tempPath: entry.tempPath,
+            size: entry.size,
+            originalName: entry.originalName || "concert.mp4",
           });
         }
       }
@@ -363,5 +375,8 @@ export async function POST(req: NextRequest) {
     const message =
       err instanceof Error ? err.message : "Failed to process concert clip.";
     return NextResponse.json({ error: message }, { status: 500 });
+  } finally {
+    // Anything the pipeline did not move into data/runtime (rejected or failed uploads).
+    diskUpload?.cleanup();
   }
 }

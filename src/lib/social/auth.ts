@@ -97,6 +97,47 @@ export function hashPassword(password: string): string {
   return `scrypt:${salt}:${derived}`;
 }
 
+function scryptAsync(password: string, salt: string): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(password, salt, SCRYPT_KEYLEN, SCRYPT_PARAMS, (err, key) =>
+      err ? reject(err) : resolve(key)
+    );
+  });
+}
+
+/**
+ * Non-blocking variant for request handlers: scrypt (N=16384, ~16 MB, tens of ms) runs on
+ * the libuv thread pool instead of freezing every other request (video streams, SSE).
+ */
+export async function hashPasswordAsync(password: string): Promise<string> {
+  const salt = crypto.randomBytes(16).toString("hex");
+  const derived = await scryptAsync(password, salt);
+  return `scrypt:${salt}:${derived.toString("hex")}`;
+}
+
+// Verified against when the handle does not exist, so a login for an unknown account
+// costs the same scrypt work and the response time does not reveal which handles exist.
+const DUMMY_HASH = `scrypt:${"0".repeat(32)}:${"0".repeat(SCRYPT_KEYLEN * 2)}`;
+
+export async function verifyPasswordAsync(
+  password: string,
+  storedHash: string | null | undefined
+): Promise<boolean> {
+  const target = storedHash ?? DUMMY_HASH;
+  const parts = target.split(":");
+  if (parts.length !== 3 || parts[0] !== "scrypt") return false;
+  const [, salt, expectedHex] = parts;
+  if (!salt || !expectedHex) return false;
+  try {
+    const derived = await scryptAsync(password, salt);
+    const expected = Buffer.from(expectedHex, "hex");
+    if (derived.length !== expected.length) return false;
+    return crypto.timingSafeEqual(derived, expected) && storedHash != null;
+  } catch {
+    return false;
+  }
+}
+
 export function verifyPassword(password: string, storedHash: string): boolean {
   const parts = storedHash.split(":");
   if (parts.length !== 3 || parts[0] !== "scrypt") return false;

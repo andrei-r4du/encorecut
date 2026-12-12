@@ -107,6 +107,20 @@ export const ClipJobMetaSchema = z
     custom_studio_audio: z.boolean().optional(),
     track_override_used: z.boolean().optional(),
     detection_source: z.string().optional(),
+    /** Where detected_sponsors came from: measured by Gemini, timetable estimate, or none. */
+    sponsor_source: z
+      .enum(["gemini_detected", "timetable_estimate", "not_analyzed"])
+      .optional(),
+    /** Time intervals (clip timeline) in which each detected brand is on screen. */
+    sponsor_appearances: z
+      .array(
+        z.object({
+          brand: z.string().min(1),
+          start_sec: z.number().min(0),
+          end_sec: z.number().min(0),
+        })
+      )
+      .optional(),
     social_post_id: z.string().optional(),
     adapters: z
       .object({

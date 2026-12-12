@@ -18,49 +18,65 @@ function getContentType(filePath: string): string {
   return "application/octet-stream";
 }
 
+/**
+ * Pull-based Node -> Web stream adapter. The file is read only as fast as the client
+ * consumes it (backpressure): a phone on a slow network no longer makes the server buffer
+ * the whole remaining video in memory, and a cancelled request stops disk reads at once.
+ */
 function nodeStreamToWeb(
   stream: fs.ReadStream
 ): ReadableStream<Uint8Array> {
   let closed = false;
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      stream.on("data", (chunk: Buffer | string) => {
-        if (closed) return;
-        const bytes =
-          typeof chunk === "string"
-            ? Buffer.from(chunk)
-            : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
-        try {
-          controller.enqueue(bytes);
-        } catch {
+  return new ReadableStream<Uint8Array>(
+    {
+      start(controller) {
+        stream.pause();
+        stream.on("data", (chunk: Buffer | string) => {
+          if (closed) return;
+          const bytes =
+            typeof chunk === "string"
+              ? Buffer.from(chunk)
+              : new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength);
+          try {
+            controller.enqueue(bytes);
+          } catch {
+            closed = true;
+            stream.destroy();
+            return;
+          }
+          // Queue full: stop reading until the consumer pulls again.
+          if ((controller.desiredSize ?? 0) <= 0) stream.pause();
+        });
+        stream.on("end", () => {
+          if (closed) return;
           closed = true;
-          stream.destroy();
-        }
-      });
-      stream.on("end", () => {
-        if (closed) return;
+          try {
+            controller.close();
+          } catch {
+            // Stream already cancelled by client
+          }
+        });
+        stream.on("error", (err) => {
+          if (closed) return;
+          closed = true;
+          try {
+            controller.error(err);
+          } catch {
+            // Stream already cancelled by client
+          }
+        });
+      },
+      pull() {
+        if (!closed) stream.resume();
+      },
+      cancel() {
         closed = true;
-        try {
-          controller.close();
-        } catch {
-          // Stream already cancelled by client
-        }
-      });
-      stream.on("error", (err) => {
-        if (closed) return;
-        closed = true;
-        try {
-          controller.error(err);
-        } catch {
-          // Stream already cancelled by client
-        }
-      });
+        stream.destroy();
+      },
     },
-    cancel() {
-      closed = true;
-      stream.destroy();
-    },
-  });
+    // Buffer at most ~4 file chunks (4 x 64 KB) ahead of the network.
+    { highWaterMark: 4 }
+  );
 }
 
 async function resolveFile(

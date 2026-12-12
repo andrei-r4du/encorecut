@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { withRenderSlot } from "./render-limiter";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -26,6 +27,12 @@ function resolveJobCropX(job: ClipJob): number {
 }
 
 export async function renderMultiAngleSupercut(
+  jobs: ClipJob[]
+): Promise<SupercutRecord> {
+  return withRenderSlot(() => renderMultiAngleSupercutNow(jobs));
+}
+
+async function renderMultiAngleSupercutNow(
   jobs: ClipJob[]
 ): Promise<SupercutRecord> {
   if (jobs.length < 2 || jobs.length > 5) {

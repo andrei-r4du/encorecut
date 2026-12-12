@@ -1,5 +1,5 @@
 import { HOME_COUNTRY, loadProviderConcerts } from "@/modules/live-concerts/server/providers";
-import { PovHubError, povHub } from "@/modules/live-concerts/server/pov-hub";
+import { MAX_FRAME_BYTES, PovHubError, povHub } from "@/modules/live-concerts/server/pov-hub";
 import type {
   CatalogResponse,
   ConcertDetail,
@@ -18,6 +18,27 @@ import type {
  */
 
 type Ctx = { params: Promise<{ path?: string[] }> };
+
+/** Reads a request body, giving up (null) as soon as it exceeds `max` bytes. */
+async function readBodyCapped(req: Request, max: number): Promise<Buffer | null> {
+  const declared = Number(req.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > max) return null;
+  if (!req.body) return Buffer.alloc(0);
+  const reader = req.body.getReader();
+  const parts: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > max) {
+      await reader.cancel().catch(() => undefined);
+      return null;
+    }
+    parts.push(value);
+  }
+  return Buffer.concat(parts, total);
+}
 
 const json = (data: unknown, status = 200) =>
   Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
@@ -182,8 +203,15 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
       const token = req.headers.get("x-pov-token") ?? "";
       const url = new URL(req.url);
       const q = (k: string) => url.searchParams.get(k);
-      const frame = Buffer.from(await req.arrayBuffer());
-      const num = (k: string) => (q(k) === null ? null : Number(q(k)));
+      // Authenticate and size-check BEFORE reading the body: previously any client could
+      // make the server buffer an arbitrarily large upload in memory, token or not.
+      povHub.assertCanPush(p[1], token);
+      const frame = await readBodyCapped(req, MAX_FRAME_BYTES);
+      if (!frame) throw new PovHubError(413, "Frame too large.");
+      const num = (k: string) => {
+        const v = q(k);
+        return v === null || v.trim() === "" ? null : Number(v); // "?lat=" is not 0°
+      };
       const ack = povHub.pushFrame(p[1], token, frame, {
         lat: num("lat"),
         lng: num("lng"),

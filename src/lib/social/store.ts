@@ -21,11 +21,13 @@ import {
   type SocialUserRecord,
   type UserBadge,
 } from "@/lib/social/schema";
-import { hashPassword, verifyPassword } from "@/lib/social/auth";
-import {
-  buildInitialSocialSeed,
-  DEMO_CREATOR_HANDLE,
-} from "@/lib/social/seed-data";
+import { hashPasswordAsync, verifyPasswordAsync } from "@/lib/social/auth";
+import { buildInitialSocialSeed } from "@/lib/social/seed-data";
+
+// The seeded demo creator (fixed id; registered users get random hex ids, so no collision).
+// Accepted even when an older users.json predates the `isDemoAccount` flag.
+const SEEDED_DEMO_USER_ID = "usr_alex_frontrow";
+const isDemoUser = (u: SocialUserRecord) => Boolean(u.isDemoAccount) || u.id === SEEDED_DEMO_USER_ID;
 import { getClipJob } from "@/lib/store";
 import type { ClipJob } from "@/lib/schema";
 
@@ -241,9 +243,10 @@ export function getDemoAccountSummary(): {
 } | null {
   const { users } = readAllEnsured();
   const demo =
-    users.find((u) => u.isDemoAccount) ??
-    users.find((u) => u.handle === DEMO_CREATOR_HANDLE) ??
-    users[0];
+    users.find(isDemoUser);
+  // Never fall back to a real account: demo login has no password, so picking e.g. the
+  // newest registered user (users[0]) or someone who registered the demo handle would let
+  // anyone sign in as them.
   if (!demo) return null;
   return {
     handle: demo.handle,
@@ -264,6 +267,8 @@ export async function registerUser(input: {
   bookmarkedPostIds: string[];
   followingUserIds: string[];
 }> {
+  // Hash before taking the write lock: the slow KDF must not serialize every other write.
+  const passwordHash = await hashPasswordAsync(input.password);
   return withSocialLock(() => {
     const { users, posts } = readAllEnsured();
     const { usersFile } = getSocialPaths();
@@ -282,7 +287,7 @@ export async function registerUser(input: {
       bio: (input.bio ?? "").trim(),
       avatarColor: pickAvatarColor(handle),
       avatarInitials: deriveInitials(displayName, handle.slice(0, 2).toUpperCase()),
-      passwordHash: hashPassword(input.password),
+      passwordHash,
       likedPostIds: [],
       bookmarkedPostIds: [],
       followingUserIds: [],
@@ -314,7 +319,9 @@ export async function authenticateUser(input: {
   const handle = normalizeHandle(input.handle);
   const found = users.find((u) => u.handle === handle);
 
-  if (!found || !verifyPassword(input.password, found.passwordHash)) {
+  // Always run the KDF (dummy hash for unknown handles): equal timing for both failures.
+  const ok = await verifyPasswordAsync(input.password, found?.passwordHash ?? null);
+  if (!found || !ok) {
     throw new SocialError("Invalid handle or password.", 401);
   }
 
@@ -337,11 +344,12 @@ export async function loginDemoUser(preferredHandle?: string): Promise<{
 
   const found =
     (normalized
-      ? users.find((u) => u.handle === normalized && u.isDemoAccount)
+      ? users.find((u) => u.handle === normalized && isDemoUser(u))
       : undefined) ??
-    users.find((u) => u.isDemoAccount) ??
-    users.find((u) => u.handle === DEMO_CREATOR_HANDLE) ??
-    users[0];
+    users.find(isDemoUser);
+  // Never fall back to a real account: demo login has no password, so picking e.g. the
+  // newest registered user (users[0]) or someone who registered the demo handle would let
+  // anyone sign in as them.
 
   if (!found) {
     throw new SocialError("No demo creator account is available.", 404);

@@ -1,5 +1,6 @@
 import { spawn } from "node:child_process";
 import { resolveFfmpegBinaries } from "@/lib/ffmpeg/binaries";
+import { getDspKernel, type LagScanner } from "@/lib/pipeline/dsp-kernel";
 
 export type AcousticSyncStatus =
   | "locked"
@@ -83,6 +84,8 @@ const CHROMA_BINS = (() => {
   return bins;
 })();
 
+const GOERTZEL_COEFFS = Float64Array.from(CHROMA_BINS, (b) => b.coeff);
+
 function decodeMonoPcm8k(filePath: string, timeoutMs = 15_000): Promise<Float32Array> {
   const { ffmpeg } = resolveFfmpegBinaries();
   return new Promise((resolve, reject) => {
@@ -118,6 +121,9 @@ function decodeMonoPcm8k(filePath: string, timeoutMs = 15_000): Promise<Float32A
       if (totalBytes + chunk.byteLength <= maxBytes) {
         chunks.push(chunk);
         totalBytes += chunk.byteLength;
+      } else {
+        // Cap reached: stop FFmpeg instead of letting it decode (and discard) the rest.
+        proc.kill("SIGKILL");
       }
     });
 
@@ -134,11 +140,11 @@ function decodeMonoPcm8k(filePath: string, timeoutMs = 15_000): Promise<Float32A
       }
       const buf = Buffer.concat(chunks, totalBytes);
       const sampleCount = Math.floor(buf.byteLength / 4);
-      const out = new Float32Array(sampleCount);
-      for (let i = 0; i < sampleCount; i++) {
-        out[i] = buf.readFloatLE(i * 4);
-      }
-      resolve(out);
+      // Copy into a fresh, aligned buffer and view it as f32 (little-endian on every
+      // platform Node supports) instead of 1 readFloatLE call per sample.
+      const aligned = new Uint8Array(sampleCount * 4);
+      aligned.set(buf.subarray(0, sampleCount * 4));
+      resolve(new Float32Array(aligned.buffer));
     });
   });
 }
@@ -146,6 +152,29 @@ function decodeMonoPcm8k(filePath: string, timeoutMs = 15_000): Promise<Float32A
 function extractAudioFeatures(pcm: Float32Array): AudioFeatures {
   const durationSec = pcm.length / SAMPLE_RATE;
   const numFrames = Math.max(0, Math.floor((pcm.length - WIN_SAMPLES) / HOP_SAMPLES) + 1);
+
+  // Rust/WebAssembly kernel (bit-identical to the JS loop below), JS fallback otherwise.
+  let chroma: Float32Array | null = null;
+  let logEnergy: Float32Array | null = null;
+  const kernel = getDspKernel();
+  if (kernel) {
+    try {
+      ({ chroma, logEnergy } = kernel.extract(pcm, numFrames, HANN_WINDOW, GOERTZEL_COEFFS));
+    } catch {
+      chroma = null;
+      logEnergy = null;
+    }
+  }
+  if (!chroma || !logEnergy) {
+    ({ chroma, logEnergy } = extractChromaJs(pcm, numFrames));
+  }
+  return finishFeatures(chroma, logEnergy, numFrames, durationSec);
+}
+
+function extractChromaJs(
+  pcm: Float32Array,
+  numFrames: number
+): { chroma: Float32Array; logEnergy: Float32Array } {
   const chroma = new Float32Array(numFrames * 12);
   const logEnergy = new Float32Array(numFrames);
   const windowed = new Float32Array(WIN_SAMPLES);
@@ -190,7 +219,15 @@ function extractAudioFeatures(pcm: Float32Array): AudioFeatures {
       chroma[base + pc] /= norm;
     }
   }
+  return { chroma, logEnergy };
+}
 
+function finishFeatures(
+  chroma: Float32Array,
+  logEnergy: Float32Array,
+  numFrames: number,
+  durationSec: number
+): AudioFeatures {
   // Positive log-energy derivative (onset flux), z-scored across clip
   const flux = new Float32Array(numFrames);
   let fluxMean = 0;
@@ -226,7 +263,8 @@ function evaluateLag(
   lagFrames: number,
   semi: number,
   tempoRatio: number,
-  minOverlapFrames: number
+  minOverlapFrames: number,
+  scanner: LagScanner | null = null
 ): LagCandidate | null {
   const R = raw.numFrames;
   const S = studio.numFrames;
@@ -241,7 +279,11 @@ function evaluateLag(
   let fluxSum = 0;
   const semiOffset = (semi + 12) % 12;
 
-  for (let r = rMin; r < rMax; r++) {
+  if (scanner) {
+    const sums = scanner.sums(lagFrames, semi, tempoRatio);
+    chromaSum = sums.chromaSum;
+    fluxSum = sums.fluxSum;
+  } else for (let r = rMin; r < rMax; r++) {
     const s = Math.round(r * tempoRatio - lagFrames);
     if (s < 0 || s >= S) continue;
     const rBase = r * 12;
@@ -285,7 +327,8 @@ function scanTempoAndShift(
   studio: AudioFeatures,
   tempoRatios: number[],
   semitones: number[],
-  minOverlapFrames: number
+  minOverlapFrames: number,
+  scanner: LagScanner | null = null
 ): { best: LagCandidate | null; secondDistinct: LagCandidate | null; mean: number; std: number } {
   const R = raw.numFrames;
   const S = studio.numFrames;
@@ -299,7 +342,7 @@ function scanTempoAndShift(
     const minLag = -(S - minOverlapFrames);
     for (const semi of semitones) {
       for (let lag = minLag; lag <= maxLag; lag += coarseStep) {
-        const cand = evaluateLag(raw, studio, lag, semi, tempoRatio, minOverlapFrames);
+        const cand = evaluateLag(raw, studio, lag, semi, tempoRatio, minOverlapFrames, scanner);
         if (cand) coarseCandidates.push(cand);
       }
     }
@@ -346,7 +389,8 @@ function scanTempoAndShift(
           lag,
           seed.semi,
           seed.tempoRatio,
-          minOverlapFrames
+          minOverlapFrames,
+          scanner
         );
         if (cand) refined.push(cand);
       }
@@ -420,8 +464,20 @@ export async function alignRawWithStudioPreview(params: {
   const minOverlapSec = Math.min(5.0, Math.min(rawDur, studioDur) * 0.65);
   const minOverlapFrames = Math.max(20, Math.floor(minOverlapSec / rawFeat.hopSec));
 
+  let scanner: LagScanner | null = null;
+  const kernel = getDspKernel();
+  if (kernel && rawFeat.numFrames > 0 && studioFeat.numFrames > 0) {
+    try {
+      scanner = kernel.lagScanner(rawFeat, studioFeat);
+    } catch {
+      scanner = null;
+    }
+  }
+
+  let scan: ReturnType<typeof scanTempoAndShift>;
+  try {
   // Pass 1: exact studio tempo (1.0) with ±1 semitone live-tuning tolerance
-  let scan = scanTempoAndShift(rawFeat, studioFeat, [1.0], [-1, 0, 1], minOverlapFrames);
+  scan = scanTempoAndShift(rawFeat, studioFeat, [1.0], [-1, 0, 1], minOverlapFrames, scanner);
 
   // Pass 2: if Pass 1 didn't lock cleanly, check live-band tempo drift (±2% to ±8%)
   const pass1Best = scan.best;
@@ -441,7 +497,8 @@ export async function alignRawWithStudioPreview(params: {
       studioFeat,
       [0.94, 0.96, 0.98, 1.02, 1.04, 1.06, 1.08],
       [-1, 0, 1],
-      minOverlapFrames
+      minOverlapFrames,
+      scanner
     );
     if (
       tempoScan.best &&
@@ -467,7 +524,8 @@ export async function alignRawWithStudioPreview(params: {
           baseLag + dl,
           baseSemi,
           tr,
-          minOverlapFrames
+          minOverlapFrames,
+          scanner
         );
         if (cand && cand.rankScore > refinedBest.rankScore) {
           refinedBest = cand;
@@ -475,6 +533,9 @@ export async function alignRawWithStudioPreview(params: {
       }
     }
     scan = { ...scan, best: refinedBest };
+  }
+  } finally {
+    scanner?.dispose();
   }
 
   const best = scan.best;
@@ -654,3 +715,6 @@ export async function alignRawWithStudioPreview(params: {
     note: `Acoustic phase-lock confirmed at +${syncOffsetSec.toFixed(2)}s (chroma ${(best.chromaCorr * 100).toFixed(0)}%, ${overlapDur.toFixed(1)}s overlap${tempoNote}${pitchNote}).`,
   };
 }
+
+/** Internal hooks for the DSP parity tests (tests/dsp-kernel.test.ts). */
+export const __syncInternals = { decodeMonoPcm8k, extractAudioFeatures, evaluateLag };

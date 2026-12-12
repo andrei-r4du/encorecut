@@ -199,7 +199,7 @@ const CORE_PATCHES = [
       },
       {
         name: "dispose",
-        anchors: [/^\s*renderer\?\.dispose\(\);\s*$/],
+        anchors: [/^\s*bloomPass\.dispose\(\);\s*$/, /^\s*composer\.dispose\(\);\s*$/],
         where: "before",
         line: "legoSolar.dispose(); // @lego",
       },

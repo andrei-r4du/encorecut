@@ -1,6 +1,6 @@
 # EncoreCut — Workspace Guardrails & Architecture Rules
 
-EncoreCut is a zero-app-download AI concert reel engine and real-time B2B Festival War Room for live concert events.
+EncoreCut is a zero-app-download AI concert reel engine and real-time B2B Festival War Room built for **Beach, Please!** (July 7–11, 2027) and **NIBIRU 2027** (74-day Black Sea festival city season, June 24 – September 5, 2027).
 
 Every contributor and coding agent operating in this repository MUST follow these non-negotiable guardrails.
 
@@ -69,31 +69,6 @@ Every contributor and coding agent operating in this repository MUST follow thes
 
 - Never stub video rendering with fake timers or dead buttons: every fan upload or 1-tap seeded capture MUST run a real server-side FFmpeg 9:16 H.264/AAC render and push live updates to `/war-room`.
 - Follow the **Backstage OB-Van & Soundboard** aesthetic: Obsidian Stage Black (`#07080A`), Anodized Gunmetal (`#111318`), Pyro Orange (`#FF5500`), Signal Volt (`#D4FF00`), Timecode Cyan (`#00E5FF`), Review Crimson (`#FF2E54`), Space Grotesk + JetBrains Mono (`tabular-nums`). No purple/indigo AI gradients, no stock avatars, no fake static charts.
-
----
-
-## 7. Branding, Video Framing & Environment Hygiene
-
-- **Zero Third-Party Festival Branding:** Keep zero visible `"Beach, Please!"` or `"NIBIRU"` branding anywhere in the UI, copy, manifests (`public/assets/universes/manifest.json`), or generated assets.
-- **Video & Fullscreen Framing:** Every `<video>` element—including all `:fullscreen` / `::-webkit-full-screen` states—MUST use `object-contain` on a solid `#000000` background so portrait 9:16 and landscape clips never crop or letterbox with non-black bars.
-- **Environment Secrets:** Always keep `.env.local` untouched and untracked by Git; never stage, commit, overwrite, or expose secrets from `.env.local`.
-
----
-
-## 8. Default Workflow with Claude Code (MCP)
-
-When the `claude-code` MCP server (`~/.gemini/config/mcp_config.json`) is connected, follow this default division of labor for EncoreCut:
-
-- **Delegate to Claude Code (`Agent` / `claude -p`):**
-  - Offline Rust asset engine (`tools/planet-forge/**`)
-  - Backend API routes (`src/app/api/**`) and Zod schemas (`src/lib/schema.ts`, etc.)
-  - Automated unit/integration test suites
-  - Strict GPU/VRAM memory-leak audits and pre-commit diff reviews
-  - When running in parallel with Antigravity, isolate Claude Code in a separate git worktree (`EnterWorktree`) or strictly non-overlapping file scopes so edits never collide.
-- **Keep in Antigravity:**
-  - 3D lighting, material/shader & visual polish (`SolarSystemNav.tsx`, orbital staging)
-  - HUD/UI components and responsive layouts
-  - Live `/browser` interactive QA, FPS checks, and desktop (`1440×900`) / mobile (`390×844`) screenshot verification
 
 <!-- BEGIN:nextjs-agent-rules -->
 

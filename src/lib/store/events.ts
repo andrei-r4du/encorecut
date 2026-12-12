@@ -15,7 +15,8 @@ const globalForEvents = globalThis as unknown as {
 function getEmitter(): EventEmitter {
   if (!globalForEvents.__encorecutEmitter) {
     const emitter = new EventEmitter();
-    emitter.setMaxListeners(200);
+    // One listener per open SSE stream (route caps streams at 250) plus in-process subscribers.
+    emitter.setMaxListeners(400);
     globalForEvents.__encorecutEmitter = emitter;
   }
   return globalForEvents.__encorecutEmitter;

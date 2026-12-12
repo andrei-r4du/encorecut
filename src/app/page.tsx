@@ -1,11 +1,11 @@
 import { loadSolarAppBootstrap } from "@/lib/server-bootstrap";
 import { EncoreCutSolarApp } from "@/components/EncoreCutSolarApp";
+import type { MoonId, PlanetId } from "@/lib/solar-system-config";
 import type { FeedTab } from "@/lib/social/schema";
 
 export const dynamic = "force-dynamic";
 
 type HomeSearchParams = {
-  universe?: string | string[];
   planet?: string | string[];
   post?: string | string[];
   tab?: string | string[];
@@ -18,7 +18,7 @@ interface HomePageProps {
 
 function firstParam(val: string | string[] | undefined): string | null {
   if (!val) return null;
-  return Array.isArray(val) ? (val[0] ?? null) : val;
+  return Array.isArray(val) ? val[0] ?? null : val;
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
@@ -27,29 +27,24 @@ export default async function HomePage({ searchParams }: HomePageProps) {
     searchParams ?? Promise.resolve<HomeSearchParams>({}),
   ]);
 
-  const universeParam =
-    firstParam(resolvedParams.universe)?.trim().toLowerCase() || "encore-core";
   const planetParam = firstParam(resolvedParams.planet)?.trim().toLowerCase();
   const postParam = firstParam(resolvedParams.post)?.trim() || null;
   const tabParam = firstParam(resolvedParams.tab)?.trim().toLowerCase();
   const moonParam = firstParam(resolvedParams.moon)?.trim().toLowerCase();
 
-  let initialPlanet: string | null = null;
-  let initialMoon: string | null = null;
+  let initialPlanet: PlanetId | null = null;
+  let initialMoon: MoonId | null = null;
   let initialFeedTab: FeedTab = "foryou";
 
-  const isCoreUniverse = universeParam === "encore-core";
-
   const isFeedDeepLink =
-    isCoreUniverse &&
-    (planetParam === "feed" ||
-      Boolean(postParam) ||
-      tabParam === "following" ||
-      tabParam === "foryou" ||
-      tabParam === "trending" ||
-      moonParam === "for-you" ||
-      moonParam === "following" ||
-      moonParam === "post-reel");
+    planetParam === "feed" ||
+    Boolean(postParam) ||
+    tabParam === "following" ||
+    tabParam === "foryou" ||
+    tabParam === "trending" ||
+    moonParam === "for-you" ||
+    moonParam === "following" ||
+    moonParam === "post-reel";
 
   if (isFeedDeepLink) {
     initialPlanet = "feed";
@@ -65,39 +60,31 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       initialMoon = "for-you";
       initialFeedTab = "foryou";
     }
-  } else if (isCoreUniverse && planetParam) {
+  } else if (
+    planetParam === "capture" ||
+    planetParam === "cinema" ||
+    planetParam === "war-room"
+  ) {
+    initialPlanet = planetParam;
     if (
-      planetParam === "capture" ||
-      planetParam === "cinema" ||
-      planetParam === "war-room" ||
-      planetParam === "audio-lab"
+      planetParam === "capture" &&
+      (moonParam === "sample-clips" || moonParam === "upload-video")
     ) {
-      initialPlanet = planetParam;
-      if (
-        planetParam === "capture" &&
-        (moonParam === "sample-clips" || moonParam === "upload-video")
-      ) {
-        initialMoon = moonParam;
-      } else if (
-        planetParam === "cinema" &&
-        (moonParam === "watch-ab" || moonParam === "safezone-share")
-      ) {
-        initialMoon = moonParam;
-      } else if (
-        planetParam === "war-room" &&
-        (moonParam === "live-clips" ||
-          moonParam === "approvals" ||
-          moonParam === "sponsors-roi" ||
-          moonParam === "fan-crm")
-      ) {
-        initialMoon = moonParam;
-      } else if (moonParam) {
-        initialMoon = moonParam;
-      }
+      initialMoon = moonParam;
+    } else if (
+      planetParam === "cinema" &&
+      (moonParam === "watch-ab" || moonParam === "safezone-share")
+    ) {
+      initialMoon = moonParam;
+    } else if (
+      planetParam === "war-room" &&
+      (moonParam === "live-clips" ||
+        moonParam === "approvals" ||
+        moonParam === "sponsors-roi" ||
+        moonParam === "fan-crm")
+    ) {
+      initialMoon = moonParam;
     }
-  } else if (!isCoreUniverse) {
-    initialPlanet = planetParam || null;
-    initialMoon = moonParam || null;
   }
 
   return (
@@ -108,7 +95,6 @@ export default async function HomePage({ searchParams }: HomePageProps) {
       initialSupercuts={data.initialSupercuts}
       systemStatus={data.systemStatus}
       initialStageQr="main_stage"
-      initialUniverseId={universeParam}
       initialPlanet={initialPlanet}
       initialMoon={initialMoon}
       initialFeedTab={initialFeedTab}

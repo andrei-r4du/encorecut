@@ -14,7 +14,7 @@ import {
  */
 
 const MAX_SESSIONS = 60;
-const MAX_FRAME_BYTES = 350_000;
+export const MAX_FRAME_BYTES = 350_000;
 const MIN_FRAME_INTERVAL_MS = 70;
 /** A POV with no frame for this long is considered gone. */
 const STALE_MS = 10_000;
@@ -254,6 +254,11 @@ export class PovHub {
         loudnessDb: s.loudnessDb,
       }));
     this.hottest.set(concertId, pickHottestPov(signals, this.hottest.get(concertId) ?? null));
+  }
+
+  /** Validates the POV token without touching the frame (lets the router reject early). */
+  assertCanPush(povId: string, token: string): void {
+    this.auth(povId, token);
   }
 
   private auth(povId: string, token: string): PovSession {

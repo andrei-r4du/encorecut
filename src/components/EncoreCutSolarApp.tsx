@@ -10,14 +10,11 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
-  Compass,
   Eye,
   Film,
-  Globe2,
   Layers,
   Loader2,
   Music,
-  Orbit,
   QrCode,
   Radio,
   Send,
@@ -38,33 +35,16 @@ import {
   type PlanetId,
 } from "@/lib/solar-system-config";
 import {
-  SolarSystemNav,
-  getDefaultCoreDescriptors,
-} from "@/components/SolarSystemNav";
-import {
-  UniverseMapModal,
-  type UniverseMapTab,
-} from "@/components/UniverseMapModal";
-import type { SolarEngineHandle } from "@/lib/graphics-engine/visual-config";
-import {
-  DEFAULT_UNIVERSE_ID,
-  buildUniversePlanetDescriptors,
-  getPlanetSpriteUrl,
-  getPlanetSummary,
-  getUniverseFromManifest,
-  importanceAccentColor,
-  loadUniverseManifest,
-  readStoredQualityPreference,
-  writeStoredQualityPreference,
-  type DynamicPlanetDescriptor,
-  type EffectiveRenderMode,
-  type MultiverseManifest,
-  type QualityPreference,
-} from "@/lib/universe-assets";
-import {
   TrackSearchPicker,
   type SelectedCatalogTrack,
 } from "@/components/TrackSearchPicker";
+
+// three.js + the 3D scene (~430 KB) load in parallel with hydration instead of blocking
+// it: the page UI becomes interactive first, and the scene's backdrop is the same colour.
+const SolarSystemNav = dynamic(
+  () => import("@/components/SolarSystemNav").then((m) => m.SolarSystemNav),
+  { ssr: false, loading: () => <div className="h-full w-full bg-[#05060B]" /> }
+);
 
 // Lazy-load heavy Moon workspaces & modals to shrink the initial JS bundle
 const AudioStudioVisualizer = dynamic(
@@ -108,11 +88,6 @@ const ReelResultPlayer = dynamic(
       </div>
     ),
   }
-);
-const VisualTunerOverlay = dynamic(
-  () =>
-    import("@/components/VisualTunerOverlay").then((m) => m.VisualTunerOverlay),
-  { ssr: false }
 );
 const StageQrModal = dynamic(
   () => import("@/components/fan/StageQrModal").then((m) => m.StageQrModal),
@@ -169,9 +144,8 @@ interface EncoreCutSolarAppProps {
   initialSupercuts: SupercutRecord[];
   systemStatus: SystemStatusSnapshot;
   initialStageQr?: string;
-  initialUniverseId?: string;
-  initialPlanet?: string | null;
-  initialMoon?: string | null;
+  initialPlanet?: PlanetId | null;
+  initialMoon?: MoonId | null;
   initialFeedTab?: FeedTab;
   initialFocusPostId?: string | null;
 }
@@ -205,63 +179,16 @@ export function EncoreCutSolarApp({
   initialSupercuts,
   systemStatus,
   initialStageQr = "main_stage",
-  initialUniverseId = DEFAULT_UNIVERSE_ID,
   initialPlanet = null,
   initialMoon = null,
   initialFeedTab,
   initialFocusPostId = null,
 }: EncoreCutSolarAppProps) {
-  // === SOLAR SYSTEM & MULTIVERSE NAVIGATION STATE ===
-  const [manifest, setManifest] = useState<MultiverseManifest | null>(null);
-  const [activeUniverseId, setActiveUniverseId] =
-    useState<string>(initialUniverseId);
-  const [activePlanet, setActivePlanet] = useState<string | null>(
+  // === SOLAR SYSTEM NAVIGATION STATE ===
+  const [activePlanet, setActivePlanet] = useState<PlanetId | null>(
     initialPlanet
   );
-  const [activeMoon, setActiveMoon] = useState<string | null>(initialMoon);
-  const [mapOpen, setMapOpen] = useState(false);
-  const [mapInitialTab, setMapInitialTab] = useState<UniverseMapTab>("system");
-  const [tunerOpen, setTunerOpen] = useState(false);
-  const solarEngineRef = useRef<SolarEngineHandle | null>(null);
-  const [isWarping, setIsWarping] = useState(false);
-  const warpTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const [qualityPreference, setQualityPreference] =
-    useState<QualityPreference>("auto");
-  const [effectiveLodTier, setEffectiveLodTier] =
-    useState<EffectiveRenderMode>("high");
-  const [autoSteppedDown, setAutoSteppedDown] = useState(false);
-
-  useEffect(() => {
-    setQualityPreference(readStoredQualityPreference());
-    if (
-      typeof window !== "undefined" &&
-      new URLSearchParams(window.location.search).get("tune") === "1"
-    ) {
-      setTunerOpen(true);
-    }
-    let cancelled = false;
-    void loadUniverseManifest().then((m) => {
-      if (!cancelled && m) setManifest(m);
-    });
-    return () => {
-      cancelled = true;
-      if (warpTimerRef.current) clearTimeout(warpTimerRef.current);
-    };
-  }, []);
-
-  const handleQualityChange = useCallback((next: QualityPreference) => {
-    setQualityPreference(next);
-    setAutoSteppedDown(false);
-    writeStoredQualityPreference(next);
-  }, []);
-
-  const handleEffectiveTierChange = useCallback(
-    (tier: EffectiveRenderMode, steppedDown?: boolean) => {
-      setEffectiveLodTier(tier);
-      if (steppedDown) setAutoSteppedDown(true);
-    },
-    []
-  );
+  const [activeMoon, setActiveMoon] = useState<MoonId | null>(initialMoon);
   const [feedInitialTab, setFeedInitialTab] = useState<FeedTab>(
     initialFeedTab ?? (initialMoon === "following" ? "following" : "foryou")
   );
@@ -589,41 +516,13 @@ export function EncoreCutSolarApp({
   }, [activePlanet, isRendering, needsLiveApprovalStream]);
 
   // === STEP BACK ONE LEVEL (MOON -> PLANET -> SOLAR SYSTEM) ===
-  const syncUniverseUrl = useCallback(
-    (uId: string, planetId: string | null, moonId?: string | null) => {
-      if (typeof window === "undefined") return;
-      const basePath = window.location.pathname || "/";
-      if (uId === DEFAULT_UNIVERSE_ID && !planetId) {
-        if (window.location.search) {
-          window.history.replaceState({}, "", basePath);
-        }
-        return;
-      }
-      const params = new URLSearchParams();
-      if (uId !== DEFAULT_UNIVERSE_ID) {
-        params.set("universe", uId);
-      }
-      if (planetId) {
-        params.set("planet", planetId);
-      }
-      if (moonId) {
-        params.set("moon", moonId);
-      }
-      const qs = params.toString();
-      window.history.replaceState({}, "", qs ? `${basePath}?${qs}` : basePath);
-    },
-    []
-  );
-
   const handleStepBack = useCallback(() => {
     if (activeMoon) {
       setActiveMoon(null);
-      syncUniverseUrl(activeUniverseId, activePlanet, null);
     } else if (activePlanet) {
       setActivePlanet(null);
-      syncUniverseUrl(activeUniverseId, null, null);
     }
-  }, [activeMoon, activePlanet, activeUniverseId, syncUniverseUrl]);
+  }, [activeMoon, activePlanet]);
 
   const resolveFallbackReel = useCallback(() => {
     const match =
@@ -631,7 +530,6 @@ export function EncoreCutSolarApp({
     if (!match) return;
     abortRef.current?.abort();
     setIsRendering(false);
-    setActiveUniverseId(DEFAULT_UNIVERSE_ID);
     setActiveCinemaJobId(match.job_id);
     setActivePlanet("cinema");
     setActiveMoon("watch-ab");
@@ -639,46 +537,6 @@ export function EncoreCutSolarApp({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null;
-      const isTyping =
-        Boolean(target) &&
-        (target?.tagName === "INPUT" ||
-          target?.tagName === "TEXTAREA" ||
-          target?.tagName === "SELECT" ||
-          Boolean(target?.isContentEditable));
-
-      if (
-        !e.repeat &&
-        !isTyping &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        !e.shiftKey &&
-        e.key.toLowerCase() === "m"
-      ) {
-        if (activeUniverseId === DEFAULT_UNIVERSE_ID && activePlanet === "feed") {
-          return;
-        }
-        e.preventDefault();
-        setMapInitialTab("system");
-        setMapOpen((prev) => !prev);
-        return;
-      }
-
-      if (
-        !e.repeat &&
-        !isTyping &&
-        !e.metaKey &&
-        !e.ctrlKey &&
-        !e.altKey &&
-        e.shiftKey &&
-        e.key.toLowerCase() === "v"
-      ) {
-        e.preventDefault();
-        setTunerOpen((prev) => !prev);
-        return;
-      }
-
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "f") {
         e.preventDefault();
         setFallbackArmed((prev) => {
@@ -690,19 +548,7 @@ export function EncoreCutSolarApp({
       }
 
       if (e.key === "Escape") {
-        if (tunerOpen) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          setTunerOpen(false);
-          return;
-        }
-        if (mapOpen) {
-          e.preventDefault();
-          e.stopImmediatePropagation();
-          setMapOpen(false);
-          return;
-        }
-        if (activeUniverseId === DEFAULT_UNIVERSE_ID && activePlanet === "feed") {
+        if (activePlanet === "feed") {
           return;
         }
         if (qrOpen) {
@@ -720,18 +566,15 @@ export function EncoreCutSolarApp({
         handleStepBack();
       }
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
   }, [
     activePlanet,
     activeSupercut,
-    activeUniverseId,
     handleStepBack,
     inspectedJob,
-    mapOpen,
     qrOpen,
     resolveFallbackReel,
-    tunerOpen,
   ]);
 
   useEffect(() => {
@@ -795,8 +638,8 @@ export function EncoreCutSolarApp({
   );
 
   const handleSelectPlanet = useCallback(
-    (planet: string | null) => {
-      if (activeUniverseId === DEFAULT_UNIVERSE_ID && planet === "feed") {
+    (planet: PlanetId | null) => {
+      if (planet === "feed") {
         setFeedInitialTab("foryou");
         setFeedFocusPostId(null);
         setFeedOpenComposer(false);
@@ -808,52 +651,27 @@ export function EncoreCutSolarApp({
       clearFeedUrlParams();
       setActivePlanet(planet);
       setActiveMoon(null);
-      syncUniverseUrl(activeUniverseId, planet, null);
     },
-    [activeUniverseId, clearFeedUrlParams, syncFeedUrl, syncUniverseUrl]
+    [clearFeedUrlParams, syncFeedUrl]
   );
 
   const handleSelectMoon = useCallback(
-    (planet: string, moon: string) => {
-      if (activeUniverseId === DEFAULT_UNIVERSE_ID && planet === "feed") {
+    (planet: PlanetId, moon: MoonId) => {
+      if (planet === "feed") {
         const nextTab: FeedTab = moon === "following" ? "following" : "foryou";
         setFeedInitialTab(nextTab);
         setFeedFocusPostId(null);
         setFeedOpenComposer(moon === "post-reel");
         setActivePlanet("feed");
         setActiveMoon(moon);
-        syncFeedUrl({ tab: nextTab, moon: moon as MoonId });
+        syncFeedUrl({ tab: nextTab, moon });
         return;
       }
       clearFeedUrlParams();
       setActivePlanet(planet);
       setActiveMoon(moon);
-      syncUniverseUrl(activeUniverseId, planet, moon);
     },
-    [activeUniverseId, clearFeedUrlParams, syncFeedUrl, syncUniverseUrl]
-  );
-
-  const handleWarpToUniverse = useCallback(
-    (targetUniverseId: string, targetPlanetId?: string | null) => {
-      if (targetUniverseId === activeUniverseId) {
-        if (targetPlanetId !== undefined) {
-          handleSelectPlanet(targetPlanetId);
-        }
-        return;
-      }
-      if (warpTimerRef.current) clearTimeout(warpTimerRef.current);
-      setIsWarping(true);
-      warpTimerRef.current = setTimeout(() => {
-        setActiveUniverseId(targetUniverseId);
-        setActivePlanet(targetPlanetId ?? null);
-        setActiveMoon(null);
-        syncUniverseUrl(targetUniverseId, targetPlanetId ?? null, null);
-        warpTimerRef.current = setTimeout(() => {
-          setIsWarping(false);
-        }, 220);
-      }, 170);
-    },
-    [activeUniverseId, handleSelectPlanet, syncUniverseUrl]
+    [clearFeedUrlParams, syncFeedUrl]
   );
 
   const handleBackFromFeed = useCallback(() => {
@@ -1265,177 +1083,11 @@ export function EncoreCutSolarApp({
     ]
   );
 
-  const activeUniverseEntry = useMemo(
-    () => getUniverseFromManifest(manifest, activeUniverseId),
-    [manifest, activeUniverseId]
-  );
-
-  const activeUniversePlanets: DynamicPlanetDescriptor[] = useMemo(() => {
-    if (activeUniverseId === DEFAULT_UNIVERSE_ID) {
-      const manifestById = new Map(
-        (activeUniverseEntry?.planets ?? []).map((mp) => [mp.id, mp])
-      );
-      // Merge offline planet-forge manifest properties (orbitAngle, bodyClass, rings, atmosphere) onto core descriptors
-      const core = getDefaultCoreDescriptors().map((base) => {
-        const mp = manifestById.get(base.id);
-        if (!mp) return base;
-        return {
-          ...base,
-          importance: mp.importance,
-          bodyClass: mp.bodyClass,
-          styleMode: mp.styleMode,
-          seed: mp.seed,
-          atmosphereColor: mp.atmosphereColor,
-          atmosphereDensity: mp.atmosphereDensity,
-          hasClouds: mp.hasClouds,
-          hasRings: mp.hasRings,
-          initialAngle: (mp.orbitAngle * Math.PI) / 180,
-          axialTilt: (mp.axialTilt * Math.PI) / 180,
-          spriteUrl: mp.sprite || base.spriteUrl,
-        };
-      });
-      const audioLabEntry = manifestById.get("audio-lab");
-      if (audioLabEntry) {
-        core.push({
-          id: audioLabEntry.id,
-          universeId: DEFAULT_UNIVERSE_ID,
-          code: "05",
-          label: audioLabEntry.name,
-          subtitle: getPlanetSummary(audioLabEntry),
-          route: audioLabEntry.route,
-          importance: audioLabEntry.importance,
-          bodyClass: audioLabEntry.bodyClass,
-          styleMode: audioLabEntry.styleMode,
-          seed: audioLabEntry.seed,
-          accent: "#00E5FF",
-          atmosphereColor: audioLabEntry.atmosphereColor,
-          atmosphereDensity: audioLabEntry.atmosphereDensity,
-          hasClouds: audioLabEntry.hasClouds,
-          hasRings: audioLabEntry.hasRings,
-          orbitRadius: 17.6,
-          radius: 1.06,
-          initialAngle: (audioLabEntry.orbitAngle * Math.PI) / 180,
-          orbitSpeed: 0.015,
-          orbitTilt: -0.05,
-          axialTilt: (audioLabEntry.axialTilt * Math.PI) / 180,
-          spriteUrl:
-            audioLabEntry.sprite ||
-            getPlanetSpriteUrl("audio-lab", DEFAULT_UNIVERSE_ID),
-          moons: audioLabEntry.moons.map((m, mi) => ({
-            id: m.id,
-            planetId: audioLabEntry.id,
-            label: m.name,
-            shortTag: `05${String.fromCharCode(65 + mi)}`,
-            subtitle: "Studio stems & catalog search",
-            accent: m.color || "#00E5FF",
-            orbitRadius: m.orbitRadius,
-            radius: m.radiusScale,
-            angleOffset: (m.orbitAngle * Math.PI) / 180,
-            orbitSpeed: 0.22 - mi * 0.04,
-            inclination: mi % 2 === 0 ? 0.14 : -0.14,
-          })),
-        });
-      } else {
-        core.push({
-          id: "audio-lab",
-          universeId: DEFAULT_UNIVERSE_ID,
-          code: "05",
-          label: "AUDIO LAB",
-          subtitle: "30s studio catalog previews & acoustic phase-lock",
-          route: "/?planet=audio-lab",
-          importance: "secondary",
-          bodyClass: "earth-like",
-          styleMode: "hubble-vivid",
-          seed: 518291,
-          accent: "#00E5FF",
-          atmosphereColor: "#00E5FF",
-          atmosphereDensity: 0.92,
-          hasClouds: true,
-          hasRings: false,
-          orbitRadius: 17.6,
-          radius: 1.06,
-          initialAngle: (342 * Math.PI) / 180,
-          orbitSpeed: 0.015,
-          orbitTilt: -0.05,
-          axialTilt: (14.8 * Math.PI) / 180,
-          spriteUrl: getPlanetSpriteUrl("audio-lab", DEFAULT_UNIVERSE_ID),
-          moons: [
-            {
-              id: "studio-sync",
-              planetId: "audio-lab",
-              label: "Studio Sync",
-              shortTag: "05A",
-              subtitle: "Studio stems & catalog search",
-              accent: "#00E5FF",
-              orbitRadius: 2.3,
-              radius: 0.24,
-              angleOffset: (60 * Math.PI) / 180,
-              orbitSpeed: 0.22,
-              inclination: 0.14,
-            },
-            {
-              id: "deezer-vault",
-              planetId: "audio-lab",
-              label: "Deezer Vault",
-              shortTag: "05B",
-              subtitle: "Studio stems & catalog search",
-              accent: "#D9FF00",
-              orbitRadius: 3.1,
-              radius: 0.22,
-              angleOffset: (240 * Math.PI) / 180,
-              orbitSpeed: 0.18,
-              inclination: -0.14,
-            },
-          ],
-        });
-      }
-      return core;
-    }
-    if (activeUniverseEntry) {
-      return buildUniversePlanetDescriptors(activeUniverseEntry);
-    }
-    return [];
-  }, [activeUniverseId, activeUniverseEntry]);
-
-  const isCoreWorkspacePlanet =
-    activeUniverseId === DEFAULT_UNIVERSE_ID &&
-    (activePlanet === "capture" ||
-      activePlanet === "cinema" ||
-      activePlanet === "war-room" ||
-      activePlanet === "feed");
-
-  const activePlanetCfg =
-    isCoreWorkspacePlanet && activePlanet
-      ? getPlanetConfig(activePlanet as PlanetId)
-      : null;
+  const activePlanetCfg = activePlanet ? getPlanetConfig(activePlanet) : null;
   const activeMoonCfg =
-    activePlanetCfg && activeMoon
-      ? getMoonConfig(activePlanetCfg.id, activeMoon as MoonId)
+    activePlanet && activeMoon
+      ? getMoonConfig(activePlanet, activeMoon)
       : null;
-
-  const activeDynamicPlanet = useMemo(
-    () =>
-      activePlanet
-        ? activeUniversePlanets.find((p) => p.id === activePlanet) ?? null
-        : null,
-    [activePlanet, activeUniversePlanets]
-  );
-
-  const activeManifestPlanet = useMemo(
-    () =>
-      activePlanet && activeUniverseEntry
-        ? activeUniverseEntry.planets.find((p) => p.id === activePlanet) ?? null
-        : null,
-    [activePlanet, activeUniverseEntry]
-  );
-
-  const activeDynamicMoon = useMemo(
-    () =>
-      activeDynamicPlanet && activeMoon
-        ? activeDynamicPlanet.moons.find((m) => m.id === activeMoon) ?? null
-        : null,
-    [activeDynamicPlanet, activeMoon]
-  );
 
   const detectedArtist =
     selectedCatalogTrack?.artist ?? activeSlot?.artist ?? "Coldplay";
@@ -1445,47 +1097,8 @@ export function EncoreCutSolarApp({
     selectedCatalogTrack?.album_cover_medium ?? activeSlot?.album_cover_medium;
 
   const isCaptureWorkspace =
-    isCoreWorkspacePlanet &&
-    (activeMoon === "sample-clips" || activeMoon === "upload-video");
-  const isFeedOpen =
-    activeUniverseId === DEFAULT_UNIVERSE_ID && activePlanet === "feed";
-  const showExplorerDrawer =
-    !isFeedOpen && Boolean(activeDynamicPlanet) && !isCoreWorkspacePlanet;
-  const hasRightDrawerOpen = Boolean(activeMoonCfg) || showExplorerDrawer;
-
-  const outboundConnections = useMemo(() => {
-    if (!manifest || !activeDynamicPlanet) return [];
-    return (manifest.connections ?? [])
-      .map((conn) => {
-        if (
-          conn.fromUniverse === activeUniverseId &&
-          conn.fromPlanet === activeDynamicPlanet.id
-        ) {
-          return {
-            id: conn.id,
-            label: conn.label,
-            color: conn.color,
-            targetUniverse: conn.toUniverse,
-            targetPlanet: conn.toPlanet,
-          };
-        }
-        if (
-          conn.bidirectional &&
-          conn.toUniverse === activeUniverseId &&
-          conn.toPlanet === activeDynamicPlanet.id
-        ) {
-          return {
-            id: conn.id,
-            label: conn.label,
-            color: conn.color,
-            targetUniverse: conn.fromUniverse,
-            targetPlanet: conn.fromPlanet,
-          };
-        }
-        return null;
-      })
-      .filter((x): x is NonNullable<typeof x> => Boolean(x));
-  }, [manifest, activeUniverseId, activeDynamicPlanet]);
+    activeMoon === "sample-clips" || activeMoon === "upload-video";
+  const isFeedOpen = activePlanet === "feed";
 
   const adapterPills = useMemo(
     () =>
@@ -1509,17 +1122,8 @@ export function EncoreCutSolarApp({
 
   return (
     <div className="relative h-[100dvh] w-full overflow-hidden bg-[#05060B] text-[#F7F7F2]">
-      {/* STATIC MULTI-LOD 3D SOLAR SYSTEM NAVIGATION */}
+      {/* CINEMA-GRADE 3D SOLAR SYSTEM NAVIGATION */}
       <SolarSystemNav
-        universeId={activeUniverseId}
-        universeName={
-          activeUniverseId === DEFAULT_UNIVERSE_ID
-            ? "ENCORECUT CORE"
-            : activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()
-        }
-        starColor={activeUniverseEntry?.starColor ?? "#FFF4D6"}
-        planets={activeUniversePlanets}
-        manifestUniverse={activeUniverseEntry}
         activePlanet={activePlanet}
         activeMoon={activeMoon}
         onSelectPlanet={handleSelectPlanet}
@@ -1528,61 +1132,36 @@ export function EncoreCutSolarApp({
         audioElement={liveAudioEl}
         audioActive={liveAudioPlaying}
         externalAudioEnergyRef={labAudioEnergyRef}
-        planetBadges={
-          activeUniverseId === DEFAULT_UNIVERSE_ID ? planetBadges : undefined
-        }
-        moonBadges={
-          activeUniverseId === DEFAULT_UNIVERSE_ID ? moonBadges : undefined
-        }
-        paused={isFeedOpen || mapOpen}
-        isWarping={isWarping}
-        engineRef={solarEngineRef}
-        qualityPreference={qualityPreference}
-        onEffectiveTierChange={handleEffectiveTierChange}
+        planetBadges={planetBadges}
+        moonBadges={moonBadges}
+        paused={isFeedOpen}
       />
 
       {/* BORDERLESS TOP-LEFT NAVIGATION & ALWAYS-VISIBLE ← BACK CONTROL */}
       {!isFeedOpen && (
-      <header className="pointer-events-none fixed top-3.5 right-3 left-3 z-40 flex items-start justify-between gap-2 sm:top-5 sm:right-5 sm:left-5 sm:gap-4">
+      <header className="pointer-events-none fixed top-5 right-5 left-5 z-40 flex items-start justify-between gap-4">
         <nav
           aria-label="Solar System Navigation"
           className="pointer-events-auto flex flex-col items-start gap-1.5"
         >
-          {!activeDynamicPlanet ? (
-            /* Clean borderless editorial wordmark + clickable current universe badge */
-            <div className="flex flex-col items-start gap-1">
-              <div className="flex items-center gap-2 sm:gap-2.5">
-                <span className="h-2 w-2 shrink-0 rounded-full bg-[#D9FF00] shadow-[0_0_12px_#D9FF00]" />
-                <span className="text-xs font-bold tracking-[0.22em] uppercase text-[#F7F7F2] sm:text-sm sm:tracking-[0.28em]">
+          {!activePlanetCfg ? (
+            /* Clean borderless editorial wordmark & 1-line tagline in Solar System view */
+            <div className="flex flex-col items-start gap-0.5">
+              <div className="flex items-center gap-2.5">
+                <span className="h-2 w-2 rounded-full bg-[#D9FF00] shadow-[0_0_12px_#D9FF00]" />
+                <span className="text-sm font-bold tracking-[0.28em] uppercase text-[#F7F7F2]">
                   ENCORECUT
                 </span>
-                <button
-                  type="button"
-                  data-universe-badge="true"
-                  onClick={() => {
-                    setMapInitialTab("multiverse");
-                    setMapOpen(true);
-                  }}
-                  title="Switch universe in Multiverse Map"
-                  className="hidden items-center gap-1 rounded-full border border-[#00E5FF]/35 bg-[#00E5FF]/10 px-2 py-0.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] transition-colors hover:border-[#00E5FF] hover:bg-[#00E5FF]/20 cursor-pointer sm:inline-flex"
-                >
-                  <Globe2 className="h-2.5 w-2.5" />
-                  <span>
-                    {activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()}
-                  </span>
-                </button>
               </div>
               <p
-                className="max-w-[132px] pl-4 text-[10px] font-medium leading-snug text-[#D1D5DB]/85 sm:max-w-none sm:pl-4.5 sm:text-xs"
+                className="max-w-[260px] pl-4.5 text-[11px] font-medium leading-snug text-[#D1D5DB]/85 sm:max-w-none sm:text-xs"
                 style={{ textShadow: "0 2px 12px rgba(0,0,0,0.95)" }}
               >
-                {activeUniverseId === DEFAULT_UNIVERSE_ID
-                  ? "Turn concert phone clips into studio-mastered vertical reels"
-                  : activeUniverseEntry?.subtitle ?? "Multiverse showcase sector"}
+                Turn concert phone clips into studio-mastered vertical reels
               </p>
             </div>
           ) : (
-            /* Tactile, unmistakable ← BACK button whenever zoomed into ANY Planet or Moon */
+            /* Tactile, unmistakable ← BACK button whenever zoomed into a Planet or Moon */
             <>
               <button
                 type="button"
@@ -1592,17 +1171,9 @@ export function EncoreCutSolarApp({
                 style={{ textShadow: "0 2px 14px rgba(0,0,0,0.9)" }}
               >
                 <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-1" />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={activeDynamicPlanet.spriteUrl}
-                  alt=""
-                  width={20}
-                  height={20}
-                  className="h-5 w-5 shrink-0 object-contain"
-                />
                 <span>
-                  {activeDynamicMoon
-                    ? `BACK TO ${activeDynamicPlanet.label}`
+                  {activeMoonCfg
+                    ? `BACK TO ${activePlanetCfg.label}`
                     : "BACK TO SOLAR SYSTEM"}
                 </span>
               </button>
@@ -1621,34 +1192,21 @@ export function EncoreCutSolarApp({
                   data-back-to-system="true"
                   className="hover:text-[#D9FF00] cursor-pointer"
                 >
-                  {activeUniverseEntry?.name ?? "SYSTEM"}
+                  SYSTEM
                 </button>
                 <span className="text-white/25">/</span>
                 <button
                   type="button"
-                  onClick={() => {
-                    setActiveMoon(null);
-                    syncUniverseUrl(activeUniverseId, activeDynamicPlanet.id, null);
-                  }}
-                  style={{ color: activeDynamicPlanet.accent }}
-                  className="inline-flex items-center gap-1.5 hover:underline cursor-pointer"
+                  onClick={() => setActiveMoon(null)}
+                  style={{ color: activePlanetCfg.accent }}
+                  className="hover:underline cursor-pointer"
                 >
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={activeDynamicPlanet.spriteUrl}
-                    alt=""
-                    width={14}
-                    height={14}
-                    className="h-3.5 w-3.5 shrink-0 object-contain"
-                  />
-                  <span>{activeDynamicPlanet.label}</span>
+                  {activePlanetCfg.label}
                 </button>
-                {activeDynamicMoon && (
+                {activeMoonCfg && (
                   <>
                     <span className="text-white/25">/</span>
-                    <span className="text-[#F7F7F2]">
-                      {activeDynamicMoon.label}
-                    </span>
+                    <span className="text-[#F7F7F2]">{activeMoonCfg.label}</span>
                   </>
                 )}
               </div>
@@ -1656,79 +1214,11 @@ export function EncoreCutSolarApp({
           )}
         </nav>
 
-        {/* Top-right MAP (M) trigger, Quality Tier Toggle, live signal, Pipeline Telemetry & Stage QR */}
-        {!hasRightDrawerOpen && (
-          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
-            {/* Crisp minimal MAP (M) trigger */}
-            <button
-              type="button"
-              data-map-trigger="true"
-              onClick={() => {
-                setMapInitialTab("system");
-                setMapOpen(true);
-              }}
-              title="Open 2D System & Multiverse Map (M)"
-              className="glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] transition-colors hover:border-[#00E5FF] hover:text-[#00E5FF] cursor-pointer sm:h-auto sm:px-3 sm:py-1.5 sm:text-[10px]"
-            >
-              <Compass className="h-3.5 w-3.5 text-[#00E5FF]" />
-              <span>MAP</span>
-              <kbd className="hidden rounded border border-white/20 bg-white/[0.06] px-1 py-0.2 text-[8px] text-[#9CA3AF] sm:inline">
-                M
-              </kbd>
-            </button>
-
-            {/* Minimal Quality Tier Toggle (AUTO | HIGH | MEDIUM | LOW | 2D) */}
-            <div
-              role="group"
-              aria-label="3D Render Quality"
-              data-quality-toggle="true"
-              title={
-                qualityPreference === "auto"
-                  ? `Auto quality (active: ${effectiveLodTier.toUpperCase()}${autoSteppedDown ? " · lag guard" : ""})`
-                  : qualityPreference === "2d"
-                    ? "Zero-WebGL 2D sprite mode"
-                    : `Quality locked to ${qualityPreference.toUpperCase()}`
-              }
-              className="glass-pill inline-flex shrink-0 items-center rounded-full p-0.5 font-mono-tech text-[8px] font-bold tracking-[0.04em] uppercase sm:text-[9px] sm:tracking-[0.12em]"
-            >
-              {(["auto", "high", "medium", "low", "2d"] as const).map((tier) => {
-                const isSelected = qualityPreference === tier;
-                const shortLabel =
-                  tier === "medium"
-                    ? "MED"
-                    : tier === "auto"
-                      ? "A"
-                      : tier === "high"
-                        ? "HI"
-                        : tier === "low"
-                          ? "LO"
-                          : "2D";
-                const fullLabel =
-                  tier === "auto" && isSelected
-                    ? `AUTO·${effectiveLodTier === "medium" ? "MED" : effectiveLodTier.toUpperCase()}`
-                    : tier.toUpperCase();
-                return (
-                  <button
-                    key={tier}
-                    type="button"
-                    aria-pressed={isSelected}
-                    data-quality-option={tier}
-                    onClick={() => handleQualityChange(tier)}
-                    className={`rounded-full px-1.5 py-1 transition-colors cursor-pointer sm:px-2 ${
-                      isSelected
-                        ? "bg-[#D9FF00] text-[#07070A]"
-                        : "text-[#9CA3AF] hover:text-[#F7F7F2]"
-                    }`}
-                  >
-                    <span className="sm:hidden">{shortLabel}</span>
-                    <span className="hidden sm:inline">{fullLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-
+        {/* Top-right live signal, Pipeline Telemetry Inspector & Stage QR */}
+        {!activeMoonCfg && (
+          <div className="pointer-events-auto flex items-center gap-3 sm:gap-4">
             <span
-              className="hidden items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF] lg:inline-flex"
+              className="hidden items-center gap-1.5 font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF] sm:inline-flex"
               title={`Realtime: ${systemStatus.realtime_mode}`}
             >
               <span
@@ -1745,8 +1235,8 @@ export function EncoreCutSolarApp({
                   : "SYNC"}
             </span>
 
-            <details className="group relative hidden shrink-0 sm:block">
-              <summary className="glass-pill inline-flex list-none items-center gap-1 rounded-full px-2 py-1 font-mono-tech text-[10px] font-semibold tracking-[0.14em] uppercase text-[#9CA3AF] hover:text-[#F7F7F2] cursor-pointer sm:gap-1.5 sm:px-2.5">
+            <details className="group relative">
+              <summary className="glass-pill inline-flex list-none items-center gap-1.5 rounded-full px-2.5 py-1 font-mono-tech text-[10px] font-semibold tracking-[0.14em] uppercase text-[#9CA3AF] hover:text-[#F7F7F2] cursor-pointer">
                 <SlidersHorizontal className="h-3 w-3 text-[#00E5FF]" />
                 <span className="hidden sm:inline">Pipeline</span>
                 <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
@@ -1784,10 +1274,10 @@ export function EncoreCutSolarApp({
             <button
               type="button"
               onClick={() => setQrOpen(true)}
-              className="glass-pill inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer sm:h-auto sm:w-auto sm:border-0 sm:bg-transparent sm:px-0 sm:shadow-none"
+              className="inline-flex min-h-[44px] min-w-[44px] -mr-2.5 -mt-2.5 items-center justify-center gap-1.5 rounded-full font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer sm:mr-0 sm:mt-0 sm:min-h-0 sm:min-w-0 sm:rounded-none"
               aria-label="Open Stage QR Code"
             >
-              <QrCode className="h-3.5 w-3.5" />
+              <QrCode className="h-4 w-4 sm:h-3.5 sm:w-3.5" />
               <span className="hidden sm:inline">QR</span>
             </button>
           </div>
@@ -1803,73 +1293,41 @@ export function EncoreCutSolarApp({
               className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase text-[#D9FF00]"
               style={{ textShadow: "0 2px 14px rgba(0,0,0,0.95)" }}
             >
-              {activeUniverseId === DEFAULT_UNIVERSE_ID
-                ? timetable.event_series.name
-                : `${activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()} · ${activeUniverseEntry?.role.toUpperCase() ?? "SECTOR"}`}
+              {timetable.event_series.name}
             </div>
             <p
               className="text-xs font-medium text-[#F7F7F2]/88 sm:text-sm"
               style={{ textShadow: "0 2px 16px rgba(0,0,0,0.95)" }}
             >
-              {activeUniverseId === DEFAULT_UNIVERSE_ID
-                ? "Turn noisy concert phone clips into studio-synced 9:16 reels — zero app install."
-                : activeUniverseEntry?.subtitle ??
-                  "Explore procedural planetary worlds & jump across connected universes."}
+              Turn noisy concert phone clips into studio-synced 9:16 reels — zero app install.
             </p>
           </div>
           <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5">
-            {activeUniverseId === DEFAULT_UNIVERSE_ID ? (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleSelectMoon("capture", "sample-clips")}
-                  className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
-                >
-                  <span>Start Studio</span>
-                  <ArrowRight className="h-3.5 w-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleSelectMoon("war-room", "live-clips")}
-                  className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] hover:border-[#FF4D1C]/70 hover:text-[#FF4D1C] transition-colors cursor-pointer"
-                >
-                  <span>War Room ({activeJobs.length})</span>
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleWarpToUniverse(DEFAULT_UNIVERSE_ID, null)}
-                  data-return-core="true"
-                  className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Return to Encore Core</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMapInitialTab("multiverse");
-                    setMapOpen(true);
-                  }}
-                  className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#00E5FF] hover:border-[#00E5FF] transition-colors cursor-pointer"
-                >
-                  <Globe2 className="h-3.5 w-3.5" />
-                  <span>Multiverse Map</span>
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              onClick={() => handleSelectMoon("capture", "sample-clips")}
+              className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
+            >
+              <span>Start Studio</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => handleSelectMoon("war-room", "live-clips")}
+              className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] hover:border-[#FF4D1C]/70 hover:text-[#FF4D1C] transition-colors cursor-pointer"
+            >
+              <span>War Room ({activeJobs.length})</span>
+            </button>
           </div>
           <span
             className="font-mono-tech text-[9px] tracking-[0.22em] uppercase text-[#9CA3AF]/75 sm:tracking-[0.26em]"
             style={{ textShadow: "0 2px 12px rgba(0,0,0,0.9)" }}
           >
             <span className="sm:hidden">
-              TAP A PLANET · PRESS MAP FOR 2D JUMP
+              TAP A PLANET · DRAG TO ROTATE · PINCH TO ZOOM
             </span>
             <span className="hidden sm:inline">
-              SELECT A PLANET TO ENTER ORBIT · PRESS M FOR STAR-CHART · DRAG TO ROTATE
+              SELECT A PLANET TO ENTER ORBIT · DRAG TO ROTATE · SCROLL TO ZOOM
             </span>
           </span>
         </div>
@@ -1898,73 +1356,27 @@ export function EncoreCutSolarApp({
         </div>
       )}
 
-      {/* ALWAYS-ACCESSIBLE 1-CLICK PIPELINE / UNIVERSE STEPPER */}
+      {/* ALWAYS-ACCESSIBLE 1-CLICK PIPELINE STEPPER (NEVER CHASE MOVING 3D ORBS ON STAGE) */}
       {!isFeedOpen && (
       <nav
         aria-label="Quick Pipeline Stepper"
         className={`pointer-events-auto fixed bottom-4 z-25 transition-all ${
-          hasRightDrawerOpen
+          activeMoonCfg
             ? "hidden md:flex md:left-5"
             : "right-0 left-0 flex justify-center px-3"
         }`}
       >
-        <div className="liquid-nav inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1">
-          {(activeUniverseId === DEFAULT_UNIVERSE_ID
-            ? [
-                ...SOLAR_PLANETS.map((p) => ({
-                  id: p.id as string,
-                  code: p.code,
-                  label: p.label,
-                  shortMobile:
-                    p.id === "capture"
-                      ? "Studio"
-                      : p.id === "cinema"
-                        ? "Cinema"
-                        : p.id === "feed"
-                          ? "Pulse"
-                          : "War",
-                  desktopLabel:
-                    p.id === "capture"
-                      ? "Capture & Sound"
-                      : p.id === "cinema"
-                        ? "Cinema"
-                        : p.id === "feed"
-                          ? "Pulse Feed"
-                          : "War Room",
-                  accent: p.accent,
-                  spriteUrl: getPlanetSpriteUrl(p.id, DEFAULT_UNIVERSE_ID),
-                  defaultMoon: p.moons[0]?.id as string | undefined,
-                })),
-                {
-                  id: "audio-lab",
-                  code: "05",
-                  label: "AUDIO LAB",
-                  shortMobile: "Audio",
-                  desktopLabel: "Audio Lab",
-                  accent: "#00E5FF",
-                  spriteUrl: getPlanetSpriteUrl("audio-lab", DEFAULT_UNIVERSE_ID),
-                  defaultMoon: undefined,
-                },
-              ]
-            : activeUniversePlanets.map((p) => ({
-                id: p.id,
-                code: p.code,
-                label: p.label,
-                shortMobile: p.label.split(" ")[0],
-                desktopLabel: p.label,
-                accent: p.accent,
-                spriteUrl: p.spriteUrl,
-                defaultMoon: undefined,
-              }))
-          ).map((planet) => {
+        <div className="liquid-nav inline-flex items-center gap-1 rounded-full p-1">
+          {SOLAR_PLANETS.map((planet) => {
             const isCurrent = activePlanet === planet.id;
+            const defaultMoon = planet.moons[0]?.id;
             return (
               <button
                 key={planet.id}
                 type="button"
                 onClick={() => {
-                  if (planet.defaultMoon) {
-                    handleSelectMoon(planet.id, planet.defaultMoon);
+                  if (defaultMoon) {
+                    handleSelectMoon(planet.id, defaultMoon);
                   } else {
                     handleSelectPlanet(planet.id);
                   }
@@ -1977,28 +1389,35 @@ export function EncoreCutSolarApp({
                     ? { backgroundColor: planet.accent, color: "#07070A" }
                     : undefined
                 }
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1.5 font-mono-tech text-[9px] font-bold tracking-[0.08em] uppercase transition-all cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[10px] sm:tracking-[0.12em] ${
+                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1.5 font-mono-tech text-[9px] font-bold tracking-[0.08em] uppercase transition-all cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[10px] sm:tracking-[0.12em] ${
                   isCurrent
                     ? ""
                     : "text-[#9CA3AF] hover:bg-white/[0.06] hover:text-[#F7F7F2]"
                 }`}
               >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={planet.spriteUrl}
-                  alt=""
-                  width={18}
-                  height={18}
-                  className="h-4 w-4 shrink-0 object-contain sm:h-[18px] sm:w-[18px]"
-                />
                 <span
-                  className="hidden sm:inline"
                   style={{ color: isCurrent ? "#07070A" : planet.accent }}
                 >
                   {planet.code}
                 </span>
-                <span className="sm:hidden">{planet.shortMobile}</span>
-                <span className="hidden sm:inline">{planet.desktopLabel}</span>
+                <span className="sm:hidden">
+                  {planet.id === "capture"
+                    ? "Studio"
+                    : planet.id === "cinema"
+                      ? "Cinema"
+                      : planet.id === "feed"
+                        ? "Pulse"
+                        : "War Room"}
+                </span>
+                <span className="hidden sm:inline">
+                  {planet.id === "capture"
+                    ? "Capture & Sound"
+                    : planet.id === "cinema"
+                      ? "Cinema"
+                      : planet.id === "feed"
+                        ? "Pulse Feed"
+                        : "War Room"}
+                </span>
               </button>
             );
           })}
@@ -2028,28 +1447,13 @@ export function EncoreCutSolarApp({
           data-moon-workspace={activeMoonCfg.id}
           className="pointer-events-auto fixed right-0 bottom-0 left-0 z-30 flex max-h-[62dvh] flex-col overflow-hidden border-t border-white/12 bg-[#06070C]/88 backdrop-blur-2xl md:top-0 md:right-0 md:bottom-0 md:left-auto md:max-h-none md:w-[min(500px,45vw)] md:border-t-0 md:border-l"
         >
-          {/* Edge-Docked Workspace Header with Pre-Baked 2D Planet Sprite & Hairline Moon Tabs */}
+          {/* Edge-Docked Workspace Header with Clean Hairline Moon Tabs */}
           <div className="border-b border-white/10 px-6 pt-5 pb-4">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={getPlanetSpriteUrl(activePlanetCfg.id)}
-                  alt={activePlanetCfg.label}
-                  width={32}
-                  height={32}
-                  className="h-8 w-8 shrink-0 object-contain"
-                />
-                <div>
-                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.22em] uppercase">
-                    <span style={{ color: activePlanetCfg.accent }}>
-                      {activePlanetCfg.code} {activePlanetCfg.label}
-                    </span>
-                  </div>
-                  <h2 className="mt-0.5 text-xl font-bold leading-tight tracking-tight uppercase text-[#F7F7F2]">
-                    {activeMoonCfg.label}
-                  </h2>
-                </div>
+              <div className="font-mono-tech text-[10px] font-bold tracking-[0.22em] uppercase">
+                <span style={{ color: activePlanetCfg.accent }}>
+                  {activePlanetCfg.code} {activePlanetCfg.label}
+                </span>
               </div>
               <button
                 type="button"
@@ -2061,6 +1465,10 @@ export function EncoreCutSolarApp({
                 <span>QR</span>
               </button>
             </div>
+
+            <h2 className="mt-1 text-xl font-bold tracking-tight uppercase text-[#F7F7F2]">
+              {activeMoonCfg.label}
+            </h2>
 
             {/* Clean Borderless Underlined Sibling Moon Switcher */}
             <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5">
@@ -3128,216 +2536,7 @@ export function EncoreCutSolarApp({
         </aside>
       )}
 
-      {/* SIDE-DOCKED SHOWCASE / PLANET EXPLORER DRAWER (ZERO DEAD CLICKS ACROSS ALL UNIVERSES) */}
-      {showExplorerDrawer && activeDynamicPlanet && (
-        <aside
-          data-explorer-drawer={activeDynamicPlanet.id}
-          className="pointer-events-auto fixed right-0 bottom-0 left-0 z-30 flex max-h-[58dvh] flex-col overflow-hidden border-t border-white/12 bg-[#06070C]/90 backdrop-blur-2xl md:top-0 md:right-0 md:bottom-0 md:left-auto md:max-h-none md:w-[min(460px,42vw)] md:border-t-0 md:border-l"
-        >
-          <div className="border-b border-white/10 px-6 pt-5 pb-4">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={activeDynamicPlanet.spriteUrl}
-                  alt={activeDynamicPlanet.label}
-                  width={44}
-                  height={44}
-                  className="h-11 w-11 shrink-0 object-contain"
-                />
-                <div>
-                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase">
-                    <span
-                      style={{
-                        color: importanceAccentColor(
-                          activeDynamicPlanet.importance
-                        ),
-                      }}
-                    >
-                      {activeUniverseEntry?.name ?? activeUniverseId} ·{" "}
-                      {activeDynamicPlanet.code}
-                    </span>
-                  </div>
-                  <h2 className="mt-0.5 text-xl font-bold leading-tight tracking-tight uppercase text-[#F7F7F2]">
-                    {activeDynamicPlanet.label}
-                  </h2>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setMapInitialTab("system");
-                  setMapOpen(true);
-                }}
-                className="glass-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 font-mono-tech text-[9px] font-bold uppercase text-[#00E5FF] hover:border-[#00E5FF] cursor-pointer"
-              >
-                <Compass className="h-3 w-3" />
-                <span>MAP</span>
-              </button>
-            </div>
-            <p className="mt-2 text-xs leading-relaxed text-[#9CA3AF]">
-              {activeManifestPlanet
-                ? getPlanetSummary(activeManifestPlanet)
-                : activeDynamicPlanet.subtitle}
-            </p>
-          </div>
-
-          <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
-            {/* Physical Telemetry Grid */}
-            <div className="grid grid-cols-2 gap-2.5">
-              <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
-                <div className="font-mono-tech text-[9px] tracking-[0.16em] uppercase text-[#9CA3AF]">
-                  BODY CLASS
-                </div>
-                <div className="mt-1 font-mono-tech text-xs font-bold uppercase text-[#F7F7F2]">
-                  {activeDynamicPlanet.bodyClass}
-                </div>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
-                <div className="font-mono-tech text-[9px] tracking-[0.16em] uppercase text-[#9CA3AF]">
-                  STYLE MODE
-                </div>
-                <div className="mt-1 font-mono-tech text-xs font-bold uppercase text-[#00E5FF]">
-                  {activeDynamicPlanet.styleMode}
-                </div>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
-                <div className="font-mono-tech text-[9px] tracking-[0.16em] uppercase text-[#9CA3AF]">
-                  ORBIT · TILT
-                </div>
-                <div className="mt-1 font-mono-tech text-xs font-bold uppercase text-[#F7F7F2]">
-                  {activeDynamicPlanet.orbitRadius.toFixed(1)} AU ·{" "}
-                  {(activeManifestPlanet?.axialTilt ?? 18).toFixed(1)}°
-                </div>
-              </div>
-              <div className="rounded-xl border border-white/10 bg-white/[0.025] p-3">
-                <div className="font-mono-tech text-[9px] tracking-[0.16em] uppercase text-[#9CA3AF]">
-                  SURFACE LAYERS
-                </div>
-                <div className="mt-1 font-mono-tech text-xs font-bold uppercase text-[#D9FF00]">
-                  {activeDynamicPlanet.hasRings
-                    ? "PBR + RINGS"
-                    : activeDynamicPlanet.hasClouds
-                      ? "PBR + CLOUDS"
-                      : "PBR + CRATERS"}
-                </div>
-              </div>
-            </div>
-
-            {/* Orbiting Moons Selector */}
-            {activeDynamicPlanet.moons.length > 0 && (
-              <div className="space-y-2 border-t border-white/10 pt-4">
-                <div className="font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#9CA3AF]">
-                  ORBITING MOONS ({activeDynamicPlanet.moons.length})
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {activeDynamicPlanet.moons.map((m) => {
-                    const isFocused = activeMoon === m.id;
-                    return (
-                      <button
-                        key={m.id}
-                        type="button"
-                        onClick={() =>
-                          handleSelectMoon(activeDynamicPlanet.id, m.id)
-                        }
-                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 font-mono-tech text-[10px] font-bold uppercase transition-colors cursor-pointer ${
-                          isFocused
-                            ? "border-[#D9FF00] bg-[#D9FF00] text-[#07070A]"
-                            : "border-white/15 bg-white/[0.03] text-[#F7F7F2] hover:border-[#00E5FF] hover:text-[#00E5FF]"
-                        }`}
-                      >
-                        <Orbit className="h-3 w-3" />
-                        <span>{m.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-            )}
-
-            {/* Direct EncoreCut Action (for Audio Lab in encore-core) */}
-            {activeDynamicPlanet.id === "audio-lab" && (
-              <div className="border-t border-white/10 pt-4">
-                <button
-                  type="button"
-                  onClick={() => handleSelectMoon("capture", "sample-clips")}
-                  className="liquid-cta flex w-full items-center justify-center gap-2 rounded-full py-3 text-xs font-bold tracking-[0.16em] uppercase cursor-pointer"
-                >
-                  <Music className="h-4 w-4" />
-                  <span>Open Studio Audio Sync</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </div>
-            )}
-
-            {/* Outbound Warp Corridors */}
-            {outboundConnections.length > 0 && (
-              <div className="space-y-2 border-t border-white/10 pt-4">
-                <div className="font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#00E5FF]">
-                  WARP GATE CORRIDORS
-                </div>
-                {outboundConnections.map((conn) => (
-                  <button
-                    key={conn.id}
-                    type="button"
-                    onClick={() =>
-                      handleWarpToUniverse(conn.targetUniverse, conn.targetPlanet)
-                    }
-                    className="flex w-full items-center justify-between gap-2 rounded-xl border border-[#00E5FF]/35 bg-[#00E5FF]/[0.08] px-4 py-3 text-left transition-colors hover:border-[#00E5FF] hover:bg-[#00E5FF]/15 cursor-pointer"
-                  >
-                    <div>
-                      <div className="font-mono-tech text-[10px] font-bold tracking-[0.14em] uppercase text-[#00E5FF]">
-                        {conn.label}
-                      </div>
-                      <div className="mt-0.5 text-xs font-semibold text-[#F7F7F2]">
-                        Jump to {conn.targetUniverse.toUpperCase()} /{" "}
-                        {conn.targetPlanet.toUpperCase()}
-                      </div>
-                    </div>
-                    <ArrowRight className="h-4 w-4 shrink-0 text-[#00E5FF]" />
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* Quick Return to Active Main App */}
-            {activeUniverseId !== DEFAULT_UNIVERSE_ID && (
-              <div className="border-t border-white/10 pt-4">
-                <button
-                  type="button"
-                  onClick={() => handleWarpToUniverse(DEFAULT_UNIVERSE_ID, null)}
-                  className="glass-pill flex w-full items-center justify-center gap-2 rounded-full py-2.5 font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#D9FF00] hover:border-[#D9FF00] cursor-pointer"
-                >
-                  <ArrowLeft className="h-3.5 w-3.5" />
-                  <span>Warp Back to Encore Core</span>
-                </button>
-              </div>
-            )}
-          </div>
-        </aside>
-      )}
-
       {/* MODALS & INSPECTOR */}
-      <UniverseMapModal
-        open={mapOpen}
-        initialTab={mapInitialTab}
-        manifest={manifest}
-        activeUniverseId={activeUniverseId}
-        activePlanetId={activePlanet}
-        activeMoonId={activeMoon}
-        onClose={() => setMapOpen(false)}
-        onSelectPlanet={(planetId) => handleSelectPlanet(planetId)}
-        onSelectMoon={(planetId, moonId) => handleSelectMoon(planetId, moonId)}
-        onWarpToUniverse={(uId, pId) => handleWarpToUniverse(uId, pId)}
-      />
-
-      <VisualTunerOverlay
-        open={tunerOpen}
-        onClose={() => setTunerOpen(false)}
-        engineRef={solarEngineRef}
-        planets={activeUniversePlanets}
-      />
-
       <StageQrModal
         open={qrOpen}
         stageQr={stageQr}
