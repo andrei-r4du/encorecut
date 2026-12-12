@@ -7,6 +7,7 @@ import { createRequire } from "node:module";
 import satori from "satori";
 import { Resvg } from "@resvg/resvg-js";
 import { renderAnimatedConcertSceneMp4 } from "../src/lib/pipeline/concert-motion-core.mjs";
+import { seedCommunitySocial } from "./seed-social.mjs";
 
 const require = createRequire(import.meta.url);
 const ROOT = process.cwd();
@@ -543,7 +544,14 @@ async function main() {
       path.join(RUNTIME_DIR, "jobs.json"),
     ];
     if (required.every((p) => fs.existsSync(p))) {
-      console.log("[EncoreCut Seed] Seeded demo media already present.");
+      const social = seedCommunitySocial({ ifNeeded: true });
+      if (social.seeded) {
+        console.log(
+          `[EncoreCut Seed] Seeded community social data (${social.usersCount} creators, ${social.postsCount} posts, ${social.commentsCount} comments).`
+        );
+      } else {
+        console.log("[EncoreCut Seed] Seeded demo media already present.");
+      }
       return;
     }
   }
@@ -620,7 +628,7 @@ async function main() {
         previewFilename: "the-motans.mp3",
         artist: slotMap.get("slot_the_motans_main").artist,
         track: slotMap.get("slot_the_motans_main").track_title,
-        stageBanner: "MAIN STAGE • BEACH, PLEASE!",
+        stageBanner: "MAIN STAGE • LIVE SET",
         sponsors: [
           { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
           { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
@@ -633,7 +641,7 @@ async function main() {
         previewFilename: "inna.mp3",
         artist: slotMap.get("slot_inna_arena").artist,
         track: slotMap.get("slot_inna_arena").track_title,
-        stageBanner: "NIBIRU ARENA • LIVE SET",
+        stageBanner: "ARENA STAGE • LIVE SET",
         sponsors: [
           { name: "eMAG", bg: "#005EB8", fg: "#FFFFFF" },
           { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
@@ -659,7 +667,7 @@ async function main() {
         previewFilename: "swae-lee.mp3",
         artist: slotMap.get("slot_swae_lee_main").artist,
         track: slotMap.get("slot_swae_lee_main").track_title,
-        stageBanner: "MAIN STAGE • BEACH, PLEASE!",
+        stageBanner: "MAIN STAGE • LIVE SET",
         sponsors: [
           { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
           { name: "eMAG", bg: "#005EB8", fg: "#FFFFFF" },
@@ -1250,9 +1258,11 @@ async function main() {
       fs.writeFileSync(path.join(RUNTIME_DIR, "supercuts.json"), "[]", "utf-8");
     }
 
+    const social = seedCommunitySocial({ ifNeeded: false });
+
     fs.writeFileSync(SEED_FLAG, new Date().toISOString(), "utf-8");
     console.log(
-      "[EncoreCut Seed] Complete: 4 real Deezer 30s studio MP3s, 4 artist concert captures, 4 9:16 reels, 6 War Room jobs."
+      `[EncoreCut Seed] Complete: 4 real Deezer 30s studio MP3s, 4 artist concert captures, 4 9:16 reels, 6 War Room jobs, ${social.usersCount} community creators, ${social.postsCount} social posts.`
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

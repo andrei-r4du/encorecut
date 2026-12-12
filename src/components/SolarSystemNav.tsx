@@ -25,6 +25,8 @@ export interface SolarSystemNavProps {
   externalAudioEnergyRef?: React.MutableRefObject<number>;
   planetBadges?: Partial<Record<PlanetId, string>>;
   moonBadges?: Partial<Record<MoonId, string>>;
+  /** Pause 3D WebGL draws while full-screen 2D overlays (like PULSE FEED) are open */
+  paused?: boolean;
 }
 
 interface AudioRig {
@@ -479,11 +481,17 @@ float sampleElevation(vec3 p) {
     float jet = sin(p.y * 8.5 + warp * 2.4);
     float swirl = fbm3(p * 3.2 + vec3(warp * 1.1));
     return jet * 0.42 + swirl * 0.24;
-  } else {
+  } else if (uStyle < 3.5) {
     // 3: Sculpted metallic titanium tectonic armor & deep ember rifts
     float plates = fbm3(p * 1.9);
     float canyon = ridged2(p * 2.9 + vec3(plates * 0.35));
     return plates * 0.46 + canyon * 0.54;
+  } else {
+    // 4: Pulse Feed — sculpted acoustic resonance bands & electric signal canyons
+    float flow = fbm3(p * 2.1 + vec3(uTime * 0.04, -uTime * 0.03, 0.0));
+    float harmonic = sin(p.y * 12.0 + flow * 2.8 - uTime * 1.6) * 0.28;
+    float crest = ridged2(p * 3.0 + vec3(flow * 0.55));
+    return flow * 0.36 + crest * 0.42 + harmonic;
   }
 }
 
@@ -514,7 +522,7 @@ void main() {
     vModelCol0 * tangentObjGrad.x +
     vModelCol1 * tangentObjGrad.y +
     vModelCol2 * tangentObjGrad.z;
-  float bumpAmp = (uStyle < 0.5) ? 0.16 : (uStyle < 1.5) ? 0.08 : (uStyle < 2.5) ? 0.05 : 0.18;
+  float bumpAmp = (uStyle < 0.5) ? 0.16 : (uStyle < 1.5) ? 0.08 : (uStyle < 2.5) ? 0.05 : (uStyle < 3.5) ? 0.18 : 0.14;
   vec3 B = normalize(N - worldGrad * bumpAmp);
 
   float rawDiff = dot(B, L);
@@ -576,7 +584,7 @@ void main() {
     metallic = 0.08;
     float eqRibbon = exp(-pow(p.y * 7.5 + sin(atan(p.z, p.x) * 4.0 + uTime * 1.1) * 0.22, 2.0));
     emissive = mix(uAccent, uSecondary, b1) * eqRibbon * (0.42 + uAudioEnergy * 0.75);
-  } else {
+  } else if (uStyle < 3.5) {
     // 03 WAR ROOM — Brushed titanium armor crust & warm HDR ember command canyons
     float canyon = ridgedFbm(p * 3.1 + vec3(fbm(p * 1.8) * 0.5));
     float emberVein = smoothstep(0.70, 0.87, canyon);
@@ -586,6 +594,32 @@ void main() {
     roughness = mix(0.24, 0.52, emberVein);
     metallic = 0.78;
     emissive = mix(uAccent, vec3(1.3, 0.85, 0.3), emberVein) * pow(emberVein, 2.1) * (0.95 + uAudioEnergy * 0.35);
+  } else {
+    // 04 PULSE FEED — Obsidian broadcast core with electric-cyan (#00E5FF) & acid-volt (#D9FF00) kinetic pulse bands
+    float swirl = fbm3(p * 2.4 + vec3(uTime * 0.055, -uTime * 0.04, uTime * 0.03));
+    float ridge = ridged2(p * 3.4 + vec3(swirl * 0.78));
+    float lon = atan(p.z, p.x);
+
+    // Dual-layer kinetic bands: smooth electric-cyan helical streams + razor-sharp acid-volt beat pulses
+    float cyanWave = 0.5 + 0.5 * cos(p.y * 9.5 - lon * 2.0 + uTime * 1.35 + swirl * 2.1);
+    float cyanStream = smoothstep(0.46, 0.86, cyanWave);
+    float voltWave = clamp(0.5 + 0.5 * sin(p.y * 15.0 + swirl * 3.1 - uTime * 2.35), 0.0001, 1.0);
+    float voltPulse = pow(voltWave, 4.5) * smoothstep(0.28, 0.84, ridge);
+    float eqBroadcast = exp(-pow(p.y * 6.8 + sin(lon * 3.0 - uTime * 1.6) * 0.24, 2.0));
+
+    vec3 deepObsidian = vec3(0.025, 0.038, 0.072);
+    vec3 electricSlate = vec3(0.055, 0.22, 0.34);
+    vec3 brightCyan = vec3(0.04, 0.84, 0.99);
+
+    albedo = mix(deepObsidian, electricSlate, smoothstep(-0.22, 0.52, h0));
+    albedo = mix(albedo, brightCyan, cyanStream * 0.58 + eqBroadcast * 0.22);
+    roughness = mix(0.15, 0.54, 1.0 - cyanStream);
+    metallic = 0.48;
+
+    float audioBoost = 0.9 + uAudioEnergy * 0.75 + uHover * 0.35;
+    vec3 cyanGlow = uAccent * (cyanStream * 0.34 + eqBroadcast * 0.68);
+    vec3 voltGlow = mix(uSecondary, vec3(1.18, 1.32, 0.42), voltPulse) * (voltPulse * 1.35 + eqBroadcast * pow(voltWave, 2.5) * 0.45);
+    emissive = (cyanGlow + voltGlow) * audioBoost;
   }
 
   // Physically motivated Blinn-Phong + Environment Reflection + Rayleigh Terminator Scatter
@@ -597,7 +631,13 @@ void main() {
   vec3 diffuse = albedo * starCol * (0.065 + diff * 0.96);
   vec3 specular = mix(starCol, albedo, metallic * 0.5) * pow(ndoth, specPower) * specStrength * smoothstep(-0.02, 0.18, rawDiff);
   vec3 terminatorTint = uAccent * terminator * 0.16;
-  vec3 rimScatter = uAccent * fresnel * (0.58 + uHover * 0.55 + uAudioEnergy * 0.25) * (0.32 + 0.68 * diff);
+  vec3 rimColor = (uStyle >= 3.5)
+    ? mix(uAccent, uSecondary, 0.32 + 0.32 * sin(p.y * 5.0 - uTime * 1.7))
+    : uAccent;
+  float rimEnergy = (uStyle >= 3.5)
+    ? (0.82 + uHover * 0.65 + uAudioEnergy * 0.38)
+    : (0.58 + uHover * 0.55 + uAudioEnergy * 0.25);
+  vec3 rimScatter = rimColor * fresnel * rimEnergy * (0.38 + 0.62 * diff);
 
   vec3 col = diffuse + specular + envRefl + terminatorTint + emissive + rimScatter;
   gl_FragColor = vec4(col, 1.0);
@@ -786,6 +826,8 @@ function styleIndex(style: PlanetShaderStyle): number {
       return 2;
     case "metallic_ember":
       return 3;
+    case "pulse_feed":
+      return 4;
   }
 }
 
@@ -823,6 +865,7 @@ export function SolarSystemNav({
   externalAudioEnergyRef,
   planetBadges,
   moonBadges,
+  paused = false,
 }: SolarSystemNavProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const [engineMode, setEngineMode] = useState<"webgl" | "canvas2d">("webgl");
@@ -845,6 +888,7 @@ export function SolarSystemNav({
     audioElement,
     audioActive,
     externalAudioEnergyRef,
+    paused,
   });
 
   useEffect(() => {
@@ -857,6 +901,7 @@ export function SolarSystemNav({
       audioElement,
       audioActive,
       externalAudioEnergyRef,
+      paused,
     };
   }, [
     activePlanet,
@@ -867,6 +912,7 @@ export function SolarSystemNav({
     audioElement,
     audioActive,
     externalAudioEnergyRef,
+    paused,
   ]);
 
   useEffect(() => {
@@ -974,7 +1020,7 @@ export function SolarSystemNav({
       0.1,
       320
     );
-    camera.position.set(0, 17, initialAspect < 0.75 ? 64 : 36);
+    camera.position.set(0, 18.5, initialAspect < 0.75 ? 68 : 37.5);
 
     // Procedural HDR environment map via PMREMGenerator
     const envRT = createProceduralSpaceEnvMap(renderer);
@@ -1309,7 +1355,9 @@ export function SolarSystemNav({
               ? 0.42
               : cfg.shaderStyle === "ringed_soundwave"
                 ? 0.26
-                : 0.18,
+                : cfg.shaderStyle === "pulse_feed"
+                  ? 0.22
+                  : 0.18,
         },
       };
       const cloudMat = new THREE.ShaderMaterial({
@@ -1489,6 +1537,20 @@ export function SolarSystemNav({
         atmosUniforms,
         moons,
       });
+
+      // Position planet & moons immediately on frame 0 so deep-link loads that start paused never flash at origin
+      group.position.set(
+        Math.cos(cfg.initialAngle) * cfg.orbitRadius,
+        Math.sin(cfg.initialAngle) * cfg.orbitRadius * Math.sin(cfg.orbitTilt),
+        Math.sin(cfg.initialAngle) * cfg.orbitRadius
+      );
+      for (const mr of moons) {
+        mr.mesh.position.set(
+          Math.cos(mr.angle) * mr.orbitRadius,
+          Math.sin(mr.angle) * mr.orbitRadius * Math.sin(mr.inclination),
+          Math.sin(mr.angle) * mr.orbitRadius
+        );
+      }
     }
 
     // Damped spring camera orbit / zoom state
@@ -1513,7 +1575,7 @@ export function SolarSystemNav({
 
     const currentLookAt = new THREE.Vector3(0, 0, 0);
     const desiredLookAt = new THREE.Vector3(0, 0, 0);
-    const desiredCamPos = new THREE.Vector3(0, 17, initialAspect < 0.75 ? 64 : 36);
+    const desiredCamPos = new THREE.Vector3(0, 18.5, initialAspect < 0.75 ? 68 : 37.5);
     const tempWorld = new THREE.Vector3();
     const projVec = new THREE.Vector3();
     const pickProjVec = new THREE.Vector3();
@@ -1875,6 +1937,7 @@ export function SolarSystemNav({
     let lastPlanetKey: PlanetId | null = null;
     let rafId = 0;
     let isPaused = false;
+    let wasPropPaused = false;
     let frameCounter = 0;
     let fpsFrames = 0;
     let fpsWindowStart = performance.now();
@@ -1984,7 +2047,11 @@ export function SolarSystemNav({
       });
     };
 
-    const flushResolvedLabels = (safeTop: number, safeBottom: number) => {
+    const flushResolvedLabels = (
+      safeTop: number,
+      safeBottom: number,
+      starCoreAvoid?: { x: number; y: number; rx: number; ry: number } | null
+    ) => {
       const n = visibleLabelQueue.length;
       if (n === 0) return;
 
@@ -1993,37 +2060,78 @@ export function SolarSystemNav({
         (a, b) => a.anchorY - b.anchorY || a.key.localeCompare(b.key)
       );
 
-      // Iterative 2D bounding-box de-overlap solver (N <= 5, ~0.005ms per frame)
-      const gapX = 6;
-      const gapY = 6;
-      for (let iter = 0; iter < 5; iter++) {
-        let movedAny = false;
+      // Keep planet labels clear of the blazing central Sonic Star core (critical on 390x844 portrait)
+      const avoidStarCore = () => {
+        if (!starCoreAvoid) return;
+        const { x: scx, y: scy, rx, ry } = starCoreAvoid;
         for (let i = 0; i < n; i++) {
-          const a = visibleLabelQueue[i];
-          for (let j = i + 1; j < n; j++) {
-            const b = visibleLabelQueue[j];
-            if (Math.abs(a.x - b.x) >= (a.width + b.width) * 0.5 + gapX) {
-              continue;
-            }
-            const overlap = a.y + gapY - (b.y - b.height);
-            if (overlap > 0.1) {
-              movedAny = true;
-              const minAY = safeTop + a.height;
-              const maxBY = safeBottom;
-              const half = overlap * 0.5;
-              const nextAY = Math.max(minAY, a.y - half);
-              const pushedUp = a.y - nextAY;
-              const remDown = overlap - pushedUp;
-              const nextBY = Math.min(maxBY, b.y + remDown);
-              const pushedDown = nextBY - b.y;
-              const remUp = overlap - pushedUp - pushedDown;
-              a.y = Math.max(minAY, nextAY - remUp);
-              b.y = nextBY;
+          const item = visibleLabelQueue[i];
+          if (item.key === "star") continue;
+          const halfW = item.width * 0.5;
+          if (Math.abs(item.x - scx) >= halfW + rx) continue;
+          const top = item.y - item.height;
+          const bottom = item.y;
+          const starTop = scy - ry;
+          const starBottom = scy + ry;
+          if (bottom > starTop && top < starBottom) {
+            const centerY = (top + bottom) * 0.5;
+            const aboveY = starTop - 6;
+            const belowY = starBottom + 6 + item.height;
+            const canGoAbove = aboveY >= safeTop + item.height;
+            const canGoBelow = belowY <= safeBottom;
+            if (centerY < scy && canGoAbove) {
+              item.y = aboveY;
+            } else if (canGoBelow) {
+              item.y = belowY;
+            } else if (canGoAbove) {
+              item.y = aboveY;
             }
           }
         }
-        if (!movedAny) break;
-      }
+      };
+
+      // Iterative 2D bounding-box de-overlap solver (N <= 5, ~0.005ms per frame)
+      const gapX = 6;
+      const gapY = 6;
+      const resolvePairOverlaps = () => {
+        for (let iter = 0; iter < 5; iter++) {
+          let movedAny = false;
+          for (let i = 0; i < n; i++) {
+            const a = visibleLabelQueue[i];
+            for (let j = i + 1; j < n; j++) {
+              const b = visibleLabelQueue[j];
+              if (Math.abs(a.x - b.x) >= (a.width + b.width) * 0.5 + gapX) {
+                continue;
+              }
+              const overlap = a.y + gapY - (b.y - b.height);
+              if (overlap > 0.1) {
+                movedAny = true;
+                const minAY = safeTop + a.height;
+                const maxBY = safeBottom;
+                const half = overlap * 0.5;
+                const nextAY = Math.max(minAY, a.y - half);
+                const pushedUp = a.y - nextAY;
+                const remDown = overlap - pushedUp;
+                const nextBY = Math.min(maxBY, b.y + remDown);
+                const pushedDown = nextBY - b.y;
+                const remUp = overlap - pushedUp - pushedDown;
+                a.y = Math.max(minAY, nextAY - remUp);
+                b.y = nextBY;
+              }
+            }
+          }
+          if (!movedAny) break;
+        }
+      };
+
+      avoidStarCore();
+      resolvePairOverlaps();
+      avoidStarCore();
+
+      // Re-sort by resolved Y before strict sweeps so chain-overlap elimination is monotonic
+      visibleLabelQueue.sort(
+        (a, b) => a.y - b.y || a.anchorY - b.anchorY || a.key.localeCompare(b.key)
+      );
 
       // Final strict sweeps to eliminate any residual chain overlap
       for (let i = 0; i < n; i++) {
@@ -2081,6 +2189,15 @@ export function SolarSystemNav({
         renderer?.domElement.setAttribute("data-solar-fps", String(measuredFps));
         fpsFrames = 0;
         fpsWindowStart = nowMs;
+      }
+      if (propsRef.current.paused) {
+        wasPropPaused = true;
+        return;
+      }
+      if (wasPropPaused) {
+        wasPropPaused = false;
+        lastFrameMs = nowMs;
+        sizeCacheDirty = true;
       }
       // Mobile adaptive power-save: throttle 3D redraws & tone down bloom while a bottom sheet is open on small viewports
       const isMobileDrawerOpen =
@@ -2294,7 +2411,7 @@ export function SolarSystemNav({
 
       if (!focusedPlanetRuntime) {
         desiredLookAt.set(0, 0, 0);
-        const baseDist = (isPortrait ? 64 : isCompact ? 48 : 37.5) * userZoomScale;
+        const baseDist = (isPortrait ? 68 : isCompact ? 49 : 37.5) * userZoomScale;
         const yaw = systemYaw + t * 0.022;
         desiredCamPos.set(
           Math.sin(yaw) * Math.cos(userPitch) * baseDist + driftX,
@@ -2369,16 +2486,35 @@ export function SolarSystemNav({
       // Project & de-overlap borderless editorial spatial labels at 60fps
       const padX = isCompact ? 10 : 14;
       const safeTop = ap ? (isCompact ? 108 : 96) : isCompact ? 94 : 76;
-      const safeBottom = isCompact
-        ? am
-          ? Math.max(180, h * 0.37)
-          : h - 78
-        : h - 56;
+      const safeBottom = !ap
+        ? isCompact
+          ? h - 196
+          : h - 168
+        : isCompact
+          ? am
+            ? Math.max(180, h * 0.37)
+            : h - 118
+          : h - 104;
       const hasRightPanel = w >= 900 && Boolean(am);
       const maxRight = hasRightPanel ? w - 515 : w - padX;
       const refreshSizes = sizeCacheDirty || frameCounter % 15 === 0;
       sizeCacheDirty = false;
       visibleLabelQueue.length = 0;
+
+      let starCoreAvoid: { x: number; y: number; rx: number; ry: number } | null =
+        null;
+      if (!ap) {
+        projVec.copy(starOrigin).project(camera);
+        if (projVec.z >= -1 && projVec.z <= 1) {
+          const coreR = isPortrait ? 34 : 44;
+          starCoreAvoid = {
+            x: (projVec.x * 0.5 + 0.5) * w,
+            y: (-projVec.y * 0.5 + 0.5) * h,
+            rx: coreR,
+            ry: coreR,
+          };
+        }
+      }
 
       queueLabel(
         "star",
@@ -2440,7 +2576,7 @@ export function SolarSystemNav({
         }
       }
 
-      flushResolvedLabels(safeTop, safeBottom);
+      flushResolvedLabels(safeTop, safeBottom, starCoreAvoid);
     };
 
     // Pause requestAnimationFrame completely when browser tab is hidden
@@ -2498,7 +2634,12 @@ export function SolarSystemNav({
       <div ref={containerRef} className="h-full w-full touch-none" />
 
       {/* BORDERLESS EDITORIAL SPATIAL TYPOGRAPHY LABELS + 1PX LEADER LINES (ZERO BOXES) */}
-      <div className="pointer-events-none fixed inset-0 z-10 overflow-hidden">
+      <div
+        aria-hidden={paused}
+        className={`pointer-events-none fixed inset-0 z-10 overflow-hidden transition-opacity duration-200 ${
+          paused ? "invisible opacity-0" : "visible opacity-100"
+        }`}
+      >
         {/* Central Sonic Star Editorial Callout */}
         <button
           ref={starLabelRef}

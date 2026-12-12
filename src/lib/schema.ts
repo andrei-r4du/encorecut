@@ -107,6 +107,7 @@ export const ClipJobMetaSchema = z
     custom_studio_audio: z.boolean().optional(),
     track_override_used: z.boolean().optional(),
     detection_source: z.string().optional(),
+    social_post_id: z.string().optional(),
     adapters: z
       .object({
         audio: z.string(),

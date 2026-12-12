@@ -1,16 +1,16 @@
 {
   "event_series": {
-    "name": "Beach, Please! × NIBIRU 2027",
-    "dates": "July 7–11, 2027 • NIBIRU 74-Day Black Sea Season",
+    "name": "EncoreCut Live Studio",
+    "dates": "2027 Live Concert Season",
     "tickets_url": "https://www.deezer.com/en/channels/live"
   },
   "stages": [
     {
       "stage_qr": "main_stage",
-      "name": "Main Stage — Beach, Please!",
-      "short_tag": "MAIN STAGE • BP27",
-      "location": "Costinești Black Sea Arena",
-      "dates": "Beach, Please! • July 7–11, 2027",
+      "name": "Main Stage",
+      "short_tag": "MAIN STAGE",
+      "location": "Open-Air Main Arena",
+      "dates": "Live Night Session",
       "default_sponsors": [
         "Coca-Cola",
         "Banca Transilvania",
@@ -19,10 +19,10 @@
     },
     {
       "stage_qr": "arena_stage",
-      "name": "NIBIRU Arena",
-      "short_tag": "NIBIRU ARENA",
-      "location": "NIBIRU Festival City Dome",
-      "dates": "NIBIRU 2027 • June 24 – Sept 5",
+      "name": "Arena Stage",
+      "short_tag": "ARENA STAGE",
+      "location": "Indoor Dome Arena",
+      "dates": "Late-Night Live Set",
       "default_sponsors": [
         "eMAG",
         "Coca-Cola",
@@ -31,10 +31,10 @@
     },
     {
       "stage_qr": "side_stage",
-      "name": "Essence Stage",
-      "short_tag": "ESSENCE STAGE",
-      "location": "Black Sea Open-Air Deck",
-      "dates": "Beach, Please! • Encore Session",
+      "name": "Side Stage",
+      "short_tag": "SIDE STAGE",
+      "location": "Open-Air Deck",
+      "dates": "Encore Live Session",
       "default_sponsors": [
         "Bumbu",
         "Ursus",
