@@ -14,10 +14,9 @@ npm run dev
 - On first boot, `predev` (`scripts/seed-demo-media.mjs --if-needed`) automatically fetches real keyless 30-second artist previews from Deezer (with offline fallback), renders 24fps animated stage clips, and seeds initial War Room jobs.
 - Binds to `0.0.0.0:3000` (override port with `PORT`).
 - **Solar System Overview**: `http://127.0.0.1:3000/`
-  - `01 CAPTURE & UPLOAD` — Upload any MP4/MOV or pick 1-tap sample stage clips
-  - `02 AUDIO LAB` — Auto-detect or live-search any song via Deezer, choose `RESCUE & MASTER ORIGINAL` (FFmpeg EQ/compressor/loudnorm/limiter) or `REPLACE WITH STUDIO TRACK` + Crowd Ambience slider, and audition live with `A/B LISTEN`
-  - `03 REEL CINEMA` — 9:16 playback with A/B audio audition, TikTok/Reels `870×1360` Safe-Zone HUD, Share/Download, and `object-contain` black-bar fullscreen
-  - `04 WAR ROOM` — Live Clips & Multi-Angle Supercut stitching, Approvals Queue & per-artist gates, Sponsors & ROI Simulator, and Fan CRM CSV export
+  - `01 CAPTURE & UPLOAD` — One seamless form: upload any MP4/MOV or pick a 1-tap sample stage clip, auto-detect or live-search any song via Deezer, choose `RESCUE & MASTER ORIGINAL` (FFmpeg EQ/compressor/loudnorm/limiter) or `REPLACE WITH STUDIO TRACK` + Crowd Ambience slider, and audition live with `A/B LISTEN`
+  - `02 REEL CINEMA` — 9:16 playback with A/B audio audition, TikTok/Reels `870×1360` Safe-Zone HUD, Share/Download, and `object-contain` black-bar fullscreen
+  - `03 WAR ROOM` — Live Clips & Multi-Angle Supercut stitching, Approvals Queue & per-artist gates, Sponsors & ROI Simulator, and Fan CRM CSV export
 - **Direct Routes**: `/stage/main_stage`, `/stage/arena_stage`, `/stage/side_stage`, `/war-room`.
 - **Custom Concert Footage Drop-In**: Place any real concert `.mp4` files in `custom-concert-clips/` and re-run `npm run seed`.
 

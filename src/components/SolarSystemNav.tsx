@@ -544,7 +544,7 @@ void main() {
     float pulse = 0.88 + 0.18 * sin(uTime * 1.7 + h0 * 4.0) + uAudioEnergy * 0.45;
     emissive = mix(uAccent, vec3(1.25, 1.35, 0.75), rift) * pow(rift, 2.0) * 1.15 * pulse;
   } else if (uStyle < 1.5) {
-    // 02 AUDIO LAB — Deep ocean & liquid-cyan archipelago with reflective water
+    // LIQUID CYAN STYLE — Deep ocean & liquid-cyan archipelago with reflective water
     float seaLevel = 0.14;
     float isLand = smoothstep(seaLevel - 0.04, seaLevel + 0.06, h0);
     vec3 deepSea = vec3(0.015, 0.08, 0.17);
@@ -559,7 +559,7 @@ void main() {
     float wavePulse = pow(0.5 + 0.5 * sin(p.y * 18.0 + fbm(p * 2.6) * 3.5 - uTime * 1.4), 5.0);
     emissive = uAccent * wavePulse * (1.0 - isLand) * (0.24 + uAudioEnergy * 0.52);
   } else if (uStyle < 2.5) {
-    // 03 REEL CINEMA — Silky Saturn/Jupiter zonal bands in midnight slate, cyan, rose-magenta & pale volt
+    // 02 REEL CINEMA — Silky Saturn/Jupiter zonal bands in midnight slate, cyan, rose-magenta & pale volt
     float warp = fbm(p * 2.1 + vec3(uTime * 0.025, 0.0, -uTime * 0.02));
     float lat = p.y * 5.8 + warp * 1.75;
     float b1 = 0.5 + 0.5 * sin(lat);
@@ -577,7 +577,7 @@ void main() {
     float eqRibbon = exp(-pow(p.y * 7.5 + sin(atan(p.z, p.x) * 4.0 + uTime * 1.1) * 0.22, 2.0));
     emissive = mix(uAccent, uSecondary, b1) * eqRibbon * (0.42 + uAudioEnergy * 0.75);
   } else {
-    // 04 WAR ROOM — Brushed titanium armor crust & warm HDR ember command canyons
+    // 03 WAR ROOM — Brushed titanium armor crust & warm HDR ember command canyons
     float canyon = ridgedFbm(p * 3.1 + vec3(fbm(p * 1.8) * 0.5));
     float emberVein = smoothstep(0.70, 0.87, canyon);
     vec3 darkAlloy = vec3(0.07, 0.08, 0.11);

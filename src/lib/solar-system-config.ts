@@ -1,7 +1,6 @@
-export type PlanetId = "capture" | "audio" | "cinema" | "war-room";
+export type PlanetId = "capture" | "cinema" | "war-room";
 
 export type CaptureMoonId = "sample-clips" | "upload-video";
-export type AudioMoonId = "detect-search" | "eq-vs-replace";
 export type CinemaMoonId = "watch-ab" | "safezone-share";
 export type WarRoomMoonId =
   | "live-clips"
@@ -11,7 +10,6 @@ export type WarRoomMoonId =
 
 export type MoonId =
   | CaptureMoonId
-  | AudioMoonId
   | CinemaMoonId
   | WarRoomMoonId;
 
@@ -67,7 +65,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
     id: "capture",
     code: "01",
     label: "CAPTURE & UPLOAD",
-    subtitle: "Stage Clips & Raw Phone Ingest",
+    subtitle: "Stage Clips, Upload & Studio Sound",
     accent: "#D9FF00",
     secondaryAccent: "#181C24",
     atmosphereColor: "#D9FF00",
@@ -108,73 +106,18 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
     ],
   },
   {
-    id: "audio",
-    code: "02",
-    label: "AUDIO LAB",
-    subtitle: "Track ID, Deezer Search & Mastering",
-    accent: "#00E5FF",
-    secondaryAccent: "#0A2A42",
-    atmosphereColor: "#00E5FF",
-    shaderStyle: "liquid_cyan",
-    orbitRadius: 9.8,
-    radius: 1.16,
-    initialAngle: 1.9,
-    orbitSpeed: 0.022,
-    orbitTilt: -0.05,
-    axialTilt: 0.28,
-    rings: [
-      {
-        innerRadius: 1.48,
-        outerRadius: 2.08,
-        tiltX: 1.24,
-        tiltZ: 0.18,
-        colorA: "#00E5FF",
-        colorB: "#D9FF00",
-        opacity: 0.55,
-      },
-    ],
-    moons: [
-      {
-        id: "detect-search",
-        planetId: "audio",
-        label: "Auto-Detect & Search",
-        shortTag: "02A",
-        subtitle: "Keyless live song catalog & tags",
-        accent: "#00E5FF",
-        orbitRadius: 2.45,
-        radius: 0.27,
-        angleOffset: 0.7,
-        orbitSpeed: 0.26,
-        inclination: 0.2,
-      },
-      {
-        id: "eq-vs-replace",
-        planetId: "audio",
-        label: "EQ Master vs Replace",
-        shortTag: "02B",
-        subtitle: "FFmpeg rescue EQ or studio swap",
-        accent: "#D9FF00",
-        orbitRadius: 3.2,
-        radius: 0.25,
-        angleOffset: 3.7,
-        orbitSpeed: 0.19,
-        inclination: -0.18,
-      },
-    ],
-  },
-  {
     id: "cinema",
-    code: "03",
+    code: "02",
     label: "REEL CINEMA",
     subtitle: "9:16 Playback, A/B Switch & Safe-Zone",
     accent: "#FF2A85",
     secondaryAccent: "#00E5FF",
     atmosphereColor: "#FF2A85",
     shaderStyle: "ringed_soundwave",
-    orbitRadius: 13.2,
+    orbitRadius: 9.8,
     radius: 1.32,
-    initialAngle: 3.85,
-    orbitSpeed: 0.019,
+    initialAngle: 1.9,
+    orbitSpeed: 0.022,
     orbitTilt: 0.06,
     axialTilt: 0.34,
     rings: [
@@ -193,7 +136,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         id: "watch-ab",
         planetId: "cinema",
         label: "Watch & A/B Audition",
-        shortTag: "03A",
+        shortTag: "02A",
         subtitle: "Raw phone mic vs mastered reel",
         accent: "#FF2A85",
         orbitRadius: 3.25,
@@ -206,7 +149,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         id: "safezone-share",
         planetId: "cinema",
         label: "Safe-Zone & Share",
-        shortTag: "03B",
+        shortTag: "02B",
         subtitle: "870x1360 HUD, caption & MP4 export",
         accent: "#00E5FF",
         orbitRadius: 4.0,
@@ -219,17 +162,17 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
   },
   {
     id: "war-room",
-    code: "04",
+    code: "03",
     label: "WAR ROOM",
     subtitle: "Supercut, Approvals, ROI & CRM",
     accent: "#FF4D1C",
     secondaryAccent: "#1D202A",
     atmosphereColor: "#FF4D1C",
     shaderStyle: "metallic_ember",
-    orbitRadius: 16.8,
+    orbitRadius: 13.2,
     radius: 1.22,
     initialAngle: 4.92,
-    orbitSpeed: 0.016,
+    orbitSpeed: 0.019,
     orbitTilt: -0.04,
     axialTilt: -0.22,
     rings: [
@@ -257,7 +200,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         id: "live-clips",
         planetId: "war-room",
         label: "Live Clips & Supercut",
-        shortTag: "04A",
+        shortTag: "03A",
         subtitle: "Multiview feed & multi-angle stitch",
         accent: "#FF4D1C",
         orbitRadius: 2.85,
@@ -270,7 +213,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         id: "approvals",
         planetId: "war-room",
         label: "Approvals Queue",
-        shortTag: "04B",
+        shortTag: "03B",
         subtitle: "Artist gates & <70% review queue",
         accent: "#D9FF00",
         orbitRadius: 3.45,
@@ -283,7 +226,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         id: "sponsors-roi",
         planetId: "war-room",
         label: "Sponsors & ROI",
-        shortTag: "04C",
+        shortTag: "03C",
         subtitle: "Brand visibility & EMV simulator",
         accent: "#00E5FF",
         orbitRadius: 4.05,
@@ -296,7 +239,7 @@ export const SOLAR_PLANETS: SolarPlanetConfig[] = [
         id: "fan-crm",
         planetId: "war-room",
         label: "Fan CRM",
-        shortTag: "04D",
+        shortTag: "03D",
         subtitle: "Artist-tagged leads & CSV export",
         accent: "#FF2A85",
         orbitRadius: 4.6,
