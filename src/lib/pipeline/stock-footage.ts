@@ -62,14 +62,26 @@ async function downloadFileToCache(
   if (fs.existsSync(destPath) && fs.statSync(destPath).size > 50_000) {
     return true;
   }
+  // Keep the abort timer armed through the BODY read too: clearing it before
+  // arrayBuffer() left a stalled CDN transfer hanging the render pipeline
+  // forever, with no cap on how much gets buffered.
+  const MAX_DOWNLOAD_BYTES = 60 * 1024 * 1024;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
     const res = await fetch(url, { signal: controller.signal });
-    clearTimeout(timer);
     if (!res.ok) return false;
+    const declaredLength = Number(res.headers.get("content-length") ?? "0");
+    if (
+      Number.isFinite(declaredLength) &&
+      declaredLength > MAX_DOWNLOAD_BYTES
+    ) {
+      return false;
+    }
     const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength < 50_000) return false;
+    if (buf.byteLength < 50_000 || buf.byteLength > MAX_DOWNLOAD_BYTES) {
+      return false;
+    }
 
     ensureStockDir();
     const tmp = `${destPath}.${crypto.randomBytes(3).toString("hex")}.tmp`;
@@ -78,6 +90,8 @@ async function downloadFileToCache(
     return true;
   } catch {
     return false;
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -135,8 +149,10 @@ async function fetchFromPexels(
     if (assets.length >= limit) break;
 
     const searchUrls = [
-      `https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=6`,
-      `https://api.pexels.com/v1/videos/search?query=${encodeURIComponent(query)}&per_page=6`,
+      // Pexels VIDEO API lives at /videos/search — the /v1/ prefix belongs to
+      // the photos API only, so the portrait-priority search never resolved.
+      `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&orientation=portrait&per_page=6`,
+      `https://api.pexels.com/videos/search?query=${encodeURIComponent(query)}&per_page=6`,
     ];
 
     for (const url of searchUrls) {

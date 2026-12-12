@@ -196,13 +196,16 @@ export async function renderVerticalReel(
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
   const [probe, studioProbe] = await Promise.all([
     probeVideoFile(rawVideoPath),
+    // Probe failure on an existing-but-undecodable preview must NOT pretend the
+    // file is healthy (hasAudio: true would feed a dead input to ffmpeg and hard
+    // fail the render): treat it as unusable so the raw-EQ fallback kicks in.
     probeVideoFile(studioPreviewPath).catch(() => ({
       durationSec: 30,
       width: 0,
       height: 0,
-      hasAudio: true,
+      hasAudio: false,
       videoCodec: "",
-      audioCodec: "mp3",
+      audioCodec: null,
     })),
   ]);
 
@@ -222,7 +225,16 @@ export async function renderVerticalReel(
       ? Number(Math.max(0.5, rawDuration - startSec).toFixed(2))
       : allowShortOverlap && requestedSpan >= 4.5 && requestedSpan < 10
         ? Number(requestedSpan.toFixed(2))
-        : Number(Math.min(25, Math.max(10, requestedSpan)).toFixed(2));
+        : Number(
+            Math.min(
+              25,
+              Math.max(10, requestedSpan),
+              // Never read past the end of the raw source: a peak near EOF must
+              // not produce a 10s window with only ~5s of actual source (ffmpeg
+              // would truncate the output while captions/motion assume full length).
+              Math.max(0.5, rawDuration - startSec)
+            ).toFixed(2)
+          );
 
   // Source video priority order:
   // (1) user-uploaded MP4 -> (2) custom-concert-clips/*.mp4 -> (3) data/runtime/stock/*.mp4

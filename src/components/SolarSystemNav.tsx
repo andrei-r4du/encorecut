@@ -37,17 +37,23 @@ interface AudioRig {
 }
 
 const mediaAudioRigCache = new WeakMap<HTMLMediaElement, AudioRig>();
+const mediaAudioRigFailed = new WeakSet<HTMLMediaElement>();
 
 function ensureAudioRig(el: HTMLMediaElement): AudioRig | null {
   const existing = mediaAudioRigCache.get(el);
   if (existing) return existing;
+  // An element that failed to bind once (already bound to another graph) can
+  // never join a graph — retrying would build a fresh AudioContext every frame
+  // while audioActive, so remember the failure instead.
+  if (mediaAudioRigFailed.has(el)) return null;
+  let ctx: AudioContext | null = null;
   try {
     const AudioCtx =
       window.AudioContext ||
       (window as unknown as { webkitAudioContext?: typeof AudioContext })
         .webkitAudioContext;
     if (!AudioCtx) return null;
-    const ctx = new AudioCtx();
+    ctx = new AudioCtx();
     const source = ctx.createMediaElementSource(el);
     const analyser = ctx.createAnalyser();
     analyser.fftSize = 128;
@@ -62,8 +68,25 @@ function ensureAudioRig(el: HTMLMediaElement): AudioRig | null {
     mediaAudioRigCache.set(el, rig);
     return rig;
   } catch {
+    // Release the context built for the failed attempt so it doesn't leak,
+    // then cache the failure to stop the per-frame retry loop.
+    ctx?.close().catch(() => {});
+    mediaAudioRigFailed.add(el);
     return null;
   }
+}
+
+// Explicitly tear down a rig when its media element is going away for good
+// (player unmount). The rigs of live A/B-toggle elements are deliberately kept:
+// closing them would permanently mute the element once it is toggled back.
+export function releaseAudioRig(el: HTMLMediaElement | null): void {
+  if (!el) return;
+  const rig = mediaAudioRigCache.get(el);
+  if (rig) {
+    void rig.ctx.close().catch(() => {});
+    mediaAudioRigCache.delete(el);
+  }
+  mediaAudioRigFailed.delete(el);
 }
 
 // ============================================================================
@@ -1787,8 +1810,10 @@ export function SolarSystemNav({
         if (distFromDown > maxPointerMove) {
           maxPointerMove = distFromDown;
         }
+        // Must equal the tap slop in handlePointerEnd: any move below the slop is
+        // a tap (drag never activates), any move at/above it cancels the tap.
         const dragThreshold =
-          (e.pointerType || downPointerType) === "touch" ? 18 : 7;
+          (e.pointerType || downPointerType) === "touch" ? 20 : 8;
         if (!dragActivated) {
           if (distFromDown < dragThreshold) {
             // Stay completely steady during slight finger jitter so taps never drift off target
@@ -2324,8 +2349,12 @@ export function SolarSystemNav({
         pr.angle += pr.orbitSpeed * effectiveDt * speedFactor;
 
         const x = Math.cos(pr.angle) * pr.orbitRadius;
-        const z = Math.sin(pr.angle) * pr.orbitRadius;
-        const y = Math.sin(pr.angle) * pr.orbitRadius * Math.sin(pr.orbitTilt);
+        // Match the drawn orbit rings: a three.js rotation.x = tilt transform maps
+        // (cos a, sin a) to y = -sin(a)·R·sin(tilt), z = sin(a)·R·cos(tilt).
+        const y =
+          -Math.sin(pr.angle) * pr.orbitRadius * Math.sin(pr.orbitTilt);
+        const z =
+          Math.sin(pr.angle) * pr.orbitRadius * Math.cos(pr.orbitTilt);
         pr.group.position.set(x, y, z);
 
         pr.surfaceMesh.rotation.y += effectiveDt * (isPlanetFocused ? 0.12 : 0.18);
@@ -2372,14 +2401,19 @@ export function SolarSystemNav({
             : isPlanetFocused
               ? 0.24
               : 0.65;
-          mr.angle += mr.orbitSpeed * dt * moonSpeedFactor;
+          // Off-focus planets run at half frame rate and compensate via
+          // effectiveDt — moons must use it too or they visibly slow to half
+          // speed relative to their planet whenever another planet is focused.
+          mr.angle += mr.orbitSpeed * effectiveDt * moonSpeedFactor;
 
           const mx = Math.cos(mr.angle) * mr.orbitRadius;
-          const mz = Math.sin(mr.angle) * mr.orbitRadius;
+          // Same rotation.x = inclination mapping as the planet orbits.
           const my =
-            Math.sin(mr.angle) * mr.orbitRadius * Math.sin(mr.inclination);
+            -Math.sin(mr.angle) * mr.orbitRadius * Math.sin(mr.inclination);
+          const mz =
+            Math.sin(mr.angle) * mr.orbitRadius * Math.cos(mr.inclination);
           mr.mesh.position.set(mx, my, mz);
-          mr.mesh.rotation.y += dt * 0.28;
+          mr.mesh.rotation.y += effectiveDt * 0.28;
 
           const mOrbitMat = mr.orbitLine.material as THREE.LineBasicMaterial;
           const targetMoonOrbitOp = isPlanetFocused

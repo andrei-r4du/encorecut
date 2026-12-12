@@ -42,6 +42,22 @@ const RUNTIME_PREVIEWS_DIR = path.join(RUNTIME_DIR, "previews");
 const RUNTIME_SUPERCUTS_DIR = path.join(RUNTIME_DIR, "supercuts");
 const TIMETABLE_PATH = path.join(ROOT, "data", "stage-timetable.json");
 
+// Write via tmp+rename (mirrors src/lib/store/local-store.ts writeJsonAtomic):
+// a crash/ENOSPC mid-write otherwise leaves a truncated stage-timetable.json /
+// jobs.json / preview MP3 behind, which passes every downstream size gate and
+// breaks loadStageTimetable() for every API route until the next full re-seed.
+function writeFileAtomic(filePath, data) {
+  const tmp = `${filePath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+  fs.writeFileSync(tmp, data);
+  try {
+    fs.renameSync(tmp, filePath);
+  } catch {
+    fs.copyFileSync(tmp, filePath);
+  } finally {
+    fs.rmSync(tmp, { force: true });
+  }
+}
+
 function resolveFfmpeg() {
   const probe = spawnSync("ffmpeg", ["-version"], {
     stdio: "ignore",
@@ -222,7 +238,7 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
       const mp3Buf = Buffer.from(await mp3Res.arrayBuffer());
       if (mp3Buf.byteLength < 25_000) continue;
 
-      fs.writeFileSync(outMp3Path, mp3Buf);
+      writeFileAtomic(outMp3Path, mp3Buf);
 
       return {
         matchedTitle: hit.title || slot.track_title,
@@ -486,7 +502,9 @@ async function renderBadgeOverlay(slot, stageTag, fonts, outputPath) {
 
 async function renderCaptionOverlay(caption, accentColor, fonts, outputPath) {
   const words = caption.text.trim().toUpperCase().split(/\s+/);
-  const hl = (caption.highlight_word || "").toUpperCase();
+  const hl = (caption.highlight_word || "")
+    .toUpperCase()
+    .replace(/[^A-Z0-9]/g, "");
   const node = {
     type: "div",
     props: {
@@ -625,6 +643,20 @@ async function main() {
     const outMp3Path = path.join(PREVIEWS_DIR, slot.preview_filename);
 
     const deezer = await fetchDeezerPreviewAndArtwork(slot, outMp3Path);
+    if (
+      deezer?.noMatch &&
+      fs.existsSync(outMp3Path) &&
+      fs.statSync(outMp3Path).size > 25_000
+    ) {
+      // Deezer returns "200-but-empty" when rate-limited / quota-exhausted, which
+      // noMatch treats as a soft-failure. On a re-seed that must not strip correct
+      // artwork nor overwrite a previously downloaded real 30s preview with a
+      // synthesized tone — the sync-engine tests depend on the real previews.
+      console.log(
+        `  ! Deezer soft-failure for ${slot.artist} - ${slot.track_title}; keeping existing preview + artwork`
+      );
+      continue;
+    }
     if (deezer?.noMatch) {
       // Drop artwork that an earlier (unverified) seed run may have written for
       // a different song; the UI then shows a neutral icon instead of a wrong cover.
@@ -649,7 +681,7 @@ async function main() {
     }
   }
 
-  fs.writeFileSync(TIMETABLE_PATH, JSON.stringify(timetable, null, 2), "utf-8");
+  writeFileAtomic(TIMETABLE_PATH, JSON.stringify(timetable, null, 2));
 
   // 2. Check custom-concert-clips/ and optional Pexels/Pixabay stock footage
   const customClips = listCustomClips();
@@ -1287,10 +1319,9 @@ async function main() {
       },
     ];
 
-    fs.writeFileSync(
+    writeFileAtomic(
       path.join(RUNTIME_DIR, "jobs.json"),
-      JSON.stringify(initialJobs, null, 2),
-      "utf-8"
+      JSON.stringify(initialJobs, null, 2)
     );
 
     const artistSettings = timetable.slots.map((slot) => ({
@@ -1299,10 +1330,9 @@ async function main() {
       default_stage_qr: slot.stage_qr,
       updated_at: new Date().toISOString(),
     }));
-    fs.writeFileSync(
+    writeFileAtomic(
       path.join(RUNTIME_DIR, "artist-settings.json"),
-      JSON.stringify(artistSettings, null, 2),
-      "utf-8"
+      JSON.stringify(artistSettings, null, 2)
     );
 
     if (!IF_NEEDED || !fs.existsSync(path.join(RUNTIME_DIR, "supercuts.json"))) {

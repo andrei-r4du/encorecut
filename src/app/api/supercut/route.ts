@@ -12,8 +12,16 @@ export async function GET() {
 }
 
 export async function POST(req: NextRequest) {
+  let body: { job_ids?: string[] };
   try {
-    const body = (await req.json()) as { job_ids?: string[] };
+    body = (await req.json()) as typeof body;
+  } catch {
+    return NextResponse.json(
+      { error: "Invalid JSON request body." },
+      { status: 400 }
+    );
+  }
+  try {
     const rawIds = Array.isArray(body.job_ids) ? body.job_ids : [];
     const jobIds = Array.from(
       new Set(rawIds.map((id) => String(id ?? "").trim()).filter(Boolean))

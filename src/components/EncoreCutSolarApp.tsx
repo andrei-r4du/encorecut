@@ -979,23 +979,27 @@ export function EncoreCutSolarApp({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ artist, manual_review_required: nextVal }),
     });
-    if (res.ok) {
-      const data = (await res.json()) as {
-        artist?: ArtistSetting;
-        setting?: ArtistSetting;
-      };
-      const updated = data.artist ?? data.setting;
-      if (!updated?.artist) return;
-      setArtists((prev) => {
-        const idx = prev.findIndex(
-          (a) => a.artist.toLowerCase() === updated.artist.toLowerCase()
-        );
-        if (idx === -1) return [...prev, updated];
-        const next = [...prev];
-        next[idx] = updated;
-        return next;
-      });
+    // Non-OK responses must throw so the caller's error banner can show them —
+    // silently ignoring left the operator thinking the toggle did nothing.
+    if (!res.ok) {
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error ?? "Action failed");
     }
+    const data = (await res.json()) as {
+      artist?: ArtistSetting;
+      setting?: ArtistSetting;
+    };
+    const updated = data.artist ?? data.setting;
+    if (!updated?.artist) return;
+    setArtists((prev) => {
+      const idx = prev.findIndex(
+        (a) => a.artist.toLowerCase() === updated.artist.toLowerCase()
+      );
+      if (idx === -1) return [...prev, updated];
+      const next = [...prev];
+      next[idx] = updated;
+      return next;
+    });
   };
 
   const handleModerationAction = async (
@@ -1007,12 +1011,16 @@ export function EncoreCutSolarApp({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ action }),
     });
-    if (res.ok) {
-      const data = (await res.json()) as { job: ClipJob };
-      setJobs((prev) => upsertJob(prev, data.job));
-      if (action === "reject") {
-        setSelectedIds((prev) => prev.filter((id) => id !== jobId));
-      }
+    if (!res.ok) {
+      // Surface failures (500 / vanished job / network JSON error) to the caller,
+      // whose try/catch renders the error banner in the War Room.
+      const errBody = (await res.json().catch(() => ({}))) as { error?: string };
+      throw new Error(errBody.error ?? "Action failed");
+    }
+    const data = (await res.json()) as { job: ClipJob };
+    setJobs((prev) => upsertJob(prev, data.job));
+    if (action === "reject") {
+      setSelectedIds((prev) => prev.filter((id) => id !== jobId));
     }
   };
 

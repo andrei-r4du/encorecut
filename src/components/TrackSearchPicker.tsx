@@ -243,6 +243,9 @@ export function TrackSearchPicker({
                   key={track.id}
                   type="button"
                   onClick={() => {
+                    // Kill any in-flight search so its late response can't
+                    // re-open the stale results panel under the picked track.
+                    abortRef.current?.abort();
                     onSelect(track);
                     setResults([]);
                     setHasSearched(false);

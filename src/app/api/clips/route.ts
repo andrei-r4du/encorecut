@@ -9,6 +9,16 @@ import { AudioModeBadgeSchema, type AudioModeBadge } from "@/lib/social/schema";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+// Upload size caps: route handlers do not apply the Pages-API 4MB limit, so
+// without these a single multi-GB body would be buffered in RAM (OOM / trivial DoS).
+const MAX_TOTAL_UPLOAD_BYTES = 400 * 1024 * 1024; // 400 MB across all attachments
+const MAX_VIDEO_FILE_BYTES = 150 * 1024 * 1024; // 150 MB per concert clip
+const MAX_STUDIO_AUDIO_BYTES = 50 * 1024 * 1024; // 50 MB for the studio track
+
+function tooLargeError(message: string): NextResponse {
+  return NextResponse.json({ error: message }, { status: 413 });
+}
+
 export async function GET(req: NextRequest) {
   const { searchParams } = new URL(req.url);
   const artistFilter = searchParams.get("artist")?.trim().toLowerCase();
@@ -42,6 +52,15 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    // Cheap pre-gate before any body parsing happens: reject oversized bodies
+    // based on Content-Length (approximate; enforced again per-file below).
+    const contentLength = Number(req.headers.get("content-length") ?? "0");
+    if (Number.isFinite(contentLength) && contentLength > MAX_TOTAL_UPLOAD_BYTES) {
+      return tooLargeError(
+        "Upload too large. Maximum total upload size is 400 MB."
+      );
+    }
+
     const contentType = req.headers.get("content-type") || "";
     let contact = "";
     let channelRaw = "whatsapp";
@@ -147,6 +166,11 @@ export async function POST(req: NextRequest) {
 
       const studioAudioEntry = formData.get("studio_audio");
       if (studioAudioEntry instanceof File && studioAudioEntry.size > 0) {
+        if (studioAudioEntry.size > MAX_STUDIO_AUDIO_BYTES) {
+          return tooLargeError(
+            "Studio audio exceeds the 50 MB limit."
+          );
+        }
         const audioBuf = await studioAudioEntry.arrayBuffer();
         studioAudioFile = {
           buffer: Buffer.from(audioBuf),
@@ -166,8 +190,20 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      let totalUploadBytes = 0;
       for (const entry of fileEntries) {
         if (entry.size > 0) {
+          if (entry.size > MAX_VIDEO_FILE_BYTES) {
+            return tooLargeError(
+              `"${entry.name}" exceeds the 150 MB per-clip limit.`
+            );
+          }
+          totalUploadBytes += entry.size;
+          if (totalUploadBytes > MAX_TOTAL_UPLOAD_BYTES) {
+            return tooLargeError(
+              "Upload too large. Maximum total upload size is 400 MB."
+            );
+          }
           const arrayBuf = await entry.arrayBuffer();
           uploadedFiles.push({
             buffer: Buffer.from(arrayBuf),
