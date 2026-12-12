@@ -31,6 +31,7 @@ import {
   VolumeX,
 } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
+import { getPlanetSpriteUrl } from "@/lib/universe-assets";
 import type {
   EnrichedSocialPost,
   FeedTab,
@@ -828,6 +829,7 @@ export function SocialFeedView({
           target.tagName === "TEXTAREA" ||
           target.isContentEditable);
 
+      if (e.defaultPrevented) return;
       if (e.key === "Escape") {
         if (fullscreenState) {
           setFullscreenState(null);
@@ -1249,14 +1251,22 @@ export function SocialFeedView({
     >
       {/* Top Minimal Floating Bar — compact <=390px single-line fit on mobile */}
       <header className="pointer-events-none fixed inset-x-0 top-0 z-40 flex max-w-full items-center justify-between gap-1 px-2 py-2.5 sm:gap-2 sm:px-6 sm:py-3.5">
-        {/* Left: Persistent Back to Solar System */}
+        {/* Left: Persistent Back to Solar System with Pulse Feed 2D Planet Sprite */}
         <button
           type="button"
           onClick={onBackToSolarSystem}
           aria-label="Back to Solar System"
-          className="pointer-events-auto inline-flex h-9 w-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#07070A]/80 font-mono-tech text-[10px] font-bold tracking-[0.14em] uppercase whitespace-nowrap text-[#F7F7F2] backdrop-blur-md transition-colors hover:border-[#D9FF00] hover:text-[#D9FF00] cursor-pointer sm:h-auto sm:w-auto sm:px-4 sm:py-2"
+          className="pointer-events-auto inline-flex h-9 shrink-0 items-center justify-center gap-1.5 rounded-full border border-white/15 bg-[#07070A]/80 px-2.5 font-mono-tech text-[10px] font-bold tracking-[0.14em] uppercase whitespace-nowrap text-[#F7F7F2] backdrop-blur-md transition-colors hover:border-[#D9FF00] hover:text-[#D9FF00] cursor-pointer sm:h-auto sm:w-auto sm:px-4 sm:py-2"
         >
           <ArrowLeft className="h-4 w-4 shrink-0 text-[#D9FF00] sm:h-3.5 sm:w-3.5" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={getPlanetSpriteUrl("feed")}
+            alt=""
+            width={18}
+            height={18}
+            className="h-[18px] w-[18px] shrink-0 object-contain"
+          />
           <span className="hidden sm:inline">BACK TO SOLAR SYSTEM</span>
         </button>
 

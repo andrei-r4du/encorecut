@@ -11,3 +11,6 @@ coverage/
 *.log
 tsconfig.tsbuildinfo
 .DS_Store
+tools/planet-forge/target/
+tools/planet-forge/Planet-Forge.exe
+tools/planet-forge/previews/
