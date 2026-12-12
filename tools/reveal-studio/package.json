@@ -1,0 +1,21 @@
+{
+  "name": "encorecut-reveal-studio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Standalone 144 BPM Apple-launch-style 60fps promo video generator for EncoreCut (16:9 & 9:16).",
+  "scripts": {
+    "render": "node src/cli.mjs",
+    "render:16x9": "node src/cli.mjs --format 16x9",
+    "render:9x16": "node src/cli.mjs --format 9x16",
+    "render:audio": "node src/cli.mjs --audio-only",
+    "verify": "node src/cli.mjs --verify-only"
+  },
+  "dependencies": {
+    "@fontsource/jetbrains-mono": "^5.2.5",
+    "@fontsource/space-grotesk": "^5.2.5",
+    "ffmpeg-static": "^5.2.0",
+    "ffprobe-static": "^3.1.0",
+    "playwright-core": "^1.52.0"
+  }
+}
