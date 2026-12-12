@@ -505,7 +505,7 @@ export async function alignRawWithStudioPreview(params: {
       semitoneShift: best.semi,
       tempoRatio: Number(best.tempoRatio.toFixed(4)),
       confidence: conf,
-      note: `Your live clip plays a different section of the song than the ${Math.round(studioDur)}s studio preview (sync score ${(best.combined * 100).toFixed(0)}%, margin ${(distinctMargin * 100).toFixed(0)}%). Smart Sync Guard kept your original live performance in perfect lip-sync with 5-band Rescue EQ & -14 LUFS mastering — attach a full studio MP3/WAV in Audio Lab to studio-swap any section.`,
+      note: `Your live clip plays a different section of the song than the ${Math.round(studioDur)}s studio preview (sync score ${(best.combined * 100).toFixed(0)}%, margin ${(distinctMargin * 100).toFixed(0)}%). Smart Sync Guard kept your original live performance in perfect lip-sync with 5-band Rescue EQ & -14 LUFS mastering — attach a full studio MP3/WAV in Capture & Upload to studio-swap any section.`,
     };
   }
 

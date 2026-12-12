@@ -171,7 +171,7 @@ export function EncoreCutSolarApp({
     "connecting" | "live" | "reconnecting"
   >("live");
 
-  // === CAPTURE & AUDIO LAB STATE ===
+  // === CAPTURE & AUDIO STUDIO STATE ===
   const [stageQr, setStageQr] = useState(initialStageQr);
   const [selectedSlotId, setSelectedSlotId] = useState<string>(
     () =>
@@ -238,23 +238,10 @@ export function EncoreCutSolarApp({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const studioAudioInputRef = useRef<HTMLInputElement | null>(null);
-  const audioStep2Ref = useRef<HTMLDivElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const fallbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const isRenderingRef = useRef(false);
   isRenderingRef.current = isRendering;
-
-  // Focus Audio Lab Step 2 smoothly when opening the EQ Master vs Replace moon directly
-  useEffect(() => {
-    if (activeMoon === "eq-vs-replace") {
-      requestAnimationFrame(() => {
-        audioStep2Ref.current?.scrollIntoView({
-          behavior: "smooth",
-          block: "start",
-        });
-      });
-    }
-  }, [activeMoon]);
 
   // Clean blob URL lifecycle for uploaded video preview (zero memory leaks)
   useEffect(() => {
@@ -822,14 +809,14 @@ export function EncoreCutSolarApp({
   const planetBadges = useMemo(
     () => ({
       capture:
-        uploadedFiles.length > 0
+        (uploadedFiles.length > 0
           ? `${uploadedFiles.length} FILE`
-          : activeStage?.short_tag ?? "STAGE",
-      audio: selectedCatalogTrack
-        ? "CUSTOM"
-        : audioMode === "eq_master"
-          ? "EQ"
-          : "STUDIO",
+          : activeStage?.short_tag ?? "STAGE") +
+        (selectedCatalogTrack
+          ? " · CUSTOM"
+          : audioMode === "eq_master"
+            ? " · EQ"
+            : ""),
       cinema: isRendering
         ? "RENDER"
         : activeCinemaJob
@@ -884,8 +871,6 @@ export function EncoreCutSolarApp({
 
   const isCaptureWorkspace =
     activeMoon === "sample-clips" || activeMoon === "upload-video";
-  const isAudioWorkspace =
-    activeMoon === "detect-search" || activeMoon === "eq-vs-replace";
 
   const adapterPills = useMemo(
     () =>
@@ -1182,12 +1167,10 @@ export function EncoreCutSolarApp({
                 </span>
                 <span className="hidden sm:inline">
                   {planet.id === "capture"
-                    ? "Capture"
-                    : planet.id === "audio"
-                      ? "Audio Lab"
-                      : planet.id === "cinema"
-                        ? "Cinema"
-                        : "War Room"}
+                    ? "Capture & Sound"
+                    : planet.id === "cinema"
+                      ? "Cinema"
+                      : "War Room"}
                 </span>
               </button>
             );
@@ -1311,19 +1294,10 @@ export function EncoreCutSolarApp({
                   </div>
 
                   <div className="min-w-0 flex-1 space-y-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#D9FF00]">
-                        {uploadedFiles.length > 0
-                          ? "CUSTOM VIDEO READY"
-                          : "STAGE CAPTURE READY"}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => handleSelectMoon("audio", "detect-search")}
-                        className="shrink-0 whitespace-nowrap font-mono-tech text-[10px] font-bold tracking-[0.12em] uppercase text-[#00E5FF] hover:underline cursor-pointer"
-                      >
-                        Open Audio Lab →
-                      </button>
+                    <div className="font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#D9FF00]">
+                      {uploadedFiles.length > 0
+                        ? "CUSTOM VIDEO READY"
+                        : "STAGE CAPTURE READY"}
                     </div>
                     <div className="truncate text-base font-bold text-[#F7F7F2]">
                       {uploadedFiles.length > 0
@@ -1442,85 +1416,12 @@ export function EncoreCutSolarApp({
                   </div>
                 </div>
 
-                {/* Single Optional Contact Field + Clean Consent */}
-                <div className="space-y-3">
-                  <div>
-                    <label
-                      htmlFor="encorecut-contact-input"
-                      className="block font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]"
-                    >
-                      Send Reel To (Optional Phone or Email)
-                    </label>
-                    <input
-                      id="encorecut-contact-input"
-                      type="text"
-                      value={contact}
-                      onChange={(e) => setContact(e.target.value)}
-                      placeholder="+40722123456 or you@example.com"
-                      className="mt-1.5 w-full border-b border-white/20 bg-transparent py-2 font-mono-tech text-[16px] text-[#F7F7F2] placeholder:text-[#636878] focus:border-[#D9FF00] focus:outline-none sm:text-xs"
-                    />
-                  </div>
-
-                  <label className="flex items-start gap-2.5 text-xs text-[#9CA3AF] cursor-pointer">
-                    <input
-                      type="checkbox"
-                      checked={ugcConsent}
-                      onChange={(e) => setUgcConsent(e.target.checked)}
-                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#D9FF00]"
-                    />
-                    <span>
-                      Clear clip for artist highlights &amp; unlock studio 9:16
-                      reel.
-                    </span>
-                  </label>
-                </div>
-              </form>
-            )}
-
-            {/* ============================================================
-                PLANET 02: AUDIO LAB — VISUAL 2-STEP STUDIO CONSOLE
-               ============================================================ */}
-            {isAudioWorkspace && (
-              <div className="space-y-5">
-                {/* Attached Custom Clip Context Bar (Capture <-> Audio Lab continuity) */}
-                {uploadedFiles.length > 0 && (
-                  <div className="flex items-center justify-between gap-2.5 border border-[#D9FF00]/35 bg-[#D9FF00]/[0.07] px-3 py-2">
-                    <div className="flex min-w-0 items-center gap-2">
-                      <Film className="h-3.5 w-3.5 shrink-0 text-[#D9FF00]" />
-                      <span className="truncate font-mono-tech text-[11px] font-semibold text-[#F7F7F2]">
-                        Custom clip attached: {uploadedFiles[0].name}
-                        {previewDurationSec !== null
-                          ? ` · ${previewDurationSec.toFixed(0)}s`
-                          : ""}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => handleSelectMoon("capture", "upload-video")}
-                      className="shrink-0 whitespace-nowrap font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00] hover:underline cursor-pointer"
-                    >
-                      ← Clip
-                    </button>
-                  </div>
-                )}
-
-                {/* STEP 1 — TRACK IDENTITY + INLINE LIVE SEARCH */}
-                <div className="space-y-3">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
-                      STEP 01 · TRACK IDENTITY
-                    </div>
-                    {uploadedFiles.length === 0 && (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleSelectMoon("capture", "sample-clips")
-                        }
-                        className="shrink-0 whitespace-nowrap font-mono-tech text-[10px] font-bold uppercase text-[#9CA3AF] hover:text-[#D9FF00] cursor-pointer"
-                      >
-                        ← Clip
-                      </button>
-                    )}
+                {/* ============================================================
+                    MERGED AUDIO STUDIO — TRACK IDENTITY, SEARCH & MODE
+                   ============================================================ */}
+                <div className="space-y-3 border-b border-white/10 pb-5">
+                  <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
+                    SOUNDTRACK · TRACK IDENTITY
                   </div>
 
                   {/* Single Deduplicated Track Identity Card */}
@@ -1660,13 +1561,10 @@ export function EncoreCutSolarApp({
                   </div>
                 </div>
 
-                {/* STEP 2 — TWO CLEAR VISUAL AUDIO MODES */}
-                <div
-                  ref={audioStep2Ref}
-                  className="space-y-3 border-t border-white/10 pt-5"
-                >
+                {/* Audio Processing Mode + Live A/B Studio Visualizer */}
+                <div className="space-y-3 border-b border-white/10 pb-5">
                   <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#D9FF00]">
-                    STEP 02 · AUDIO PROCESSING MODE
+                    AUDIO PROCESSING MODE
                   </div>
 
                   <div className="grid grid-cols-1 gap-2.5">
@@ -1745,35 +1643,68 @@ export function EncoreCutSolarApp({
                       />
                     </div>
                   )}
+
+                  {/* VISUAL EQ / FREQUENCY CURVE + INSTANT A/B LISTEN */}
+                  <AudioStudioVisualizer
+                    mode={audioMode}
+                    crowdBedPct={crowdBedPct}
+                    rawMediaUrl={activePreviewVideoSrc}
+                    studioPreviewUrl={activeStudioPreviewSrc}
+                    artistLabel={
+                      selectedCatalogTrack
+                        ? selectedCatalogTrack.artist
+                        : uploadedFiles.length > 0
+                          ? "Custom Clip"
+                          : detectedArtist
+                    }
+                    trackLabel={
+                      selectedCatalogTrack
+                        ? selectedCatalogTrack.track_title
+                        : uploadedFiles.length > 0
+                          ? uploadedFiles[0].name
+                          : detectedTrack
+                    }
+                    energyRef={labAudioEnergyRef}
+                  />
                 </div>
 
-                {/* VISUAL EQ / FREQUENCY CURVE + INSTANT A/B LISTEN */}
-                <AudioStudioVisualizer
-                  mode={audioMode}
-                  crowdBedPct={crowdBedPct}
-                  rawMediaUrl={activePreviewVideoSrc}
-                  studioPreviewUrl={activeStudioPreviewSrc}
-                  artistLabel={
-                    selectedCatalogTrack
-                      ? selectedCatalogTrack.artist
-                      : uploadedFiles.length > 0
-                        ? "Custom Clip"
-                        : detectedArtist
-                  }
-                  trackLabel={
-                    selectedCatalogTrack
-                      ? selectedCatalogTrack.track_title
-                      : uploadedFiles.length > 0
-                        ? uploadedFiles[0].name
-                        : detectedTrack
-                  }
-                  energyRef={labAudioEnergyRef}
-                />
-              </div>
+                {/* Single Optional Contact Field + Clean Consent */}
+                <div className="space-y-3">
+                  <div>
+                    <label
+                      htmlFor="encorecut-contact-input"
+                      className="block font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]"
+                    >
+                      Send Reel To (Optional Phone or Email)
+                    </label>
+                    <input
+                      id="encorecut-contact-input"
+                      type="text"
+                      value={contact}
+                      onChange={(e) => setContact(e.target.value)}
+                      placeholder="+40722123456 or you@example.com"
+                      className="mt-1.5 w-full border-b border-white/20 bg-transparent py-2 font-mono-tech text-[16px] text-[#F7F7F2] placeholder:text-[#636878] focus:border-[#D9FF00] focus:outline-none sm:text-xs"
+                    />
+                  </div>
+
+                  <label className="flex items-start gap-2.5 text-xs text-[#9CA3AF] cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={ugcConsent}
+                      onChange={(e) => setUgcConsent(e.target.checked)}
+                      className="mt-0.5 h-3.5 w-3.5 shrink-0 accent-[#D9FF00]"
+                    />
+                    <span>
+                      Clear clip for artist highlights &amp; unlock studio 9:16
+                      reel.
+                    </span>
+                  </label>
+                </div>
+              </form>
             )}
 
             {/* ============================================================
-                PLANET 03: REEL CINEMA — WATCH & A/B AUDITION
+                PLANET 02: REEL CINEMA — WATCH & A/B AUDITION
                ============================================================ */}
             {activeMoon === "watch-ab" && (
               <div className="space-y-3">
@@ -1919,7 +1850,7 @@ export function EncoreCutSolarApp({
             )}
 
             {/* ============================================================
-                PLANET 03: REEL CINEMA — SAFE-ZONE & SHARE
+                PLANET 02: REEL CINEMA — SAFE-ZONE & SHARE
                ============================================================ */}
             {activeMoon === "safezone-share" && (
               <div className="space-y-3">
@@ -1941,7 +1872,7 @@ export function EncoreCutSolarApp({
             )}
 
             {/* ============================================================
-                PLANET 04: WAR ROOM — LIVE CLIPS & SUPERCUT
+                PLANET 03: WAR ROOM — LIVE CLIPS & SUPERCUT
                ============================================================ */}
             {activeMoon === "live-clips" && (
               <div className="space-y-4">
@@ -2114,7 +2045,7 @@ export function EncoreCutSolarApp({
             )}
 
             {/* ============================================================
-                PLANET 04: WAR ROOM — APPROVALS, SPONSORS & FAN CRM
+                PLANET 03: WAR ROOM — APPROVALS, SPONSORS & FAN CRM
                ============================================================ */}
             {activeMoon === "approvals" && (
               <RightsQueueTab
@@ -2142,8 +2073,8 @@ export function EncoreCutSolarApp({
             {activeMoon === "fan-crm" && <FanCrmTab jobs={jobs} compact />}
           </div>
 
-          {/* Sticky Bottom Footer for Capture & Upload and Audio Lab so RENDER REEL is always visible without scrolling */}
-          {(isCaptureWorkspace || isAudioWorkspace) && (
+          {/* Sticky Bottom Footer for Capture & Upload so RENDER REEL is always visible without scrolling */}
+          {isCaptureWorkspace && (
             <div className="shrink-0 border-t border-white/10 bg-[#06070C]/95 px-6 py-3 backdrop-blur-md">
               {renderError && (
                 <div className="mb-2.5 flex items-center gap-2 border-l-2 border-[#FF4D1C] bg-[#FF4D1C]/10 px-3 py-2 text-xs text-[#FFB39E]">
@@ -2152,45 +2083,24 @@ export function EncoreCutSolarApp({
                 </div>
               )}
 
-              {isCaptureWorkspace ? (
-                <button
-                  type="submit"
-                  form="capture-render-form"
-                  disabled={isRendering}
-                  className="liquid-cta flex w-full items-center justify-center gap-2 py-3 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-50"
-                >
-                  {isRendering ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Rendering Reel...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>RENDER REEL</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void handleRenderClip()}
-                  disabled={isRendering}
-                  className="liquid-cta flex w-full items-center justify-center gap-2 py-3 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-50"
-                >
-                  {isRendering ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      <span>Rendering Reel...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>RENDER REEL</span>
-                      <ArrowRight className="h-4 w-4" />
-                    </>
-                  )}
-                </button>
-              )}
+              <button
+                type="submit"
+                form="capture-render-form"
+                disabled={isRendering}
+                className="liquid-cta flex w-full items-center justify-center gap-2 py-3 text-xs font-bold tracking-[0.2em] uppercase cursor-pointer disabled:opacity-50"
+              >
+                {isRendering ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    <span>Rendering Reel...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>RENDER REEL</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </>
+                )}
+              </button>
             </div>
           )}
         </aside>

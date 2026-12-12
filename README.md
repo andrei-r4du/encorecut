@@ -35,11 +35,10 @@ npm run dev
 
 - On first boot, `predev` (`scripts/seed-demo-media.mjs --if-needed`) fetches real keyless 30-second artist previews from Deezer (with automatic offline fallback), renders 4 distinct 24fps animated artist captures & pre-rendered 9:16 reels (*The Motans*, *INNA*, *Lil Uzi Vert*, *Swae Lee*), and seeds 6 War Room jobs.
 - Binds to `0.0.0.0:3000` (override with `PORT`).
-- **Solar System Overview**: `http://127.0.0.1:3000/` (use the 3D Solar System or the 1-click bottom Pipeline Stepper)
-  - `01 CAPTURE & UPLOAD` — Film live from mobile camera (`capture="environment"`), upload up to 3 MP4/MOV clips, or pick 1-tap stage captures
-  - `02 AUDIO LAB` — Auto-detect or live-search any song via keyless Deezer API, choose `RESCUE & MASTER ORIGINAL` (real-time Web Audio Biquad EQ + FFmpeg rescue chain) or `REPLACE WITH STUDIO TRACK` + Crowd Ambience slider, and audition live with 28-band FFT A/B switching
-  - `03 REEL CINEMA` — 9:16 playback over RFC 7233 HTTP 206 byte-range streaming with synced Raw vs Master A/B switching, measured FFmpeg loudness delta (`dB`), TikTok/Reels `870×1360` Safe-Zone HUD, live artist-clearance unlock, WhatsApp/SMS/email delivery link, and `object-contain` fullscreen
-  - `04 WAR ROOM` — Live Clips & Multi-Angle Fan Supercut stitching (2–5 same-song clips), per-artist Manual Approval gates & `<70%` review queue, Sponsor Proof-of-Performance (click-to-filter + CSV/JSON export) & Beach, Please! → NIBIRU 2027 ROI Simulator, and Fan CRM CSV export
+- **Solar System Overview**: `http://127.0.0.1:3000/` (use the 3-planet 3D Solar System or the 1-click bottom Pipeline Stepper)
+  - `01 CAPTURE & UPLOAD` — One seamless studio form: film live from mobile camera (`capture="environment"`), upload up to 3 MP4/MOV clips, or pick 1-tap stage captures; auto-identify tracks via Gemini 3.8 Flash live song ID or search keyless Deezer (or attach a full studio `.mp3`/`.wav` stem); choose `RESCUE & MASTER ORIGINAL` (real-time 5-band Web Audio Biquad EQ + FFmpeg rescue chain) or `REPLACE WITH STUDIO TRACK` (with 20 Hz Chromagram + Onset Flux phase-lock & Smart Sync Guard) + Crowd Ambience slider, and audition live with 28-band FFT `A/B LISTEN`
+  - `02 REEL CINEMA` — 9:16 playback over RFC 7233 HTTP 206 byte-range streaming with synced Raw vs Master A/B switching, measured FFmpeg loudness delta (`dB`), Smart Sync Guard telemetry, TikTok/Reels `870×1360` Safe-Zone HUD, live artist-clearance unlock, WhatsApp/SMS/email delivery link, and `createPortal` `100dvh` black-bar fullscreen
+  - `03 WAR ROOM` — Live Clips & Multi-Angle Fan Supercut stitching (2–5 same-song clips), per-artist Manual Approval gates & `<70%` review queue, Clip Inspector with manual studio sync-offset fine-tuning, Sponsor Proof-of-Performance (click-to-filter + CSV/JSON export) & Beach, Please! → NIBIRU 2027 ROI Simulator, and Fan CRM CSV export
 - **Direct Routes**: `/stage/main_stage`, `/stage/arena_stage`, `/stage/side_stage`, `/war-room`.
 - **Real Concert Footage Drop-In**: Place real concert `.mp4` clips in `custom-concert-clips/` and re-run `npm run seed`.
 
