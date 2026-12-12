@@ -29,12 +29,34 @@ function formatCount(n: number): string {
   return String(n);
 }
 
+function matchesPreset(
+  sim: RoiSimulationInput,
+  preset: RoiSimulationInput
+): boolean {
+  return (
+    sim.attendees === preset.attendees &&
+    sim.optInRatePct === preset.optInRatePct &&
+    sim.clipsPerOptedInFan === preset.clipsPerOptedInFan &&
+    sim.viewsPerClipLow === preset.viewsPerClipLow &&
+    sim.viewsPerClipHigh === preset.viewsPerClipHigh &&
+    sim.cpmEur === preset.cpmEur &&
+    sim.costPerClipUsd === preset.costPerClipUsd &&
+    sim.costPerClipEur === preset.costPerClipEur &&
+    sim.nibiruConversionRatePct === preset.nibiruConversionRatePct &&
+    sim.avgNibiruPassEur === preset.avgNibiruPassEur &&
+    sim.sponsorPartnersCount === preset.sponsorPartnersCount &&
+    sim.sponsorFeePerPartnerEur === preset.sponsorFeePerPartnerEur
+  );
+}
+
 export function SponsorRoiTab({
   jobs,
   compact = false,
   onSelectSponsor,
 }: SponsorRoiTabProps) {
   const [sim, setSim] = useState<RoiSimulationInput>(TARGET_ROI_PRESET);
+  const isConservativeActive = matchesPreset(sim, CONSERVATIVE_ROI_PRESET);
+  const isTargetActive = matchesPreset(sim, TARGET_ROI_PRESET);
 
   const sponsorRows = useMemo(() => aggregateSponsorAttribution(jobs), [jobs]);
   const roi = useMemo(() => calculateFestivalRoi(sim), [sim]);
@@ -244,7 +266,7 @@ export function SponsorRoiTab({
               type="button"
               onClick={() => setSim(CONSERVATIVE_ROI_PRESET)}
               className={`rounded-full px-4 py-2 text-xs font-semibold transition-colors cursor-pointer ${
-                sim.optInRatePct === 10
+                isConservativeActive
                   ? "bg-[#F5F7FB] text-[#090B10]"
                   : "glass-pill text-[#9AA3B2] hover:text-[#F5F7FB]"
               }`}
@@ -255,7 +277,7 @@ export function SponsorRoiTab({
               type="button"
               onClick={() => setSim(TARGET_ROI_PRESET)}
               className={`rounded-full px-4 py-2 text-xs font-bold transition-colors cursor-pointer ${
-                sim.optInRatePct === 25
+                isTargetActive
                   ? "bg-[#D9FF00] text-[#07070A]"
                   : "glass-pill text-[#9CA3AF] hover:text-[#F7F7F2]"
               }`}
@@ -299,7 +321,7 @@ export function SponsorRoiTab({
 
           <div className="glass-inset p-4">
             <div className="flex justify-between text-xs">
-              <span className="text-[#9AA3B2]">Clips per Fan</span>
+              <span className="text-[#9AA3B2]">Reels per Fan</span>
               <span className="font-mono-tech font-bold text-[#FBBF24]">
                 {sim.clipsPerOptedInFan.toFixed(1)}×
               </span>
@@ -428,9 +450,31 @@ export function SponsorRoiTab({
             <div className={`font-mono-tech mt-1 font-bold text-[#F5F7FB] ${compact ? "text-lg" : "text-2xl"}`}>
               {formatEur(roi.b2bSponsorSeasonRevenueEur)}
             </div>
-            <div className="mt-1 font-mono-tech text-[11px] text-[#7DD3FC]">
-              {roi.roiMultipleLow}×–{roi.roiMultipleHigh}× compute ROI
+            <div className="mt-1 font-mono-tech text-[11px] text-[#9AA3B2]">
+              {sim.sponsorPartnersCount} partners × €
+              {(sim.sponsorFeePerPartnerEur / 1000).toFixed(0)}K / season
             </div>
+          </div>
+        </div>
+
+        {/* Blended Season Projection Summary Bar */}
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#7DD3FC]/25 bg-[#7DD3FC]/[0.07] px-4 py-3 text-xs">
+          <div className="text-[#9AA3B2]">
+            <span className="font-semibold text-[#F5F7FB]">
+              Total Season Value (EMV + Tour Passes + Partner Tier):
+            </span>{" "}
+            <span className="font-mono-tech font-bold text-[#F5F7FB]">
+              {formatEur(roi.totalDirectAndEmvLowEur)}–
+              {formatEur(roi.totalDirectAndEmvHighEur)}
+            </span>{" "}
+            on{" "}
+            <span className="font-mono-tech text-[#F5F7FB]">
+              €{Math.round(roi.computeCostEur).toLocaleString("en-US")}
+            </span>{" "}
+            compute
+          </div>
+          <div className="font-mono-tech font-bold text-[#7DD3FC]">
+            {roi.roiMultipleLow}×–{roi.roiMultipleHigh}× blended compute ROI
           </div>
         </div>
 
@@ -440,14 +484,14 @@ export function SponsorRoiTab({
             <span className="font-semibold text-[#F5F7FB]">
               Conservative 10%:
             </span>{" "}
-            {formatCount(conservativeRoi.totalClips)} clips •{" "}
+            {formatCount(conservativeRoi.totalClips)} reels •{" "}
             {formatEur(conservativeRoi.emvLowEur)}–
             {formatEur(conservativeRoi.emvHighEur)} EMV +{" "}
             {formatEur(conservativeRoi.nibiruPassRevenueEur)} tour passes
           </div>
           <div>
             <span className="font-semibold text-[#F5F7FB]">Target 25%:</span>{" "}
-            {formatCount(targetRoi.totalClips)} clips •{" "}
+            {formatCount(targetRoi.totalClips)} reels •{" "}
             {formatEur(targetRoi.emvLowEur)}–{formatEur(targetRoi.emvHighEur)}{" "}
             EMV + {formatEur(targetRoi.nibiruPassRevenueEur)} tour passes
           </div>

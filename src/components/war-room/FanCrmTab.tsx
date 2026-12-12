@@ -13,15 +13,25 @@ export function FanCrmTab({ jobs, compact = false }: FanCrmTabProps) {
   const [query, setQuery] = useState("");
   const [artistFilter, setArtistFilter] = useState("ALL");
 
+  const eligibleJobs = useMemo(
+    () =>
+      jobs.filter((j) => {
+        if (!j.fan.ugc_consent) return false;
+        if (j.meta?.rejected) return false;
+        if (!j.fan.contact.trim()) return false;
+        return true;
+      }),
+    [jobs]
+  );
+
   const artists = useMemo(() => {
-    const set = new Set(jobs.map((j) => j.audio_match.artist));
+    const set = new Set(eligibleJobs.map((j) => j.audio_match.artist));
     return ["ALL", ...Array.from(set)];
-  }, [jobs]);
+  }, [eligibleJobs]);
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return jobs.filter((j) => {
-      if (!j.fan.ugc_consent) return false;
+    return eligibleJobs.filter((j) => {
       if (artistFilter !== "ALL" && j.audio_match.artist !== artistFilter) {
         return false;
       }
@@ -33,7 +43,7 @@ export function FanCrmTab({ jobs, compact = false }: FanCrmTabProps) {
         j.fan.stage_qr.toLowerCase().includes(q)
       );
     });
-  }, [artistFilter, jobs, query]);
+  }, [artistFilter, eligibleJobs, query]);
 
   const handleExportCsv = () => {
     const header = [

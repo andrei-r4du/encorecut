@@ -54,12 +54,14 @@ export function RightsQueueTab({
   return (
     <div className={compact ? "space-y-5" : "space-y-8"}>
       {/* Artist Approval Rules */}
-      <section className={`glass-panel ${compact ? "p-4" : "p-6"}`}>
+      <section className={`glass-panel ${compact ? "p-4 sm:p-5" : "p-6"}`}>
         <div className={compact ? "mb-3.5" : "mb-5"}>
           <div className="font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#00E5FF]">
             Artist &amp; Label Controls
           </div>
-          <h2 className={`mt-1 font-bold text-[#F7F7F2] ${compact ? "text-base" : "text-xl"}`}>
+          <h2
+            className={`mt-1 font-bold text-[#F7F7F2] ${compact ? "text-base" : "text-xl"}`}
+          >
             Manual Approval Mode Per Artist
           </h2>
         </div>
@@ -75,7 +77,7 @@ export function RightsQueueTab({
             return (
               <div
                 key={art.artist}
-                className={`flex items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 backdrop-blur-md transition-colors ${
+                className={`flex min-w-0 items-center justify-between gap-3 rounded-2xl border px-3.5 py-3 backdrop-blur-md transition-colors ${
                   active
                     ? "border-[#FF4D1C]/50 bg-[#FF4D1C]/10"
                     : "border-white/10 bg-white/[0.035]"
@@ -119,14 +121,18 @@ export function RightsQueueTab({
       </section>
 
       {/* Pending Approvals */}
-      <section className={`glass-panel ${compact ? "p-4" : "p-6"}`}>
-        <div className={`flex items-center justify-between gap-3 ${compact ? "mb-3.5" : "mb-5"}`}>
+      <section className={`glass-panel ${compact ? "p-4 sm:p-5" : "p-6"}`}>
+        <div
+          className={`flex flex-wrap items-center justify-between gap-3 ${compact ? "mb-3.5" : "mb-5"}`}
+        >
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 font-mono-tech text-[10px] font-bold tracking-[0.2em] uppercase text-[#FF4D1C]">
               <ShieldAlert className="h-3.5 w-3.5 shrink-0" />
               <span>Rights &amp; Confidence Queue</span>
             </div>
-            <h2 className={`mt-1 font-bold text-[#F7F7F2] ${compact ? "text-base" : "text-xl"}`}>
+            <h2
+              className={`mt-1 font-bold text-[#F7F7F2] ${compact ? "text-base" : "text-xl"}`}
+            >
               Clips Waiting for Sign-Off
             </h2>
           </div>
@@ -142,19 +148,21 @@ export function RightsQueueTab({
           </div>
         ) : (
           <div
-            className={`grid grid-cols-1 gap-4 ${
-              compact ? "" : "lg:grid-cols-2"
-            }`}
+            className={
+              compact
+                ? "grid grid-cols-1 gap-4"
+                : "grid grid-cols-1 gap-5 lg:grid-cols-2"
+            }
           >
             {reviewQueue.map((job) => (
               <div
                 key={job.job_id}
-                className="glass-inset flex items-start gap-3.5 overflow-hidden p-3.5"
+                className={`glass-inset flex min-w-0 flex-col gap-3.5 overflow-hidden p-3.5 sm:flex-row sm:items-start`}
               >
                 {/* 9:16 Video Thumbnail pinned to natural aspect ratio (self-start prevents vertical black-bar stretch) */}
                 <div
-                  className={`aspect-[9/16] shrink-0 self-start overflow-hidden rounded-xl border border-white/12 bg-black ${
-                    compact ? "w-28" : "w-32"
+                  className={`mx-auto aspect-[9/16] w-full max-w-[170px] shrink-0 self-start overflow-hidden rounded-xl border border-white/12 bg-black sm:mx-0 sm:max-w-none ${
+                    compact ? "sm:w-28" : "sm:w-32"
                   }`}
                 >
                   {job.outputs.rendered_reel_url ? (
@@ -175,29 +183,29 @@ export function RightsQueueTab({
                 {/* Metadata + Clean Stacked Action Controls */}
                 <div className="flex min-w-0 flex-1 flex-col gap-3">
                   <div className="min-w-0 space-y-1.5">
-                    <div className="text-sm font-bold leading-snug text-[#F7F7F2]">
+                    <div className="break-words text-sm font-bold leading-snug text-[#F7F7F2]">
                       {job.audio_match.artist} — {job.audio_match.track_title}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono-tech rounded-full bg-[#FF4D1C]/18 px-2.5 py-0.5 text-[10px] font-bold text-[#FF4D1C]">
+                      <span className="font-mono-tech shrink-0 rounded-full bg-[#FF4D1C]/18 px-2.5 py-0.5 text-[10px] font-bold text-[#FF4D1C]">
                         {Math.round(job.audio_match.confidence * 100)}% match
                       </span>
                       <span
                         title="AI Viral Score (0–100): predicts clip energy & organic shareability"
-                        className="font-mono-tech rounded-full bg-[#D9FF00]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#D9FF00]"
+                        className="font-mono-tech shrink-0 rounded-full bg-[#D9FF00]/15 px-2.5 py-0.5 text-[10px] font-bold text-[#D9FF00]"
                       >
                         Viral {job.video_analysis.viral_score}/100
                       </span>
                     </div>
 
-                    <p className="text-[11px] leading-relaxed text-[#FBBF24]">
+                    <p className="break-words text-[11px] leading-relaxed text-[#FBBF24]">
                       {job.meta?.review_reason ??
                         "Flagged by confidence or manual artist approval rule"}
                     </p>
 
                     <div className="truncate font-mono-tech text-[11px] text-[#9CA3AF]">
-                      {job.fan.contact}
+                      {job.fan.contact.trim() || "Anonymous fan"}
                     </div>
                   </div>
 
@@ -206,7 +214,7 @@ export function RightsQueueTab({
                       type="button"
                       disabled={busyId === job.job_id}
                       onClick={() => handleAction(job.job_id, "approve")}
-                      className="liquid-cta inline-flex w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-bold tracking-wider uppercase cursor-pointer disabled:opacity-50"
+                      className="liquid-cta inline-flex w-full items-center justify-center gap-1.5 rounded-full px-3.5 py-2 text-[11px] font-bold tracking-wider uppercase whitespace-nowrap cursor-pointer disabled:opacity-50"
                     >
                       <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                       <span>Approve &amp; Publish</span>
