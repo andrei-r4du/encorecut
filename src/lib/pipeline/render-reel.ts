@@ -33,6 +33,8 @@ export interface RenderReelParams {
   audioMastering?: boolean;
   allowShortOverlap?: boolean;
   studioTempoRatio?: number;
+  /** Horizontal subject anchor (0.0 = left, 0.5 = center, 1.0 = right) for smart 9:16 cropping */
+  cropXRatio?: number;
 }
 
 export interface RenderReelOutput {
@@ -173,6 +175,7 @@ export async function renderVerticalReel(
     audioMastering = true,
     allowShortOverlap = false,
     studioTempoRatio,
+    cropXRatio = 0.5,
   } = params;
 
   fs.mkdirSync(path.dirname(outputPath), { recursive: true });
@@ -197,7 +200,7 @@ export async function renderVerticalReel(
       ? Number((rawDuration - startSec).toFixed(2))
       : allowShortOverlap && requestedSpan >= 4.5 && requestedSpan < 10
         ? Number(requestedSpan.toFixed(2))
-        : Number(Math.min(25, Math.max(10, requestedSpan)).toFixed(2));
+        : Number(Math.min(28, Math.max(10, requestedSpan)).toFixed(2));
 
   // Source video priority order:
   // (1) user-uploaded MP4 -> (2) custom-concert-clips/*.mp4 -> (3) data/runtime/stock/*.mp4
@@ -349,9 +352,13 @@ export async function renderVerticalReel(
         `[${stockStartInputIdx}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,setsar=1,fps=24,eq=contrast=1.05:saturation=1.10[vbase]`
       );
     } else {
-      // Priority 1: Real user-uploaded concert MP4 with subtle handheld motion polish
+      // Priority 1: Real concert MP4 with subject-centered 9:16 smart crop, gentle handheld polish & broadcast grade
+      const clampedX = Math.max(
+        0.1,
+        Math.min(0.9, Number.isFinite(cropXRatio) ? cropXRatio : 0.5)
+      ).toFixed(3);
       filterParts.push(
-        "[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='28+14*sin(t*0.95)+5*cos(t*3.1)':y='50+16*cos(t*0.8)+5*sin(t*2.6)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12[vbase]"
+        `[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='max(0,min(iw-1080,(iw-1080)*${clampedX}+10*sin(t*0.85)))':y='max(0,min(ih-1920,(ih-1920)*0.42+10*cos(t*0.75)))',setsar=1,fps=24,eq=contrast=1.08:saturation=1.14:brightness=0.01,unsharp=3:3:0.45:3:3:0.0[vbase]`
       );
     }
 

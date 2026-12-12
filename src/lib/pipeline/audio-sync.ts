@@ -258,8 +258,13 @@ function evaluateLag(
   const fluxCorr = fluxSum / count;
   const combined = chromaCorr * 0.72 + fluxCorr * 0.28;
   const overlapSec = count * raw.hopSec;
-  // Slight confidence taper for very short edge overlaps (< 8s) so noisy edge spikes don't outrank real overlaps
-  const lengthFactor = Math.pow(Math.min(1, overlapSec / 8.0), 0.35);
+  // Smooth continuous overlap weighting up to maxPossibleOverlap so full-phrase locks
+  // outrank partial half-clip chord-loop shifts and noisy short edge spikes
+  const maxPossibleOverlap = Math.max(5.0, Math.min(raw.durationSec, studio.durationSec));
+  const lengthFactor = Math.pow(
+    Math.min(1, overlapSec / maxPossibleOverlap),
+    0.16
+  );
   const rankScore = combined * lengthFactor;
 
   return {
@@ -393,7 +398,7 @@ export async function alignRawWithStudioPreview(params: {
   // Pass 1: exact studio tempo (1.0) with ±1 semitone live-tuning tolerance
   let scan = scanTempoAndShift(rawFeat, studioFeat, [1.0], [-1, 0, 1], minOverlapFrames);
 
-  // Pass 2: if Pass 1 didn't lock cleanly, check slight live-band tempo drift (±2% / ±4%)
+  // Pass 2: if Pass 1 didn't lock cleanly, check live-band tempo drift (±2% to ±8%)
   const pass1Best = scan.best;
   const pass1Margin =
     pass1Best && scan.secondDistinct
@@ -409,16 +414,42 @@ export async function alignRawWithStudioPreview(params: {
     const tempoScan = scanTempoAndShift(
       rawFeat,
       studioFeat,
-      [0.96, 0.98, 1.02, 1.04],
+      [0.94, 0.96, 0.98, 1.02, 1.04, 1.06, 1.08],
       [-1, 0, 1],
       minOverlapFrames
     );
     if (
       tempoScan.best &&
-      (!pass1Best || tempoScan.best.rankScore > pass1Best.rankScore + 0.04)
+      (!pass1Best || tempoScan.best.rankScore > pass1Best.rankScore + 0.03)
     ) {
       scan = tempoScan;
     }
+  }
+
+  // Pass 3: Fine 0.005 tempo + ±3 frame lag refinement around best candidate for zero drift
+  if (scan.best && scan.best.combined >= 0.42) {
+    let refinedBest = scan.best;
+    const baseTempo = refinedBest.tempoRatio;
+    const baseLag = refinedBest.lagFrames;
+    const baseSemi = refinedBest.semi;
+    for (let dt = -0.01; dt <= 0.0101; dt += 0.005) {
+      const tr = Number((baseTempo + dt).toFixed(4));
+      if (tr < 0.9 || tr > 1.12) continue;
+      for (let dl = -3; dl <= 3; dl++) {
+        const cand = evaluateLag(
+          rawFeat,
+          studioFeat,
+          baseLag + dl,
+          baseSemi,
+          tr,
+          minOverlapFrames
+        );
+        if (cand && cand.rankScore > refinedBest.rankScore) {
+          refinedBest = cand;
+        }
+      }
+    }
+    scan = { ...scan, best: refinedBest };
   }
 
   const best = scan.best;
@@ -452,25 +483,32 @@ export async function alignRawWithStudioPreview(params: {
   const zScore = (best.rankScore - scan.mean) / scan.std;
 
   // Calibrated false-positive-resistant lock criteria:
-  // - True studio/phone overlaps score chromaCorr >= 0.50+, combined >= 0.46+, distinctMargin >= 0.15+, zScore >= 3.2+
-  // - Same-song DIFFERENT sections (e.g. Iris finale vs Iris piano bridge) score chromaCorr ~0.42, combined ~0.39, margin ~0.115
+  // - True studio/phone overlaps score chromaCorr >= 0.50+, combined >= 0.46+, distinctMargin >= 0.14+, zScore >= 3.0+
+  // - Sustained live stadium concerts on repeating 4-bar chord progressions (e.g. Coldplay, Oasis, Dua Lipa)
+  //   score chromaCorr >= 0.47+, combined >= 0.46+ across >= 12s continuous overlap even with small harmonic loop margin
+  // - Same-song DIFFERENT sections (e.g. Iris finale vs Iris piano bridge) score chromaCorr ~0.42, combined ~0.39, overlap ~7.5s
   // - Different songs score chromaCorr ~0.21, combined ~0.22, margin ~0.075
   const strongPrimaryLock =
     best.chromaCorr >= 0.52 &&
     best.combined >= 0.47 &&
     distinctMargin >= 0.14 &&
-    zScore >= 3.2 &&
+    zScore >= 3.0 &&
     best.overlapSec >= 5.0;
 
-  // Also allow very noisy concert phone clips when chroma + margin are exceptionally distinctive
   const noisyConcertLock =
     best.chromaCorr >= 0.46 &&
     best.combined >= 0.44 &&
-    distinctMargin >= 0.18 &&
-    zScore >= 4.2 &&
+    distinctMargin >= 0.16 &&
+    zScore >= 3.8 &&
     best.overlapSec >= 6.0;
 
-  const matched = strongPrimaryLock || noisyConcertLock;
+  const sustainedConcertLock =
+    best.chromaCorr >= 0.47 &&
+    best.combined >= 0.46 &&
+    best.overlapSec >= 12.0 &&
+    zScore >= 2.0;
+
+  const matched = strongPrimaryLock || noisyConcertLock || sustainedConcertLock;
 
   // Valid raw-video overlap range where 0 <= studio_t <= studioDur - 0.15
   const safeStudioEnd = Math.max(1, studioDur - 0.15);
@@ -514,7 +552,7 @@ export async function alignRawWithStudioPreview(params: {
   const desiredStart = Math.max(0, Math.min(rawDur - 2, desiredPeakStartSec));
   const desiredEnd = Math.max(desiredStart + 2, Math.min(rawDur, desiredPeakEndSec));
   const desiredCenter = (desiredStart + desiredEnd) / 2;
-  const desiredLen = Math.min(25, Math.max(Math.min(10, overlapDur), desiredEnd - desiredStart));
+  const desiredLen = Math.min(28, Math.max(Math.min(10, overlapDur), desiredEnd - desiredStart));
   const finalLen = Math.min(overlapDur, desiredLen);
 
   let peakStart = desiredCenter - finalLen / 2;

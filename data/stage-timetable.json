@@ -44,237 +44,640 @@
   ],
   "slots": [
     {
-      "id": "slot_the_motans_main",
+      "id": "slot_coldplay_viva",
       "stage_qr": "main_stage",
-      "slot_time": "22:15 LIVE",
-      "artist": "The Motans",
-      "track_title": "Weekend",
-      "bpm": 124,
-      "default_sync_offset_sec": 4.2,
+      "slot_time": "21:45 LIVE",
+      "artist": "Coldplay",
+      "track_title": "Viva La Vida",
+      "venue": "Wembley Stadium · Front Pit (Cam 1)",
+      "bpm": 138,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.52,
       "manual_review_required": false,
-      "preview_filename": "the-motans.mp3",
-      "sample_raw_filename": "the-motans-raw.mp4",
-      "sample_label": "The Motans — Weekend (14s Raw Phone Mic)",
-      "stream_url": "https://www.deezer.com/track/882086992",
+      "preview_filename": "coldplay-viva-la-vida.mp3",
+      "sample_raw_filename": "coldplay-viva-la-vida-raw.mp4",
+      "sample_label": "Coldplay — Viva La Vida · Cam 1 Front Pit (Wembley Stadium)",
+      "source_url": "https://www.clipomania.com/g?id=127708",
+      "stream_url": "https://www.deezer.com/track/3157972",
       "ticket_url": "https://www.deezer.com/en/channels/live",
-      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/f46a935e4c3f1f6ce9532e4a48534c29/1000x1000-000000-80-0-0.jpg",
-      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/f46a935e4c3f1f6ce9532e4a48534c29/250x250-000000-80-0-0.jpg",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/eede3cd0dc3a5a87c7a5b1085b022e2d/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/eede3cd0dc3a5a87c7a5b1085b022e2d/250x250-000000-80-0-0.jpg",
       "stage_sponsors": [
         {
           "brand": "Coca-Cola",
-          "visible_sec": 6.4,
-          "confidence": 0.91
+          "visible_sec": 12.4,
+          "confidence": 0.94
         },
         {
           "brand": "Banca Transilvania",
-          "visible_sec": 4.8,
-          "confidence": 0.86
-        },
-        {
-          "brand": "Ursus",
-          "visible_sec": 3.2,
-          "confidence": 0.82
+          "visible_sec": 8.6,
+          "confidence": 0.89
         }
       ],
       "chorus_lyrics": [
         {
-          "start_sec": 0.4,
-          "end_sec": 2.9,
-          "text": "TOATA SALA CANTA ACUM CU NOI",
-          "highlight_word": "CANTA"
+          "start_sec": 0.6,
+          "end_sec": 5,
+          "text": "I HEAR JERUSALEM BELLS A-RINGING",
+          "highlight_word": "BELLS"
         },
         {
-          "start_sec": 3,
-          "end_sec": 5.6,
-          "text": "MAIN STAGE LIVE SUB LUMINI DE FOC",
-          "highlight_word": "FOC"
+          "start_sec": 5.5,
+          "end_sec": 10.5,
+          "text": "ROMAN CAVALRY CHOIRS ARE SINGING",
+          "highlight_word": "SINGING"
         },
         {
-          "start_sec": 5.7,
-          "end_sec": 8.4,
-          "text": "WEEKEND PANA IN ZORI PE SCENA",
-          "highlight_word": "WEEKEND"
+          "start_sec": 11.2,
+          "end_sec": 16.5,
+          "text": "BE MY MIRROR MY SWORD AND SHIELD",
+          "highlight_word": "SHIELD"
         },
         {
-          "start_sec": 8.5,
-          "end_sec": 11.4,
-          "text": "BEATUL NE RIDICA PESTE TOTI",
-          "highlight_word": "BEATUL"
+          "start_sec": 17.2,
+          "end_sec": 22.8,
+          "text": "FOR SOME REASON I CAN'T EXPLAIN",
+          "highlight_word": "EXPLAIN"
         }
       ]
     },
     {
-      "id": "slot_inna_arena",
-      "stage_qr": "arena_stage",
-      "slot_time": "23:30 LIVE",
-      "artist": "INNA",
-      "track_title": "Hot",
-      "bpm": 128,
-      "default_sync_offset_sec": 4.2,
+      "id": "slot_coldplay_viva_cam2",
+      "stage_qr": "main_stage",
+      "slot_time": "21:45 CAM 2",
+      "artist": "Coldplay",
+      "track_title": "Viva La Vida",
+      "venue": "Wembley Stadium · Upper Bowl (Cam 2)",
+      "bpm": 138,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.78,
       "manual_review_required": false,
-      "preview_filename": "inna.mp3",
-      "sample_raw_filename": "inna-raw.mp4",
-      "sample_label": "INNA — Hot (14s Raw Phone Mic)",
-      "stream_url": "https://www.deezer.com/track/81661454",
+      "preview_filename": "coldplay-viva-la-vida.mp3",
+      "sample_raw_filename": "coldplay-viva-la-vida-cam2-raw.mp4",
+      "sample_label": "Coldplay — Viva La Vida · Cam 2 Upper Bowl (Wembley Stadium)",
+      "source_url": "https://www.clipomania.com/g?id=127708",
+      "stream_url": "https://www.deezer.com/track/3157972",
       "ticket_url": "https://www.deezer.com/en/channels/live",
-      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/c108a55ba866c0b2ea17c07aba98d4bb/1000x1000-000000-80-0-0.jpg",
-      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/c108a55ba866c0b2ea17c07aba98d4bb/250x250-000000-80-0-0.jpg",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/eede3cd0dc3a5a87c7a5b1085b022e2d/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/eede3cd0dc3a5a87c7a5b1085b022e2d/250x250-000000-80-0-0.jpg",
       "stage_sponsors": [
         {
-          "brand": "eMAG",
-          "visible_sec": 5.9,
-          "confidence": 0.89
+          "brand": "Coca-Cola",
+          "visible_sec": 11.8,
+          "confidence": 0.93
+        },
+        {
+          "brand": "Banca Transilvania",
+          "visible_sec": 9.1,
+          "confidence": 0.88
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 5,
+          "text": "I HEAR JERUSALEM BELLS A-RINGING",
+          "highlight_word": "BELLS"
+        },
+        {
+          "start_sec": 5.5,
+          "end_sec": 10.5,
+          "text": "ROMAN CAVALRY CHOIRS ARE SINGING",
+          "highlight_word": "SINGING"
+        },
+        {
+          "start_sec": 11.2,
+          "end_sec": 16.5,
+          "text": "BE MY MIRROR MY SWORD AND SHIELD",
+          "highlight_word": "SHIELD"
+        },
+        {
+          "start_sec": 17.2,
+          "end_sec": 22.8,
+          "text": "FOR SOME REASON I CAN'T EXPLAIN",
+          "highlight_word": "EXPLAIN"
+        }
+      ]
+    },
+    {
+      "id": "slot_oasis_wonderwall",
+      "stage_qr": "main_stage",
+      "slot_time": "22:30 LIVE",
+      "artist": "Oasis",
+      "track_title": "Wonderwall",
+      "venue": "Wembley Stadium · London",
+      "bpm": 87,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.5,
+      "manual_review_required": false,
+      "preview_filename": "oasis-wonderwall.mp3",
+      "sample_raw_filename": "oasis-wonderwall-raw.mp4",
+      "sample_label": "Oasis — Wonderwall (Wembley Stadium · London)",
+      "source_url": "https://www.clipomania.com/g?id=127680",
+      "stream_url": "https://www.deezer.com/track/84572613",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/d63b6ce2589b96cee3e6aa85d996023a/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/d63b6ce2589b96cee3e6aa85d996023a/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Ursus",
+          "visible_sec": 11.2,
+          "confidence": 0.91
         },
         {
           "brand": "Coca-Cola",
-          "visible_sec": 4.5,
+          "visible_sec": 7.4,
           "confidence": 0.88
-        },
-        {
-          "brand": "Bumbu",
-          "visible_sec": 3.4,
-          "confidence": 0.84
         }
       ],
       "chorus_lyrics": [
         {
-          "start_sec": 0.4,
-          "end_sec": 2.9,
-          "text": "FLY LIKE YOU DO IT LIKE YOU ARE HIGH",
-          "highlight_word": "HIGH"
+          "start_sec": 0.8,
+          "end_sec": 6.2,
+          "text": "TODAY IS GONNA BE THE DAY",
+          "highlight_word": "DAY"
         },
         {
-          "start_sec": 3,
-          "end_sec": 5.6,
-          "text": "ARENA STAGE LIGHTS ALL THROUGH THE NIGHT",
-          "highlight_word": "ARENA"
+          "start_sec": 6.8,
+          "end_sec": 12.5,
+          "text": "BY NOW YOU SHOULD'VE SOMEHOW REALIZED",
+          "highlight_word": "REALIZED"
         },
         {
-          "start_sec": 5.7,
-          "end_sec": 8.4,
-          "text": "FEEL THE BASS DROP ACROSS THE CROWD",
-          "highlight_word": "DROP"
+          "start_sec": 13.2,
+          "end_sec": 19.2,
+          "text": "AND AFTER ALL YOU'RE MY WONDERWALL",
+          "highlight_word": "WONDERWALL"
         },
         {
-          "start_sec": 8.5,
-          "end_sec": 11.4,
-          "text": "KEEP IT HOT UNTIL THE SUNRISE",
-          "highlight_word": "HOT"
+          "start_sec": 19.8,
+          "end_sec": 25.5,
+          "text": "90,000 VOICES SINGING LIVE AT WEMBLEY",
+          "highlight_word": "WEMBLEY"
         }
       ]
     },
     {
-      "id": "slot_lil_uzi_side",
-      "stage_qr": "side_stage",
-      "slot_time": "00:45 LIVE",
-      "artist": "Lil Uzi Vert",
-      "track_title": "Just Wanna Rock",
-      "bpm": 150,
-      "default_sync_offset_sec": 4.2,
-      "manual_review_required": true,
-      "preview_filename": "lil-uzi-vert.mp3",
-      "sample_raw_filename": "lil-uzi-vert-raw.mp4",
-      "sample_label": "Lil Uzi Vert — Just Wanna Rock (14s Raw Phone Mic)",
-      "stream_url": "https://www.deezer.com/track/1965920237",
+      "id": "slot_dua_lipa_houdini",
+      "stage_qr": "arena_stage",
+      "slot_time": "23:10 LIVE",
+      "artist": "Dua Lipa",
+      "track_title": "Houdini",
+      "venue": "NOS Alive · Lisbon",
+      "bpm": 117,
+      "default_sync_offset_sec": 4.1,
+      "crop_x_ratio": 0.48,
+      "manual_review_required": false,
+      "preview_filename": "dua-lipa-houdini.mp3",
+      "sample_raw_filename": "dua-lipa-houdini-raw.mp4",
+      "sample_label": "Dua Lipa — Houdini (NOS Alive · Lisbon)",
+      "source_url": "https://www.clipomania.com/g?id=125042",
+      "stream_url": "https://www.deezer.com/track/2525537871",
       "ticket_url": "https://www.deezer.com/en/channels/live",
-      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/50095c1df005d6f544431d23f6698f72/1000x1000-000000-80-0-0.jpg",
-      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/50095c1df005d6f544431d23f6698f72/250x250-000000-80-0-0.jpg",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/12c05200e9097af48e0ad4fc259cee25/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/12c05200e9097af48e0ad4fc259cee25/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "eMAG",
+          "visible_sec": 10.5,
+          "confidence": 0.92
+        },
+        {
+          "brand": "Coca-Cola",
+          "visible_sec": 6.8,
+          "confidence": 0.87
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 5.8,
+          "text": "I COME AND I GO TELL ME ALL THE WAYS",
+          "highlight_word": "WAYS"
+        },
+        {
+          "start_sec": 6.4,
+          "end_sec": 12,
+          "text": "CATCH ME OR I GO HOUDINI",
+          "highlight_word": "HOUDINI"
+        },
+        {
+          "start_sec": 12.8,
+          "end_sec": 18.6,
+          "text": "TIME IS PASSING LIKE A SOLAR ECLIPSE",
+          "highlight_word": "ECLIPSE"
+        },
+        {
+          "start_sec": 19.2,
+          "end_sec": 24.5,
+          "text": "SEE YOU WATCHING AND YOU BLOW ME A KISS",
+          "highlight_word": "KISS"
+        }
+      ]
+    },
+    {
+      "id": "slot_rhcp_californication",
+      "stage_qr": "side_stage",
+      "slot_time": "22:50 LIVE",
+      "artist": "Red Hot Chili Peppers",
+      "track_title": "Californication",
+      "venue": "Tokyo Dome · Japan",
+      "bpm": 96,
+      "default_sync_offset_sec": 0.1,
+      "crop_x_ratio": 0.48,
+      "manual_review_required": false,
+      "preview_filename": "red-hot-chili-peppers-californication.mp3",
+      "sample_raw_filename": "red-hot-chili-peppers-californication-raw.mp4",
+      "sample_label": "Red Hot Chili Peppers — Californication (Tokyo Dome · Japan)",
+      "source_url": "https://www.clipomania.com/g?id=125307",
+      "stream_url": "https://www.deezer.com/track/725274",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/5e61e8290a4d1d64ca58920656c9602d/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/5e61e8290a4d1d64ca58920656c9602d/250x250-000000-80-0-0.jpg",
       "stage_sponsors": [
         {
           "brand": "Bumbu",
-          "visible_sec": 6.1,
+          "visible_sec": 9.8,
           "confidence": 0.9
         },
         {
           "brand": "Ursus",
-          "visible_sec": 5.2,
-          "confidence": 0.85
-        },
-        {
-          "brand": "Banca Transilvania",
-          "visible_sec": 3.1,
-          "confidence": 0.81
+          "visible_sec": 6.4,
+          "confidence": 0.86
         }
       ],
       "chorus_lyrics": [
         {
-          "start_sec": 0.4,
-          "end_sec": 2.8,
-          "text": "I JUST WANNA ROCK BODY SHAKE THE FLOOR",
-          "highlight_word": "ROCK"
+          "start_sec": 0.8,
+          "end_sec": 6.4,
+          "text": "PSYCHIC SPIES FROM CHINA TRY TO STEAL YOUR MIND",
+          "highlight_word": "MIND"
         },
         {
-          "start_sec": 2.9,
-          "end_sec": 5.5,
-          "text": "SIDE STAGE GOING CRAZY TONIGHT",
-          "highlight_word": "CRAZY"
+          "start_sec": 7,
+          "end_sec": 13,
+          "text": "AND LITTLE GIRLS FROM SWEDEN DREAM OF SILVER SCREEN",
+          "highlight_word": "DREAM"
         },
         {
-          "start_sec": 5.6,
-          "end_sec": 8.4,
-          "text": "PYRO FLAMES UP TURN THE CROWD TO GOLD",
-          "highlight_word": "PYRO"
+          "start_sec": 13.8,
+          "end_sec": 19.8,
+          "text": "DREAM OF CALIFORNICATION",
+          "highlight_word": "CALIFORNICATION"
         },
         {
-          "start_sec": 8.5,
-          "end_sec": 11.4,
-          "text": "HANDS IN THE AIR FOR THE ENCORE LIVE",
-          "highlight_word": "LIVE"
+          "start_sec": 20.4,
+          "end_sec": 26,
+          "text": "LIVE FROM TOKYO DOME ARENA",
+          "highlight_word": "TOKYO"
         }
       ]
     },
     {
-      "id": "slot_swae_lee_main",
+      "id": "slot_queen_bohemian",
       "stage_qr": "main_stage",
-      "slot_time": "23:00 LIVE",
-      "artist": "Swae Lee",
-      "track_title": "Sunflower",
-      "bpm": 90,
-      "default_sync_offset_sec": 4.2,
+      "slot_time": "23:45 LIVE",
+      "artist": "Queen",
+      "track_title": "Bohemian Rhapsody",
+      "venue": "Tokyo Dome · Japan",
+      "bpm": 144,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.68,
       "manual_review_required": false,
-      "preview_filename": "swae-lee.mp3",
-      "sample_raw_filename": "swae-lee-raw.mp4",
-      "sample_label": "Swae Lee — Sunflower (14s Raw Phone Mic)",
-      "stream_url": "https://www.deezer.com/track/602456552",
+      "preview_filename": "queen-bohemian-rhapsody.mp3",
+      "sample_raw_filename": "queen-bohemian-rhapsody-raw.mp4",
+      "sample_label": "Queen — Bohemian Rhapsody (Tokyo Dome · Japan)",
+      "source_url": "https://www.clipomania.com/g?id=125352",
+      "stream_url": "https://www.deezer.com/track/4091937401",
       "ticket_url": "https://www.deezer.com/en/channels/live",
-      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/1aa3dfe91b3e5d3bc71eca6b6e9c8d39/1000x1000-000000-80-0-0.jpg",
-      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/1aa3dfe91b3e5d3bc71eca6b6e9c8d39/250x250-000000-80-0-0.jpg",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/0b56f4eee05fa1ea753c5654b2cdb70c/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/0b56f4eee05fa1ea753c5654b2cdb70c/250x250-000000-80-0-0.jpg",
       "stage_sponsors": [
         {
-          "brand": "Coca-Cola",
-          "visible_sec": 5.5,
-          "confidence": 0.88
+          "brand": "Banca Transilvania",
+          "visible_sec": 11.6,
+          "confidence": 0.93
         },
         {
-          "brand": "eMAG",
-          "visible_sec": 4.1,
-          "confidence": 0.84
+          "brand": "Coca-Cola",
+          "visible_sec": 8.2,
+          "confidence": 0.91
         }
       ],
       "chorus_lyrics": [
         {
-          "start_sec": 0.4,
-          "end_sec": 2.9,
-          "text": "YOU ARE THE SUNFLOWER UNDER STAGE LIGHTS",
-          "highlight_word": "SUNFLOWER"
+          "start_sec": 0.8,
+          "end_sec": 6.5,
+          "text": "MAMA JUST KILLED A MAN",
+          "highlight_word": "MAMA"
         },
         {
-          "start_sec": 3,
-          "end_sec": 5.6,
-          "text": "PHONE LIGHTS GLOWING TO THE HORIZON",
-          "highlight_word": "GLOWING"
+          "start_sec": 7.2,
+          "end_sec": 13.4,
+          "text": "MAMA LIFE HAD JUST BEGUN",
+          "highlight_word": "BEGUN"
         },
         {
-          "start_sec": 5.7,
-          "end_sec": 8.4,
-          "text": "MAIN STAGE SINGING TOGETHER ALL NIGHT",
-          "highlight_word": "NIGHT"
+          "start_sec": 14,
+          "end_sec": 20,
+          "text": "MAMA OOH DIDN'T MEAN TO MAKE YOU CRY",
+          "highlight_word": "CRY"
         },
         {
-          "start_sec": 8.5,
+          "start_sec": 20.6,
+          "end_sec": 26.2,
+          "text": "CARRY ON CARRY ON AS IF NOTHING REALLY MATTERS",
+          "highlight_word": "CARRY"
+        }
+      ]
+    },
+    {
+      "id": "slot_radiohead_creep",
+      "stage_qr": "side_stage",
+      "slot_time": "00:10 LIVE",
+      "artist": "Radiohead",
+      "track_title": "Creep",
+      "venue": "Hayarkon Park · Tel Aviv",
+      "bpm": 92,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.44,
+      "manual_review_required": false,
+      "preview_filename": "radiohead-creep.mp3",
+      "sample_raw_filename": "radiohead-creep-raw.mp4",
+      "sample_label": "Radiohead — Creep (Hayarkon Park · Tel Aviv)",
+      "source_url": "https://www.clipomania.com/g?id=123571",
+      "stream_url": "https://www.deezer.com/track/138547415",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/1dd56fd8824492e1a5106c99a00a85ec/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/1dd56fd8824492e1a5106c99a00a85ec/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Bumbu",
+          "visible_sec": 8.4,
+          "confidence": 0.87
+        },
+        {
+          "brand": "eMAG",
+          "visible_sec": 5.5,
+          "confidence": 0.85
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.8,
+          "end_sec": 6.5,
+          "text": "I WANT A PERFECT BODY I WANT A PERFECT SOUL",
+          "highlight_word": "SOUL"
+        },
+        {
+          "start_sec": 7.2,
+          "end_sec": 13.2,
+          "text": "BUT I'M A CREEP I'M A WEIRDO",
+          "highlight_word": "CREEP"
+        },
+        {
+          "start_sec": 13.8,
+          "end_sec": 19.6,
+          "text": "WHAT THE HELL AM I DOING HERE",
+          "highlight_word": "HERE"
+        },
+        {
+          "start_sec": 20.2,
+          "end_sec": 26,
+          "text": "I DON'T BELONG HERE",
+          "highlight_word": "BELONG"
+        }
+      ]
+    },
+    {
+      "id": "slot_imagine_dragons_radioactive",
+      "stage_qr": "arena_stage",
+      "slot_time": "22:00 LIVE",
+      "artist": "Imagine Dragons",
+      "track_title": "Radioactive",
+      "venue": "Atlas Arena · Lodz",
+      "bpm": 136,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.54,
+      "manual_review_required": false,
+      "preview_filename": "imagine-dragons-radioactive.mp3",
+      "sample_raw_filename": "imagine-dragons-radioactive-raw.mp4",
+      "sample_label": "Imagine Dragons — Radioactive (Atlas Arena · Lodz)",
+      "source_url": "https://www.clipomania.com/g?id=123821",
+      "stream_url": "https://www.deezer.com/track/63510358",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/7e8314f4280cffde363547a495a260bc/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/7e8314f4280cffde363547a495a260bc/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "eMAG",
+          "visible_sec": 9.2,
+          "confidence": 0.9
+        },
+        {
+          "brand": "Ursus",
+          "visible_sec": 6.1,
+          "confidence": 0.86
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 6,
+          "text": "I'M WAKING UP TO ASH AND DUST",
+          "highlight_word": "WAKING"
+        },
+        {
+          "start_sec": 6.6,
+          "end_sec": 12.6,
+          "text": "WELCOME TO THE NEW AGE TO THE NEW AGE",
+          "highlight_word": "NEW"
+        },
+        {
+          "start_sec": 13.2,
+          "end_sec": 19.2,
+          "text": "I'M RADIOACTIVE RADIOACTIVE",
+          "highlight_word": "RADIOACTIVE"
+        },
+        {
+          "start_sec": 19.8,
+          "end_sec": 25.8,
+          "text": "I FEEL IT IN MY BONES",
+          "highlight_word": "BONES"
+        }
+      ]
+    },
+    {
+      "id": "slot_coldplay_clocks",
+      "stage_qr": "main_stage",
+      "slot_time": "22:05 LIVE",
+      "artist": "Coldplay",
+      "track_title": "Clocks",
+      "venue": "Wembley Stadium · London",
+      "bpm": 131,
+      "default_sync_offset_sec": 7.35,
+      "crop_x_ratio": 0.36,
+      "manual_review_required": false,
+      "preview_filename": "coldplay-clocks.mp3",
+      "sample_raw_filename": "coldplay-clocks-raw.mp4",
+      "sample_label": "Coldplay — Clocks (Wembley Stadium · London)",
+      "source_url": "https://www.clipomania.com/g?id=127711",
+      "stream_url": "https://www.deezer.com/track/3098841",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/5ba1787e1ec36dbbca38ff01fea8fb21/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/5ba1787e1ec36dbbca38ff01fea8fb21/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Coca-Cola",
+          "visible_sec": 10.8,
+          "confidence": 0.93
+        },
+        {
+          "brand": "Banca Transilvania",
+          "visible_sec": 7.9,
+          "confidence": 0.88
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 5.5,
+          "text": "THE LIGHTS GO OUT AND I CAN'T BE SAVED",
+          "highlight_word": "LIGHTS"
+        },
+        {
+          "start_sec": 6,
           "end_sec": 11.4,
-          "text": "SING IT LOUDER FOR THE ENCORE",
-          "highlight_word": "ENCORE"
+          "text": "TIDES THAT I TRIED TO SWIM AGAINST",
+          "highlight_word": "TIDES"
+        },
+        {
+          "start_sec": 12,
+          "end_sec": 17.4,
+          "text": "CLOSING WALLS AND TICKING CLOCKS",
+          "highlight_word": "CLOCKS"
+        },
+        {
+          "start_sec": 18,
+          "end_sec": 22,
+          "text": "YOU ARE YOU ARE",
+          "highlight_word": "ARE"
+        }
+      ]
+    },
+    {
+      "id": "slot_dua_lipa_physical",
+      "stage_qr": "arena_stage",
+      "slot_time": "23:25 LIVE",
+      "artist": "Dua Lipa",
+      "track_title": "Physical",
+      "venue": "NOS Alive · Lisbon",
+      "bpm": 147,
+      "default_sync_offset_sec": 0,
+      "crop_x_ratio": 0.48,
+      "manual_review_required": false,
+      "preview_filename": "dua-lipa-physical.mp3",
+      "sample_raw_filename": "dua-lipa-physical-raw.mp4",
+      "sample_label": "Dua Lipa — Physical (NOS Alive · Lisbon)",
+      "source_url": "https://www.clipomania.com/g?id=125038",
+      "stream_url": "https://www.deezer.com/track/862051992",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/2e908f6f4b873056daa652253750aadf/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/2e908f6f4b873056daa652253750aadf/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "eMAG",
+          "visible_sec": 11,
+          "confidence": 0.91
+        },
+        {
+          "brand": "Bumbu",
+          "visible_sec": 5.8,
+          "confidence": 0.85
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.6,
+          "end_sec": 6,
+          "text": "COMMON LOVE ISN'T FOR US WE CREATED SOMETHING PHENOMENAL",
+          "highlight_word": "PHENOMENAL"
+        },
+        {
+          "start_sec": 6.6,
+          "end_sec": 12.6,
+          "text": "DON'T YOU AGREE BABY KEEP ON DANCING",
+          "highlight_word": "DANCING"
+        },
+        {
+          "start_sec": 13.2,
+          "end_sec": 19.2,
+          "text": "COME ON LET'S GET PHYSICAL",
+          "highlight_word": "PHYSICAL"
+        },
+        {
+          "start_sec": 19.8,
+          "end_sec": 25.8,
+          "text": "LIGHTS OUT FOLLOW THE NOISE",
+          "highlight_word": "NOISE"
+        }
+      ]
+    },
+    {
+      "id": "slot_metallica_one",
+      "stage_qr": "side_stage",
+      "slot_time": "00:35 LIVE",
+      "artist": "Metallica",
+      "track_title": "One",
+      "venue": "Civitas Metropolitano · Madrid",
+      "bpm": 108,
+      "default_sync_offset_sec": 0.35,
+      "crop_x_ratio": 0.5,
+      "manual_review_required": true,
+      "preview_filename": "metallica-one.mp3",
+      "sample_raw_filename": "metallica-one-raw.mp4",
+      "sample_label": "Metallica — One (Civitas Metropolitano · Madrid)",
+      "source_url": "https://www.clipomania.com/g?id=124982",
+      "stream_url": "https://www.deezer.com/track/575867572",
+      "ticket_url": "https://www.deezer.com/en/channels/live",
+      "album_cover_xl": "https://cdn-images.dzcdn.net/images/cover/ce293de53f905a3ce444062ec5242d53/1000x1000-000000-80-0-0.jpg",
+      "album_cover_medium": "https://cdn-images.dzcdn.net/images/cover/ce293de53f905a3ce444062ec5242d53/250x250-000000-80-0-0.jpg",
+      "stage_sponsors": [
+        {
+          "brand": "Ursus",
+          "visible_sec": 10.2,
+          "confidence": 0.9
+        },
+        {
+          "brand": "Bumbu",
+          "visible_sec": 7.5,
+          "confidence": 0.87
+        }
+      ],
+      "chorus_lyrics": [
+        {
+          "start_sec": 0.8,
+          "end_sec": 6.6,
+          "text": "I CAN'T REMEMBER ANYTHING",
+          "highlight_word": "REMEMBER"
+        },
+        {
+          "start_sec": 7.2,
+          "end_sec": 13.4,
+          "text": "CAN'T TELL IF THIS IS TRUE OR DREAM",
+          "highlight_word": "DREAM"
+        },
+        {
+          "start_sec": 14,
+          "end_sec": 20,
+          "text": "DEEP DOWN INSIDE I FEEL TO SCREAM",
+          "highlight_word": "SCREAM"
+        },
+        {
+          "start_sec": 20.6,
+          "end_sec": 26.2,
+          "text": "MADRID STADIUM 360 ARENA LIVE",
+          "highlight_word": "MADRID"
         }
       ]
     }

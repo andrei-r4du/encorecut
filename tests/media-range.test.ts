@@ -11,12 +11,12 @@ describe("HTTP 206 Partial Content media streaming route", () => {
       "data",
       "runtime",
       "reels",
-      "clip_seed_motans.mp4"
+      "clip_show_01_coldplay-viva-la-vida.mp4"
     );
     const totalSize = fs.statSync(filePath).size;
 
     const req = new NextRequest(
-      "http://127.0.0.1:3000/api/media/reels/clip_seed_motans.mp4",
+      "http://127.0.0.1:3000/api/media/reels/clip_show_01_coldplay-viva-la-vida.mp4",
       {
         headers: {
           range: "bytes=0-1023",
@@ -27,7 +27,7 @@ describe("HTTP 206 Partial Content media streaming route", () => {
     const res = await GET(req, {
       params: Promise.resolve({
         bucket: "reels",
-        filename: "clip_seed_motans.mp4",
+        filename: "clip_show_01_coldplay-viva-la-vida.mp4",
       }),
     });
 
@@ -45,13 +45,13 @@ describe("HTTP 206 Partial Content media streaming route", () => {
 
   it("supports HEAD requests with Accept-Ranges: bytes", async () => {
     const req = new NextRequest(
-      "http://127.0.0.1:3000/api/media/previews/the-motans.mp3",
+      "http://127.0.0.1:3000/api/media/previews/coldplay-viva-la-vida.mp3",
       { method: "HEAD" }
     );
     const res = await HEAD(req, {
       params: Promise.resolve({
         bucket: "previews",
-        filename: "the-motans.mp3",
+        filename: "coldplay-viva-la-vida.mp3",
       }),
     });
 
@@ -77,12 +77,12 @@ describe("HTTP 206 Partial Content media streaming route", () => {
       "data",
       "runtime",
       "reels",
-      "clip_seed_motans.mp4"
+      "clip_show_01_coldplay-viva-la-vida.mp4"
     );
     const totalSize = fs.statSync(filePath).size;
 
     const req = new NextRequest(
-      "http://127.0.0.1:3000/api/media/reels/clip_seed_motans.mp4",
+      "http://127.0.0.1:3000/api/media/reels/clip_show_01_coldplay-viva-la-vida.mp4",
       {
         headers: {
           range: "bytes=-",
@@ -93,7 +93,7 @@ describe("HTTP 206 Partial Content media streaming route", () => {
     const res = await GET(req, {
       params: Promise.resolve({
         bucket: "reels",
-        filename: "clip_seed_motans.mp4",
+        filename: "clip_show_01_coldplay-viva-la-vida.mp4",
       }),
     });
 
@@ -102,16 +102,28 @@ describe("HTTP 206 Partial Content media streaming route", () => {
     expect(res.headers.get("content-range")).toBe(`bytes */${totalSize}`);
   });
 
-  it("seeds dedicated Swae Lee raw capture and rendered reel assets", () => {
-    const swaeRaw = path.join(process.cwd(), "public", "seed", "raw", "swae-lee-raw.mp4");
-    const swaeReel = path.join(
-      process.cwd(),
-      "data",
-      "runtime",
-      "reels",
-      "clip_seed_swae.mp4"
+  it("ships all curated stadium concert raw clips, studio previews, and rendered 9:16 reels", () => {
+    const timetable = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "data", "stage-timetable.json"), "utf-8")
     );
-    expect(fs.existsSync(swaeRaw)).toBe(true);
-    expect(fs.existsSync(swaeReel)).toBe(true);
+    expect(timetable.slots.length).toBeGreaterThanOrEqual(11);
+    for (const slot of timetable.slots) {
+      expect(
+        fs.existsSync(path.join(process.cwd(), "public", "seed", "raw", slot.sample_raw_filename))
+      ).toBe(true);
+      expect(
+        fs.existsSync(path.join(process.cwd(), "public", "seed", "previews", slot.preview_filename))
+      ).toBe(true);
+    }
+    const jobs = JSON.parse(
+      fs.readFileSync(path.join(process.cwd(), "data", "runtime", "jobs.json"), "utf-8")
+    );
+    expect(jobs.length).toBeGreaterThanOrEqual(11);
+    for (const job of jobs) {
+      const reelName = path.basename(job.outputs.rendered_reel_url || "");
+      expect(
+        fs.existsSync(path.join(process.cwd(), "data", "runtime", "reels", reelName))
+      ).toBe(true);
+    }
   });
 });

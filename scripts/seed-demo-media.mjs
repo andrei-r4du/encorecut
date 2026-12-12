@@ -526,30 +526,41 @@ async function renderCaptionOverlay(caption, accentColor, fonts, outputPath) {
 }
 
 async function main() {
+  const timetable = JSON.parse(fs.readFileSync(TIMETABLE_PATH, "utf-8"));
+
   if (IF_NEEDED && fs.existsSync(SEED_FLAG)) {
+    const jobsPath = path.join(RUNTIME_DIR, "jobs.json");
     const required = [
-      path.join(PREVIEWS_DIR, "the-motans.mp3"),
-      path.join(PREVIEWS_DIR, "inna.mp3"),
-      path.join(PREVIEWS_DIR, "lil-uzi-vert.mp3"),
-      path.join(PREVIEWS_DIR, "swae-lee.mp3"),
-      path.join(RAW_DIR, "the-motans-raw.mp4"),
-      path.join(RAW_DIR, "inna-raw.mp4"),
-      path.join(RAW_DIR, "lil-uzi-vert-raw.mp4"),
-      path.join(RAW_DIR, "swae-lee-raw.mp4"),
-      path.join(RUNTIME_REELS_DIR, "clip_seed_motans.mp4"),
-      path.join(RUNTIME_REELS_DIR, "clip_seed_inna.mp4"),
-      path.join(RUNTIME_REELS_DIR, "clip_seed_uzi.mp4"),
-      path.join(RUNTIME_REELS_DIR, "clip_seed_swae.mp4"),
-      path.join(RUNTIME_DIR, "jobs.json"),
+      jobsPath,
+      ...timetable.slots.map((s) => path.join(PREVIEWS_DIR, s.preview_filename)),
+      ...timetable.slots.map((s) => path.join(RAW_DIR, s.sample_raw_filename)),
     ];
-    if (required.every((p) => fs.existsSync(p))) {
-      console.log("[EncoreCut Seed] Seeded demo media already present.");
+    let reelsOk = false;
+    if (fs.existsSync(jobsPath)) {
+      try {
+        const jobs = JSON.parse(fs.readFileSync(jobsPath, "utf-8"));
+        reelsOk =
+          Array.isArray(jobs) &&
+          jobs.length >= timetable.slots.length &&
+          jobs.every((j) => {
+            const url = j?.outputs?.rendered_reel_url || "";
+            const name = path.basename(url);
+            return name && fs.existsSync(path.join(RUNTIME_REELS_DIR, name));
+          });
+      } catch {
+        reelsOk = false;
+      }
+    }
+    if (reelsOk && required.every((p) => fs.existsSync(p))) {
+      console.log(
+        `[EncoreCut Seed] All ${timetable.slots.length} curated stadium concert showcase assets already present.`
+      );
       return;
     }
   }
 
   console.log(
-    "[EncoreCut Seed] Fetching real 30s Deezer studio previews & building 4 artist concert reels..."
+    `[EncoreCut Seed] Ensuring ${timetable.slots.length} real 30s Deezer studio previews & stadium concert reels...`
   );
   const ffmpeg = resolveFfmpeg();
   const fonts = loadFonts();
@@ -567,12 +578,13 @@ async function main() {
     fs.mkdirSync(dir, { recursive: true });
   }
 
-  const timetable = JSON.parse(fs.readFileSync(TIMETABLE_PATH, "utf-8"));
-
   // 1. Download real 30s studio MP3 previews + official album cover art via Deezer Public API
   for (let i = 0; i < timetable.slots.length; i++) {
     const slot = timetable.slots[i];
     const outMp3Path = path.join(PREVIEWS_DIR, slot.preview_filename);
+    if (fs.existsSync(outMp3Path) && fs.statSync(outMp3Path).size > 100_000) {
+      continue;
+    }
 
     const deezer = await fetchDeezerPreviewAndArtwork(slot, outMp3Path);
     if (deezer) {
@@ -610,168 +622,28 @@ async function main() {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "encorecut-seed-"));
 
   try {
-    const slotMap = new Map(timetable.slots.map((s) => [s.id, s]));
     const stageMap = new Map(timetable.stages.map((s) => [s.stage_qr, s]));
 
-    const rawSpecs = [
-      {
-        slotId: "slot_the_motans_main",
-        rawFilename: "the-motans-raw.mp4",
-        previewFilename: "the-motans.mp3",
-        artist: slotMap.get("slot_the_motans_main").artist,
-        track: slotMap.get("slot_the_motans_main").track_title,
-        stageBanner: "MAIN STAGE • BEACH, PLEASE!",
-        sponsors: [
-          { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
-          { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
-          { name: "Ursus", bg: "#1B3B2B", fg: "#F5D061" },
-        ],
-      },
-      {
-        slotId: "slot_inna_arena",
-        rawFilename: "inna-raw.mp4",
-        previewFilename: "inna.mp3",
-        artist: slotMap.get("slot_inna_arena").artist,
-        track: slotMap.get("slot_inna_arena").track_title,
-        stageBanner: "NIBIRU ARENA • LIVE SET",
-        sponsors: [
-          { name: "eMAG", bg: "#005EB8", fg: "#FFFFFF" },
-          { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
-          { name: "Bumbu", bg: "#2B1B12", fg: "#F2C14E" },
-        ],
-      },
-      {
-        slotId: "slot_lil_uzi_side",
-        rawFilename: "lil-uzi-vert-raw.mp4",
-        previewFilename: "lil-uzi-vert.mp3",
-        artist: slotMap.get("slot_lil_uzi_side").artist,
-        track: slotMap.get("slot_lil_uzi_side").track_title,
-        stageBanner: "ESSENCE STAGE • LIVE SET",
-        sponsors: [
-          { name: "Bumbu", bg: "#2B1B12", fg: "#F2C14E" },
-          { name: "Ursus", bg: "#1B3B2B", fg: "#F5D061" },
-          { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
-        ],
-      },
-      {
-        slotId: "slot_swae_lee_main",
-        rawFilename: "swae-lee-raw.mp4",
-        previewFilename: "swae-lee.mp3",
-        artist: slotMap.get("slot_swae_lee_main").artist,
-        track: slotMap.get("slot_swae_lee_main").track_title,
-        stageBanner: "MAIN STAGE • BEACH, PLEASE!",
-        sponsors: [
-          { name: "Coca-Cola", bg: "#C8102E", fg: "#FFFFFF" },
-          { name: "eMAG", bg: "#005EB8", fg: "#FFFFFF" },
-          { name: "Banca Transilvania", bg: "#FFD100", fg: "#0A0C10" },
-        ],
-      },
-    ];
-
-    // 3. Build 4 distinct 14s concert raw captures in public/seed/raw/
+    // 3. Preserve existing real Clipomania raw stadium clips; synthesize only if missing
     const rawLoudnessBySlot = new Map();
 
-    for (let idx = 0; idx < rawSpecs.length; idx++) {
-      const spec = rawSpecs[idx];
-      const rawOutPath = path.join(RAW_DIR, spec.rawFilename);
-      const previewPath = path.join(PREVIEWS_DIR, spec.previewFilename);
+    for (let idx = 0; idx < timetable.slots.length; idx++) {
+      const slot = timetable.slots[idx];
+      const rawOutPath = path.join(RAW_DIR, slot.sample_raw_filename);
+      const previewPath = path.join(PREVIEWS_DIR, slot.preview_filename);
 
-      const externalPool = customClips.length > 0 ? customClips : stockClips;
-
-      // Authentic distant-PA + crowd roar + MEMS smartphone mic clipping audio chain (+4.2s offset)
-      const buildPhoneAudioChain = (aMusicIdx, aPinkIdx, aBrownIdx) =>
-        [
-          `[${aMusicIdx}:a]aresample=48000,highpass=f=240,lowpass=f=2600,equalizer=f=950:t=q:w=1.4:g=4,aecho=0.8:0.7:45|90:0.25|0.15,volume=1.9[pa_music]`,
-          `[${aPinkIdx}:a]aresample=48000,highpass=f=260,lowpass=f=2400,volume='0.70+0.30*sin(2*PI*t/3.2)':eval=frame[crowd_cheer]`,
-          `[${aBrownIdx}:a]aresample=48000,lowpass=f=170,volume=1.25[sub_rumble]`,
-          `[pa_music][crowd_cheer][sub_rumble]amix=inputs=3:duration=first:normalize=0,acrusher=level_in=1.6:level_out=0.88:bits=8:mode=log:aa=1,alimiter=limit=0.96[aout]`,
-        ].join(";");
-
-      if (externalPool.length > 0) {
-        const chosen = [];
-        for (let k = 0; k < Math.min(3, externalPool.length); k++) {
-          chosen.push(externalPool[(idx + k) % externalPool.length]);
-        }
-        const segDur = Number((14 / chosen.length).toFixed(2));
-        const args = ["-y"];
-        const vFilters = [];
-        const vLabels = [];
-
-        for (let k = 0; k < chosen.length; k++) {
-          args.push("-stream_loop", "-1", "-t", String(segDur), "-i", chosen[k]);
-          vFilters.push(
-            `[${k}:v]scale=720:1280:force_original_aspect_ratio=increase,crop=720:1280,setsar=1,fps=30,setpts=PTS-STARTPTS[ev${k}]`
-          );
-          vLabels.push(`[ev${k}]`);
-        }
-
-        const musicIdx = chosen.length;
-        const pinkIdx = chosen.length + 1;
-        const brownIdx = chosen.length + 2;
-
-        args.push(
-          "-ss",
-          "4.2",
-          "-t",
-          "14",
-          "-i",
-          previewPath,
-          "-f",
-          "lavfi",
-          "-t",
-          "14",
-          "-i",
-          "anoisesrc=d=14:c=pink:r=48000:a=0.40",
-          "-f",
-          "lavfi",
-          "-t",
-          "14",
-          "-i",
-          "anoisesrc=d=14:c=brown:r=48000:a=0.45"
-        );
-
-        const concatFilter =
-          chosen.length === 1
-            ? `[ev0]copy[vout]`
-            : `${vLabels.join("")}concat=n=${chosen.length}:v=1:a=0[vout]`;
-
-        args.push(
-          "-filter_complex",
-          `${vFilters.join(";")};${concatFilter};${buildPhoneAudioChain(musicIdx, pinkIdx, brownIdx)}`,
-          "-map",
-          "[vout]",
-          "-map",
-          "[aout]",
-          "-c:v",
-          "libx264",
-          "-preset",
-          "veryfast",
-          "-crf",
-          "23",
-          "-pix_fmt",
-          "yuv420p",
-          "-movflags",
-          "+faststart",
-          "-c:a",
-          "aac",
-          "-b:a",
-          "128k",
-          "-t",
-          "14",
-          rawOutPath
-        );
-
-        await runFfmpeg(ffmpeg, args);
-        console.log(
-          `  ✓ Real footage concert clip mixed (${chosen.length} cuts): public/seed/raw/${spec.rawFilename}`
-        );
-      } else {
+      if (!fs.existsSync(rawOutPath) || fs.statSync(rawOutPath).size < 100_000) {
+        const stage = stageMap.get(slot.stage_qr) ?? timetable.stages[0];
         await renderAnimatedConcertSceneMp4({
           ffmpegBin: ffmpeg,
-          artist: spec.artist,
-          trackTitle: spec.track,
-          stageTag: spec.stageBanner,
-          sponsors: spec.sponsors,
+          artist: slot.artist,
+          trackTitle: slot.track_title,
+          stageTag: slot.venue || stage.short_tag,
+          sponsors: (slot.expected_sponsors || ["Coca-Cola", "Ursus"]).map((name) => ({
+            name,
+            bg: "#111318",
+            fg: "#F7F8FC",
+          })),
           durationSec: 14,
           outputPath: rawOutPath,
           width: 720,
@@ -780,453 +652,192 @@ async function main() {
           loopSeconds: 2,
           audioExtraInputs: [
             "-ss",
-            "4.2",
+            String(slot.default_sync_offset_sec || 0),
             "-t",
             "14",
             "-i",
             previewPath,
-            "-f",
-            "lavfi",
-            "-t",
-            "14",
-            "-i",
-            "anoisesrc=d=14:c=pink:r=48000:a=0.40",
-            "-f",
-            "lavfi",
-            "-t",
-            "14",
-            "-i",
-            "anoisesrc=d=14:c=brown:r=48000:a=0.45",
           ],
-          audioFilterArgs: buildPhoneAudioChain(3, 4, 5),
+          audioFilterArgs: "[3:a]aresample=48000,highpass=f=220,lowpass=f=3200[aout]",
           audioMap: "[aout]",
         });
-        console.log(
-          `  ✓ 24fps animated artist + dancing crowd capture rendered: public/seed/raw/${spec.rawFilename}`
-        );
       }
 
-      rawLoudnessBySlot.set(spec.slotId, measureLoudnessDb(ffmpeg, rawOutPath));
+      rawLoudnessBySlot.set(slot.id, measureLoudnessDb(ffmpeg, rawOutPath));
     }
 
-    // 4. Pre-render 4 distinct 1080x1920 9:16 reels via Satori + FFmpeg compositor
-    const preRenderSpecs = [
-      { slotId: "slot_the_motans_main", outName: "clip_seed_motans.mp4" },
-      { slotId: "slot_inna_arena", outName: "clip_seed_inna.mp4" },
-      { slotId: "slot_lil_uzi_side", outName: "clip_seed_uzi.mp4" },
-      { slotId: "slot_swae_lee_main", outName: "clip_seed_swae.mp4" },
-    ];
-
+    // 4. Pre-render 1080x1920 9:16 showcase reels via Satori + FFmpeg compositor
     const masteredLoudnessBySlot = new Map();
+    const initialJobs = [];
+    const nowMs = Date.now();
 
-    for (const item of preRenderSpecs) {
-      const slot = slotMap.get(item.slotId);
-      const stage = stageMap.get(slot.stage_qr);
+    for (let idx = 0; idx < timetable.slots.length; idx++) {
+      const slot = timetable.slots[idx];
+      const stage = stageMap.get(slot.stage_qr) ?? timetable.stages[0];
       const rawPath = path.join(RAW_DIR, slot.sample_raw_filename);
       const previewPath = path.join(PREVIEWS_DIR, slot.preview_filename);
-      const outPath = path.join(RUNTIME_REELS_DIR, item.outName);
+      const slug = slot.preview_filename.replace(/\.mp3$/i, "");
+      const num = String(idx + 1).padStart(2, "0");
+      const jobId = `clip_show_${num}_${slug}`;
+      const outName = `${jobId}.mp4`;
+      const outPath = path.join(RUNTIME_REELS_DIR, outName);
 
-      const badgePath = path.join(tempDir, `${item.slotId}-badge.png`);
-      await renderBadgeOverlay(slot, stage.short_tag, fonts, badgePath);
+      if (!fs.existsSync(outPath) || fs.statSync(outPath).size < 200_000) {
+        const badgePath = path.join(tempDir, `${slot.id}-badge.png`);
+        await renderBadgeOverlay(slot, slot.venue || stage.short_tag, fonts, badgePath);
 
-      const capPaths = [];
-      for (let i = 0; i < Math.min(4, slot.chorus_lyrics.length); i++) {
-        const cap = slot.chorus_lyrics[i];
-        const cp = path.join(tempDir, `${item.slotId}-cap-${i}.png`);
-        await renderCaptionOverlay(
-          cap,
-          i % 2 === 0 ? "#D9FF00" : "#FF4D1C",
-          fonts,
-          cp
-        );
-        capPaths.push({ path: cp, start: cap.start_sec, end: cap.end_sec });
-      }
+        const capPaths = [];
+        for (let i = 0; i < Math.min(4, (slot.chorus_lyrics || []).length); i++) {
+          const cap = slot.chorus_lyrics[i];
+          const cp = path.join(tempDir, `${slot.id}-cap-${i}.png`);
+          await renderCaptionOverlay(
+            cap,
+            i % 2 === 0 ? "#D9FF00" : "#FF4D1C",
+            fonts,
+            cp
+          );
+          capPaths.push({ path: cp, start: cap.start_sec, end: cap.end_sec });
+        }
 
-      const args = [
-        "-y",
-        "-ss",
-        "0.6",
-        "-t",
-        "12.6",
-        "-i",
-        rawPath,
-        "-stream_loop",
-        "-1",
-        "-ss",
-        "4.2",
-        "-t",
-        "12.6",
-        "-i",
-        previewPath,
-        "-i",
-        badgePath,
-      ];
-      for (const c of capPaths) args.push("-i", c.path);
+        const cropX = typeof slot.crop_x_ratio === "number" ? slot.crop_x_ratio : 0.5;
+        const offsetSec = Math.max(0, Number(slot.default_sync_offset_sec || 0));
+        const clipDur = Number(Math.min(27.5, Math.max(12, 29.8 - offsetSec)).toFixed(2));
+        const args = [
+          "-y",
+          "-ss",
+          "0",
+          "-t",
+          String(clipDur),
+          "-i",
+          rawPath,
+          "-ss",
+          String(offsetSec),
+          "-t",
+          String(clipDur),
+          "-i",
+          previewPath,
+          "-i",
+          badgePath,
+        ];
+        for (const c of capPaths) args.push("-i", c.path);
 
-      const fParts = [
-        "[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='28+14*sin(t*0.95)+5*cos(t*3.1)':y='50+16*cos(t*0.8)+5*sin(t*2.6)',setsar=1,fps=24,eq=contrast=1.06:saturation=1.12[vbase]",
-        "[vbase][2:v]overlay=0:0[v0]",
-      ];
-      let prev = "v0";
-      for (let i = 0; i < capPaths.length; i++) {
-        const next = `v${i + 1}`;
+        const fParts = [
+          `[0:v]scale=1136:2020:force_original_aspect_ratio=increase,crop=1080:1920:x='max(0,min(iw-1080,(iw-1080)*${cropX.toFixed(3)}+10*sin(t*0.85)))':y='max(0,min(ih-1920,(ih-1920)*0.42+10*cos(t*0.75)))',setsar=1,fps=30,eq=contrast=1.08:saturation=1.14:brightness=0.01,unsharp=3:3:0.45:3:3:0.0[vbase]`,
+          "[vbase][2:v]overlay=0:0[v0]",
+        ];
+        let prev = "v0";
+        for (let i = 0; i < capPaths.length; i++) {
+          const next = `v${i + 1}`;
+          fParts.push(
+            `[${prev}][${3 + i}:v]overlay=0:0:enable='between(t,${capPaths[i].start},${capPaths[i].end})'[${next}]`
+          );
+          prev = next;
+        }
         fParts.push(
-          `[${prev}][${3 + i}:v]overlay=0:0:enable='between(t,${capPaths[i].start},${capPaths[i].end})'[${next}]`
+          "[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,lowpass=f=7500,volume=0.12[crowd]",
+          "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]",
+          "[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=35,acompressor=threshold=-16dB:ratio=2.5:attack=15:release=180:makeup=1.5,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95[aout]"
         );
-        prev = next;
+
+        args.push(
+          "-filter_complex",
+          fParts.join(";"),
+          "-map",
+          `[${prev}]`,
+          "-map",
+          "[aout]",
+          "-c:v",
+          "libx264",
+          "-preset",
+          "veryfast",
+          "-crf",
+          "21",
+          "-pix_fmt",
+          "yuv420p",
+          "-movflags",
+          "+faststart",
+          "-c:a",
+          "aac",
+          "-b:a",
+          "192k",
+          "-ar",
+          "48000",
+          "-ac",
+          "2",
+          "-shortest",
+          outPath
+        );
+
+        await runFfmpeg(ffmpeg, args);
+        console.log(`  ✓ Pre-rendered 9:16 reel: data/runtime/reels/${outName}`);
       }
-      fParts.push(
-        "[0:a]aresample=48000,aformat=channel_layouts=stereo,highpass=f=120,lowpass=f=7500,volume=0.14[crowd]",
-        "[1:a]aresample=48000,aformat=channel_layouts=stereo,volume=1.0[studio]",
-        "[crowd][studio]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,highpass=f=35,acompressor=threshold=-16dB:ratio=2.5:attack=15:release=180:makeup=1.5,loudnorm=I=-14:TP=-1.5:LRA=11,alimiter=limit=0.95[aout]"
-      );
 
-      args.push(
-        "-filter_complex",
-        fParts.join(";"),
-        "-map",
-        `[${prev}]`,
-        "-map",
-        "[aout]",
-        "-c:v",
-        "libx264",
-        "-preset",
-        "veryfast",
-        "-crf",
-        "21",
-        "-pix_fmt",
-        "yuv420p",
-        "-movflags",
-        "+faststart",
-        "-c:a",
-        "aac",
-        "-b:a",
-        "192k",
-        "-ar",
-        "48000",
-        "-ac",
-        "2",
-        "-shortest",
-        outPath
-      );
-
-      await runFfmpeg(ffmpeg, args);
-      masteredLoudnessBySlot.set(item.slotId, measureLoudnessDb(ffmpeg, outPath));
-      console.log(`  ✓ Pre-rendered 9:16 reel: data/runtime/reels/${item.outName}`);
-    }
-
-    // 5. Populate 6 initial ClipJob records strictly matching the locked ClipJob contract
-    const motans = slotMap.get("slot_the_motans_main");
-    const inna = slotMap.get("slot_inna_arena");
-    const uzi = slotMap.get("slot_lil_uzi_side");
-    const swae = slotMap.get("slot_swae_lee_main");
-
-    const loudnessMeta = (slotId) => ({
-      audio_mode: "replace",
-      crowd_bed_pct: 14,
-      audio_mastering: true,
-      mastering_chain: "highpass+acompressor+loudnorm+alimiter",
-      raw_mean_db: rawLoudnessBySlot.get(slotId)?.meanDb,
-      raw_peak_db: rawLoudnessBySlot.get(slotId)?.peakDb,
-      mastered_mean_db: masteredLoudnessBySlot.get(slotId)?.meanDb,
-      mastered_peak_db: masteredLoudnessBySlot.get(slotId)?.peakDb,
-    });
-
-    const nowMs = Date.now();
-    const initialJobs = [
-      {
-        job_id: "clip_9f2a1",
-        status: "completed",
+      masteredLoudnessBySlot.set(slot.id, measureLoudnessDb(ffmpeg, outPath));
+      const needsReview = Boolean(slot.manual_review_required);
+      initialJobs.push({
+        job_id: jobId,
+        status: needsReview ? "needs_review" : "completed",
         fan: {
-          contact: "+40722419820",
-          channel: "whatsapp",
+          contact: `+4072241${String(8000 + idx * 137).slice(-4)}`,
+          channel: idx % 3 === 0 ? "whatsapp" : idx % 3 === 1 ? "email" : "sms",
           ugc_consent: true,
-          stage_qr: "main_stage",
+          stage_qr: slot.stage_qr,
         },
         audio_match: {
-          artist: motans.artist,
-          track_title: motans.track_title,
+          artist: slot.artist,
+          track_title: slot.track_title,
           match_method: "acrcloud",
           confidence: 0.94,
-          sync_offset_sec: 4.2,
-          studio_preview_url: `/api/media/previews/${motans.preview_filename}`,
+          sync_offset_sec: Number(slot.default_sync_offset_sec || 0),
+          studio_preview_url: `/api/media/previews/${slot.preview_filename}`,
         },
         video_analysis: {
-          peak_start_sec: 0.6,
-          peak_end_sec: 13.2,
-          viral_score: 95,
+          peak_start_sec: 0,
+          peak_end_sec: 27.5,
+          viral_score: Math.max(88, 97 - idx),
           brand_safe: true,
-          detected_sponsors: [
-            { brand: "Coca-Cola", visible_sec: 6.4, confidence: 0.92 },
-            { brand: "Banca Transilvania", visible_sec: 4.8, confidence: 0.87 },
-            { brand: "Ursus", visible_sec: 3.2, confidence: 0.84 },
-          ],
+          detected_sponsors: (slot.expected_sponsors || ["Coca-Cola", "Ursus"]).map(
+            (brand, sIdx) => ({
+              brand,
+              visible_sec: Number((9.5 - sIdx * 1.8).toFixed(1)),
+              confidence: Number((0.92 - sIdx * 0.03).toFixed(2)),
+            })
+          ),
         },
         outputs: {
-          raw_video_url: "/api/media/raw/the-motans-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_motans.mp4",
-          artist_approval: "auto_approved",
+          raw_video_url: `/api/media/raw/${slot.sample_raw_filename}`,
+          rendered_reel_url: `/api/media/reels/${outName}`,
+          artist_approval: needsReview ? "pending_review" : "auto_approved",
           compute_cost_usd: 0.024,
         },
         meta: {
-          created_at: new Date(nowMs - 4 * 60_000).toISOString(),
-          updated_at: new Date(nowMs - 4 * 60_000).toISOString(),
-          stage_label: stageMap.get("main_stage").name,
+          created_at: new Date(nowMs - (idx + 1) * 5 * 60_000).toISOString(),
+          updated_at: new Date(nowMs - (idx + 1) * 5 * 60_000).toISOString(),
+          stage_label: slot.venue || stage.name,
           crowd_sentiment: "euphoric",
-          kinetic_captions: motans.chorus_lyrics,
-          stream_url: motans.stream_url,
-          ticket_url: motans.ticket_url,
-          album_cover_xl: motans.album_cover_xl,
-          album_cover_medium: motans.album_cover_medium,
-          duration_sec: 12.6,
-          ...loudnessMeta("slot_the_motans_main"),
-          adapters: {
-            audio: "timetable_fallback",
-            video: "ffprobe_astats_fallback",
-            preview: "deezer_live",
-          },
+          kinetic_captions: slot.chorus_lyrics || [],
+          stream_url: slot.stream_url,
+          ticket_url: slot.ticket_url,
+          album_cover_xl: slot.album_cover_xl,
+          album_cover_medium: slot.album_cover_medium,
+          duration_sec: 27.5,
+          audio_mode: "replace",
+          crowd_bed_pct: 12,
+          audio_mastering: true,
+          mastering_chain: "highpass+acompressor+loudnorm+alimiter",
+          sync_status: "locked",
+          raw_mean_db: rawLoudnessBySlot.get(slot.id)?.meanDb,
+          raw_peak_db: rawLoudnessBySlot.get(slot.id)?.peakDb,
+          mastered_mean_db: masteredLoudnessBySlot.get(slot.id)?.meanDb,
+          mastered_peak_db: masteredLoudnessBySlot.get(slot.id)?.peakDb,
+          ...(needsReview
+            ? {
+                review_reason: `${slot.artist} Manual Review Mode active — awaiting tour management sign-off`,
+              }
+            : {}),
         },
-      },
-      {
-        job_id: "clip_7c4e2",
-        status: "completed",
-        fan: {
-          contact: "elena.popescu@blacksea.ro",
-          channel: "email",
-          ugc_consent: true,
-          stage_qr: "main_stage",
-        },
-        audio_match: {
-          artist: motans.artist,
-          track_title: motans.track_title,
-          match_method: "deepgram_timetable_fallback",
-          confidence: 0.89,
-          sync_offset_sec: 4.2,
-          studio_preview_url: `/api/media/previews/${motans.preview_filename}`,
-        },
-        video_analysis: {
-          peak_start_sec: 0.8,
-          peak_end_sec: 13.4,
-          viral_score: 91,
-          brand_safe: true,
-          detected_sponsors: [
-            { brand: "Coca-Cola", visible_sec: 5.8, confidence: 0.90 },
-            { brand: "Ursus", visible_sec: 4.1, confidence: 0.85 },
-          ],
-        },
-        outputs: {
-          raw_video_url: "/api/media/raw/the-motans-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_motans.mp4",
-          artist_approval: "auto_approved",
-          compute_cost_usd: 0.023,
-        },
-        meta: {
-          created_at: new Date(nowMs - 9 * 60_000).toISOString(),
-          updated_at: new Date(nowMs - 9 * 60_000).toISOString(),
-          stage_label: stageMap.get("main_stage").name,
-          crowd_sentiment: "euphoric",
-          kinetic_captions: motans.chorus_lyrics,
-          stream_url: motans.stream_url,
-          ticket_url: motans.ticket_url,
-          album_cover_xl: motans.album_cover_xl,
-          album_cover_medium: motans.album_cover_medium,
-          duration_sec: 12.6,
-          ...loudnessMeta("slot_the_motans_main"),
-        },
-      },
-      {
-        job_id: "clip_4b8d9",
-        status: "completed",
-        fan: {
-          contact: "+40744910332",
-          channel: "whatsapp",
-          ugc_consent: true,
-          stage_qr: "arena_stage",
-        },
-        audio_match: {
-          artist: inna.artist,
-          track_title: inna.track_title,
-          match_method: "acrcloud",
-          confidence: 0.93,
-          sync_offset_sec: 4.2,
-          studio_preview_url: `/api/media/previews/${inna.preview_filename}`,
-        },
-        video_analysis: {
-          peak_start_sec: 0.6,
-          peak_end_sec: 13.2,
-          viral_score: 93,
-          brand_safe: true,
-          detected_sponsors: [
-            { brand: "eMAG", visible_sec: 6.2, confidence: 0.91 },
-            { brand: "Coca-Cola", visible_sec: 4.5, confidence: 0.88 },
-            { brand: "Bumbu", visible_sec: 3.4, confidence: 0.84 },
-          ],
-        },
-        outputs: {
-          raw_video_url: "/api/media/raw/inna-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_inna.mp4",
-          artist_approval: "auto_approved",
-          compute_cost_usd: 0.025,
-        },
-        meta: {
-          created_at: new Date(nowMs - 14 * 60_000).toISOString(),
-          updated_at: new Date(nowMs - 14 * 60_000).toISOString(),
-          stage_label: stageMap.get("arena_stage").name,
-          crowd_sentiment: "euphoric",
-          kinetic_captions: inna.chorus_lyrics,
-          stream_url: inna.stream_url,
-          ticket_url: inna.ticket_url,
-          album_cover_xl: inna.album_cover_xl,
-          album_cover_medium: inna.album_cover_medium,
-          duration_sec: 12.6,
-          ...loudnessMeta("slot_inna_arena"),
-        },
-      },
-      {
-        job_id: "clip_3e1f7",
-        status: "completed",
-        fan: {
-          contact: "+40731880214",
-          channel: "sms",
-          ugc_consent: true,
-          stage_qr: "arena_stage",
-        },
-        audio_match: {
-          artist: inna.artist,
-          track_title: inna.track_title,
-          match_method: "deepgram_timetable_fallback",
-          confidence: 0.86,
-          sync_offset_sec: 4.2,
-          studio_preview_url: `/api/media/previews/${inna.preview_filename}`,
-        },
-        video_analysis: {
-          peak_start_sec: 0.8,
-          peak_end_sec: 13.4,
-          viral_score: 88,
-          brand_safe: true,
-          detected_sponsors: [
-            { brand: "eMAG", visible_sec: 5.5, confidence: 0.87 },
-            { brand: "Bumbu", visible_sec: 3.9, confidence: 0.83 },
-          ],
-        },
-        outputs: {
-          raw_video_url: "/api/media/raw/inna-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_inna.mp4",
-          artist_approval: "auto_approved",
-          compute_cost_usd: 0.024,
-        },
-        meta: {
-          created_at: new Date(nowMs - 21 * 60_000).toISOString(),
-          updated_at: new Date(nowMs - 21 * 60_000).toISOString(),
-          stage_label: stageMap.get("arena_stage").name,
-          crowd_sentiment: "high_energy",
-          kinetic_captions: inna.chorus_lyrics,
-          stream_url: inna.stream_url,
-          ticket_url: inna.ticket_url,
-          album_cover_xl: inna.album_cover_xl,
-          album_cover_medium: inna.album_cover_medium,
-          duration_sec: 12.6,
-          ...loudnessMeta("slot_inna_arena"),
-        },
-      },
-      {
-        job_id: "clip_8a5c3",
-        status: "completed",
-        fan: {
-          contact: "matei.ionescu@constanta.ro",
-          channel: "email",
-          ugc_consent: true,
-          stage_qr: "main_stage",
-        },
-        audio_match: {
-          artist: swae.artist,
-          track_title: swae.track_title,
-          match_method: "deepgram_timetable_fallback",
-          confidence: 0.84,
-          sync_offset_sec: 4.2,
-          studio_preview_url: `/api/media/previews/${swae.preview_filename}`,
-        },
-        video_analysis: {
-          peak_start_sec: 0.6,
-          peak_end_sec: 13.2,
-          viral_score: 86,
-          brand_safe: true,
-          detected_sponsors: [
-            { brand: "Coca-Cola", visible_sec: 5.5, confidence: 0.88 },
-            { brand: "eMAG", visible_sec: 4.1, confidence: 0.84 },
-          ],
-        },
-        outputs: {
-          raw_video_url: "/api/media/raw/swae-lee-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_swae.mp4",
-          artist_approval: "auto_approved",
-          compute_cost_usd: 0.024,
-        },
-        meta: {
-          created_at: new Date(nowMs - 28 * 60_000).toISOString(),
-          updated_at: new Date(nowMs - 28 * 60_000).toISOString(),
-          stage_label: stageMap.get("main_stage").name,
-          crowd_sentiment: "high_energy",
-          kinetic_captions: swae.chorus_lyrics,
-          stream_url: swae.stream_url,
-          ticket_url: swae.ticket_url,
-          album_cover_xl: swae.album_cover_xl,
-          album_cover_medium: swae.album_cover_medium,
-          duration_sec: 12.6,
-          ...loudnessMeta("slot_swae_lee_main"),
-        },
-      },
-      {
-        job_id: "clip_5d0b6",
-        status: "needs_review",
-        fan: {
-          contact: "+40755603911",
-          channel: "whatsapp",
-          ugc_consent: true,
-          stage_qr: "side_stage",
-        },
-        audio_match: {
-          artist: uzi.artist,
-          track_title: uzi.track_title,
-          match_method: "deepgram_timetable_fallback",
-          confidence: 0.64,
-          sync_offset_sec: 4.2,
-          studio_preview_url: `/api/media/previews/${uzi.preview_filename}`,
-        },
-        video_analysis: {
-          peak_start_sec: 0.6,
-          peak_end_sec: 13.2,
-          viral_score: 90,
-          brand_safe: true,
-          detected_sponsors: [
-            { brand: "Bumbu", visible_sec: 6.1, confidence: 0.90 },
-            { brand: "Ursus", visible_sec: 5.2, confidence: 0.85 },
-            { brand: "Banca Transilvania", visible_sec: 3.1, confidence: 0.81 },
-          ],
-        },
-        outputs: {
-          raw_video_url: "/api/media/raw/lil-uzi-vert-raw.mp4",
-          rendered_reel_url: "/api/media/reels/clip_seed_uzi.mp4",
-          artist_approval: "pending_review",
-          compute_cost_usd: 0.025,
-        },
-        meta: {
-          created_at: new Date(nowMs - 34 * 60_000).toISOString(),
-          updated_at: new Date(nowMs - 34 * 60_000).toISOString(),
-          stage_label: stageMap.get("side_stage").name,
-          crowd_sentiment: "euphoric",
-          kinetic_captions: uzi.chorus_lyrics,
-          stream_url: uzi.stream_url,
-          ticket_url: uzi.ticket_url,
-          album_cover_xl: uzi.album_cover_xl,
-          album_cover_medium: uzi.album_cover_medium,
-          review_reason:
-            "Audio confidence 64% < 70% • Lil Uzi Vert Manual Review Mode active",
-          duration_sec: 12.6,
-          ...loudnessMeta("slot_lil_uzi_side"),
-        },
-      },
-    ];
+      });
+    }
 
     fs.writeFileSync(
       path.join(RUNTIME_DIR, "jobs.json"),
@@ -1234,12 +845,18 @@ async function main() {
       "utf-8"
     );
 
-    const artistSettings = timetable.slots.map((slot) => ({
-      artist: slot.artist,
-      manual_review_required: slot.manual_review_required,
-      default_stage_qr: slot.stage_qr,
-      updated_at: new Date().toISOString(),
-    }));
+    const seenArtists = new Set();
+    const artistSettings = [];
+    for (const slot of timetable.slots) {
+      if (seenArtists.has(slot.artist)) continue;
+      seenArtists.add(slot.artist);
+      artistSettings.push({
+        artist: slot.artist,
+        manual_review_required: slot.manual_review_required,
+        default_stage_qr: slot.stage_qr,
+        updated_at: new Date().toISOString(),
+      });
+    }
     fs.writeFileSync(
       path.join(RUNTIME_DIR, "artist-settings.json"),
       JSON.stringify(artistSettings, null, 2),
@@ -1252,7 +869,7 @@ async function main() {
 
     fs.writeFileSync(SEED_FLAG, new Date().toISOString(), "utf-8");
     console.log(
-      "[EncoreCut Seed] Complete: 4 real Deezer 30s studio MP3s, 4 artist concert captures, 4 9:16 reels, 6 War Room jobs."
+      `[EncoreCut Seed] Complete: ${timetable.slots.length} real stadium concert reels & War Room jobs.`
     );
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });

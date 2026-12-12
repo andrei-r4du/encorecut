@@ -15,14 +15,14 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
       "public",
       "seed",
       "raw",
-      "the-motans-raw.mp4"
+      "coldplay-viva-la-vida-raw.mp4"
     );
     const studioPath = path.join(
       process.cwd(),
       "public",
       "seed",
       "previews",
-      "the-motans.mp3"
+      "coldplay-viva-la-vida.mp3"
     );
     const outPath = path.join(
       os.tmpdir(),
@@ -34,12 +34,12 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
         rawVideoPath: rawPath,
         studioPreviewPath: studioPath,
         outputPath: outPath,
-        artist: "The Motans",
-        trackTitle: "Weekend Pe Litoral",
-        stageTag: "MAIN STAGE",
+        artist: "Coldplay",
+        trackTitle: "Viva La Vida",
+        stageTag: "WEMBLEY STADIUM",
         peakStartSec: 1.0,
         peakEndSec: 11.5,
-        syncOffsetSec: 4.2,
+        syncOffsetSec: 1.0,
         kineticCaptions: [
           {
             start_sec: 0.5,
@@ -108,14 +108,14 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
       "public",
       "seed",
       "raw",
-      "the-motans-raw.mp4"
+      "coldplay-viva-la-vida-raw.mp4"
     );
     const studioPath = path.join(
       process.cwd(),
       "public",
       "seed",
       "previews",
-      "the-motans.mp3"
+      "coldplay-viva-la-vida.mp3"
     );
     const outPath = path.join(
       os.tmpdir(),
@@ -127,12 +127,12 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
         rawVideoPath: rawPath,
         studioPreviewPath: studioPath,
         outputPath: outPath,
-        artist: "The Motans",
-        trackTitle: "Weekend",
-        stageTag: "MAIN STAGE",
+        artist: "Coldplay",
+        trackTitle: "Viva La Vida",
+        stageTag: "WEMBLEY STADIUM",
         peakStartSec: 1.0,
         peakEndSec: 11.0,
-        syncOffsetSec: 4.2,
+        syncOffsetSec: 1.0,
         audioMode: "replace",
         audioMastering: true,
         kineticCaptions: [],
@@ -186,14 +186,14 @@ describe("End-to-end Satori + Resvg + FFmpeg 9:16 vertical reel render", () => {
       "public",
       "seed",
       "raw",
-      "the-motans-raw.mp4"
+      "coldplay-viva-la-vida-raw.mp4"
     );
     const studioPath = path.join(
       process.cwd(),
       "public",
       "seed",
       "previews",
-      "the-motans.mp3"
+      "coldplay-viva-la-vida.mp3"
     );
     const outPath = path.join(
       os.tmpdir(),

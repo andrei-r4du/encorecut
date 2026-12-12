@@ -43,17 +43,17 @@ describe("ACRCloud HMAC-SHA1 signing & <0.70 hybrid fallback routing", () => {
         "public",
         "seed",
         "raw",
-        "the-motans-raw.mp4"
+        "coldplay-viva-la-vida-raw.mp4"
       );
       const res = await runAudioMatch({
         rawVideoPath: sampleRaw,
         stageQr: "main_stage_beach_please",
-        sampleSlotId: "slot_the_motans_main",
+        sampleSlotId: "slot_coldplay_viva",
       });
 
       expect(res.match_method).toBe("deepgram_timetable_fallback");
-      expect(res.artist).toBe("The Motans");
-      expect(res.sync_offset_sec).toBeGreaterThan(0);
+      expect(res.artist).toBe("Coldplay");
+      expect(res.sync_offset_sec).toBeGreaterThanOrEqual(0);
       expect(res.studio_preview_url).toMatch(/^\/api\/media\/previews\//);
     } finally {
       if (prevOffline === undefined) delete process.env.ENCORECUT_OFFLINE;
@@ -70,27 +70,27 @@ describe("ACRCloud HMAC-SHA1 signing & <0.70 hybrid fallback routing", () => {
         "public",
         "seed",
         "raw",
-        "the-motans-raw.mp4"
+        "coldplay-viva-la-vida-raw.mp4"
       );
 
       const pickerRes = await runAudioMatch({
         rawVideoPath: sampleRaw,
         stageQr: "main_stage",
-        overrideSlotId: "slot_inna_arena",
+        overrideSlotId: "slot_dua_lipa_houdini",
       });
-      expect(pickerRes.artist).toBe("INNA");
-      expect(pickerRes.track_title).toBe("Hot");
+      expect(pickerRes.artist).toBe("Dua Lipa");
+      expect(pickerRes.track_title).toBe("Houdini");
       expect(pickerRes.adapters.audio).toBe("manual_override");
       expect(pickerRes.studio_preview_url).toMatch(/^\/api\/media\/previews\//);
 
       const customRes = await runAudioMatch({
         rawVideoPath: sampleRaw,
         stageQr: "main_stage",
-        overrideArtist: "Swae Lee",
-        overrideTrackTitle: "Sunflower",
+        overrideArtist: "Queen",
+        overrideTrackTitle: "Bohemian Rhapsody",
       });
-      expect(customRes.artist).toBe("Swae Lee");
-      expect(customRes.track_title).toBe("Sunflower");
+      expect(customRes.artist).toBe("Queen");
+      expect(customRes.track_title).toBe("Bohemian Rhapsody");
       expect(customRes.adapters.audio).toBe("manual_override");
     } finally {
       if (prevOffline === undefined) delete process.env.ENCORECUT_OFFLINE;

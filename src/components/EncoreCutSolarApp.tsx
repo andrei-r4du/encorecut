@@ -177,7 +177,7 @@ export function EncoreCutSolarApp({
     () =>
       timetable.slots.find((s) => s.stage_qr === initialStageQr)?.id ??
       timetable.slots[0]?.id ??
-      "slot_the_motans_main"
+      "slot_coldplay_viva"
   );
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const [uploadedPreviewUrl, setUploadedPreviewUrl] = useState<string | null>(
@@ -291,7 +291,7 @@ export function EncoreCutSolarApp({
     if (activeSlot?.sample_raw_filename) {
       return `/api/media/raw/${activeSlot.sample_raw_filename}`;
     }
-    return "/api/media/raw/the-motans-raw.mp4";
+    return "/api/media/raw/coldplay-viva-la-vida-raw.mp4";
   }, [activeSlot, uploadedPreviewUrl]);
 
   const activeStudioPreviewSrc = useMemo(() => {
@@ -304,7 +304,7 @@ export function EncoreCutSolarApp({
     if (activeSlot?.preview_filename) {
       return `/api/media/previews/${activeSlot.preview_filename}`;
     }
-    return "/api/media/previews/the-motans.mp3";
+    return "/api/media/previews/coldplay-viva-la-vida.mp3";
   }, [activeSlot, selectedCatalogTrack, studioAudioPreviewUrl]);
 
   const activeJobs = useMemo(
@@ -553,12 +553,13 @@ export function EncoreCutSolarApp({
     setActiveMoon(moon);
   }, []);
 
-  // === STAGE & FILE HANDLERS ===
-  const handleSelectStage = (qr: string) => {
-    setStageQr(qr);
-    const foundSlot = timetable.slots.find((s) => s.stage_qr === qr);
-    if (foundSlot) setSelectedSlotId(foundSlot.id);
+  // === STAGE & SLOT HANDLERS ===
+  const handleSelectSlot = (slotId: string, nextStageQr: string) => {
+    setSelectedSlotId(slotId);
+    setStageQr(nextStageQr);
     setUploadedFiles([]);
+    setSelectedCatalogTrack(null);
+    setStudioAudioFile(null);
     setRenderError(null);
   };
 
@@ -863,9 +864,9 @@ export function EncoreCutSolarApp({
       : null;
 
   const detectedArtist =
-    selectedCatalogTrack?.artist ?? activeSlot?.artist ?? "The Motans";
+    selectedCatalogTrack?.artist ?? activeSlot?.artist ?? "Coldplay";
   const detectedTrack =
-    selectedCatalogTrack?.track_title ?? activeSlot?.track_title ?? "Weekend";
+    selectedCatalogTrack?.track_title ?? activeSlot?.track_title ?? "Viva La Vida";
   const detectedCover =
     selectedCatalogTrack?.album_cover_medium ?? activeSlot?.album_cover_medium;
 
@@ -1302,12 +1303,12 @@ export function EncoreCutSolarApp({
                     <div className="truncate text-base font-bold text-[#F7F7F2]">
                       {uploadedFiles.length > 0
                         ? uploadedFiles[0].name
-                        : `${activeSlot?.artist ?? "The Motans"} — ${activeSlot?.track_title ?? "Weekend"}`}
+                        : `${activeSlot?.artist ?? "Coldplay"} — ${activeSlot?.track_title ?? "Viva La Vida"}`}
                     </div>
                     <div className="font-mono-tech text-[11px] text-[#9CA3AF]">
                       {uploadedFiles.length > 0
                         ? `${(uploadedFiles[0].size / (1024 * 1024)).toFixed(2)} MB`
-                        : `${activeStage?.name ?? "Main Stage"} · ${activeSlot?.bpm ?? 118} BPM`}
+                        : `${activeSlot?.venue ?? activeStage?.name ?? "Main Stage"} · ${activeSlot?.bpm ?? 118} BPM`}
                     </div>
                     {uploadedFiles.length > 0 && (
                       <button
@@ -1367,43 +1368,54 @@ export function EncoreCutSolarApp({
                   </button>
                 </div>
 
-                {/* 1-Tap Sample Concert Clips Alongside Upload */}
+                {/* 1-Tap Showcase Concert Clips Alongside Upload */}
                 <div className="space-y-2 border-b border-white/10 pb-5">
                   <div className="flex items-center justify-between font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]">
-                    <span>Or 1-Tap Sample Concert Clip</span>
+                    <span>Or 1-Tap Live Concert Showcase ({timetable.slots.length})</span>
+                    <span className="text-[#D9FF00]/80">~28s Raw → Studio</span>
                   </div>
 
-                  <div className="divide-y divide-white/8 border-y border-white/8">
-                    {timetable.stages.map((stage, idx) => {
-                      const slot = timetable.slots.find(
-                        (s) => s.stage_qr === stage.stage_qr
+                  <div className="max-h-[250px] divide-y divide-white/8 overflow-y-auto border-y border-white/8 pr-1">
+                    {timetable.slots.map((slot, idx) => {
+                      const stage = timetable.stages.find(
+                        (s) => s.stage_qr === slot.stage_qr
                       );
                       const selected =
-                        stageQr === stage.stage_qr &&
+                        selectedSlotId === slot.id &&
                         uploadedFiles.length === 0;
                       return (
                         <button
-                          key={stage.stage_qr}
+                          key={slot.id}
                           type="button"
-                          onClick={() => handleSelectStage(stage.stage_qr)}
-                          className={`flex w-full items-center justify-between px-2 py-2.5 text-left transition-colors cursor-pointer ${
+                          onClick={() => handleSelectSlot(slot.id, slot.stage_qr)}
+                          className={`flex w-full items-center justify-between gap-2 px-2 py-2 text-left transition-colors cursor-pointer ${
                             selected
                               ? "bg-[#D9FF00]/10"
                               : "hover:bg-white/[0.03]"
                           }`}
                         >
-                          <div className="flex min-w-0 items-baseline gap-2.5">
-                            <span className="font-mono-tech text-[10px] font-bold text-[#D9FF00]">
-                              0{idx + 1}
+                          <div className="flex min-w-0 items-center gap-2.5">
+                            <span className="font-mono-tech w-5 shrink-0 text-[10px] font-bold text-[#D9FF00]">
+                              {String(idx + 1).padStart(2, "0")}
                             </span>
-                            <div className="min-w-0">
-                              <div className="truncate text-sm font-semibold text-[#F7F7F2]">
-                                {slot
-                                  ? `${slot.artist} — ${slot.track_title}`
-                                  : stage.name}
+                            {slot.album_cover_medium ? (
+                              // eslint-disable-next-line @next/next/no-img-element
+                              <img
+                                src={slot.album_cover_medium}
+                                alt={`${slot.artist} — ${slot.track_title}`}
+                                className="h-8 w-8 shrink-0 rounded object-cover"
+                              />
+                            ) : (
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-white/10 text-[#00E5FF]">
+                                <Music className="h-3.5 w-3.5" />
                               </div>
-                              <div className="font-mono-tech text-[10px] text-[#9CA3AF]">
-                                {stage.name}
+                            )}
+                            <div className="min-w-0">
+                              <div className="truncate text-xs font-semibold text-[#F7F7F2] sm:text-sm">
+                                {slot.artist} — {slot.track_title}
+                              </div>
+                              <div className="truncate font-mono-tech text-[10px] text-[#9CA3AF]">
+                                {slot.venue ?? stage?.name ?? slot.stage_qr}
                               </div>
                             </div>
                           </div>
@@ -1780,7 +1792,7 @@ export function EncoreCutSolarApp({
                   <>
                     {playableJobs.length > 1 && (
                       <div className="flex items-center gap-2.5 overflow-x-auto border-b border-white/10 pb-2.5">
-                        {playableJobs.slice(0, 6).map((j) => {
+                        {playableJobs.slice(0, 12).map((j) => {
                           const active = j.job_id === activeCinemaJob.job_id;
                           const modeTag =
                             j.meta?.audio_mode === "eq_master"
