@@ -1,6 +1,7 @@
 # ENCORECUT
 
-**Concert clips. Studio mastered. Straight from the browser.**
+**Concert clips. Studio mastered. Straight from the browser.** 
+
 
 ![EncoreCut — 3D Solar System navigation](docs/screenshots/01-solar-system.png)
 
