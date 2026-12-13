@@ -14,6 +14,9 @@ function runFfmpeg(args) {
   return execFileSync(FFMPEG, args, {
     encoding: "utf8",
     stdio: ["ignore", "pipe", "pipe"],
+    shell: false,
+    timeout: 60_000,
+    windowsHide: true,
   });
 }
 
@@ -23,13 +26,15 @@ function probeMedia(filePath) {
     [
       "-v",
       "quiet",
+      "-protocol_whitelist",
+      "file,pipe",
       "-print_format",
       "json",
       "-show_streams",
       "-show_format",
       filePath,
     ],
-    { encoding: "utf8" }
+    { encoding: "utf8", shell: false, timeout: 15_000, windowsHide: true }
   );
   const parsed = JSON.parse(out);
   const video = parsed.streams.find((s) => s.codec_type === "video");
@@ -50,6 +55,8 @@ function measureAudioStats(filePath) {
     FFMPEG,
     [
       "-hide_banner",
+      "-protocol_whitelist",
+      "file,pipe",
       "-i",
       filePath,
       "-af",
@@ -58,7 +65,7 @@ function measureAudioStats(filePath) {
       "null",
       "-",
     ],
-    { encoding: "utf8" }
+    { encoding: "utf8", shell: false, timeout: 30_000, windowsHide: true }
   );
   const stderr = res.stderr || "";
 

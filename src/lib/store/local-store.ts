@@ -15,6 +15,15 @@ const RUNTIME_DIR = path.join(process.cwd(), "data", "runtime");
 const JOBS_FILE = path.join(RUNTIME_DIR, "jobs.json");
 const ARTISTS_FILE = path.join(RUNTIME_DIR, "artist-settings.json");
 const SUPERCUTS_FILE = path.join(RUNTIME_DIR, "supercuts.json");
+const MAX_ARTIST_SETTINGS = 200;
+const DANGEROUS_JSON_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
+function parseJsonSafeNoProto(content: string): unknown {
+  return JSON.parse(content, (key, val) => {
+    if (DANGEROUS_JSON_KEYS.has(key)) return undefined;
+    return val;
+  });
+}
 
 function ensureRuntimeDir(): void {
   fs.mkdirSync(RUNTIME_DIR, { recursive: true });
@@ -62,7 +71,7 @@ function readJsonSafe<T extends unknown[]>(filePath: string, fallback: T): T {
     return fallback; // missing or unreadable
   }
   try {
-    const parsed: unknown = JSON.parse(content);
+    const parsed: unknown = parseJsonSafeNoProto(content);
     if (Array.isArray(parsed)) return parsed as T;
   } catch {
     // fall through
@@ -143,10 +152,14 @@ export function updateLocalArtistSetting(
   artist: string,
   manualReviewRequired: boolean
 ): ArtistSetting {
+  const cleanArtist = artist.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  if (!cleanArtist || cleanArtist.length > 80) {
+    throw new Error("Artist name must be between 1 and 80 characters.");
+  }
   const list = readLocalArtistSettings();
   const now = new Date().toISOString();
   const idx = list.findIndex(
-    (a) => a.artist.toLowerCase() === artist.trim().toLowerCase()
+    (a) => a.artist.toLowerCase() === cleanArtist.toLowerCase()
   );
   let updated: ArtistSetting;
   if (idx >= 0) {
@@ -157,8 +170,11 @@ export function updateLocalArtistSetting(
     };
     list[idx] = updated;
   } else {
+    if (list.length >= MAX_ARTIST_SETTINGS) {
+      throw new Error("Maximum artist settings capacity reached.");
+    }
     updated = {
-      artist: artist.trim(),
+      artist: cleanArtist,
       manual_review_required: manualReviewRequired,
       default_stage_qr: "main_stage",
       updated_at: now,

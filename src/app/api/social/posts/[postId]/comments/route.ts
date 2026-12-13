@@ -1,7 +1,12 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { CreateCommentBodySchema } from "@/lib/social/schema";
 import { getSessionFromRequest } from "@/lib/social/auth";
-import { readSafeJsonObject } from "@/lib/social/http";
+import {
+  assertSameOrigin,
+  jsonNoStore,
+  readSafeJsonObject,
+} from "@/lib/social/http";
+import { enforceRateLimit } from "@/lib/social/rate-limit";
 import {
   addPostComment,
   deletePostComment,
@@ -20,17 +25,12 @@ export async function GET(
     const { postId } = await context.params;
     const session = getSessionFromRequest(req);
     const result = listPostComments(postId, session?.userId ?? null);
-    return NextResponse.json(result, {
-      headers: { "Cache-Control": "no-store" },
-    });
+    return jsonNoStore(result);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to fetch comments." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to fetch comments." }, 500);
   }
 }
 
@@ -39,11 +39,16 @@ export async function POST(
   context: { params: Promise<{ postId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
+    const limited = enforceRateLimit(req, "social:comment");
+    if (limited) return limited;
+
     const session = getSessionFromRequest(req);
     if (!session) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Sign in required to post a comment." },
-        { status: 401 }
+        401
       );
     }
 
@@ -51,9 +56,9 @@ export async function POST(
     const parsed = CreateCommentBodySchema.safeParse(rawBody);
     if (!parsed.success) {
       const firstIssue = parsed.error.issues[0];
-      return NextResponse.json(
+      return jsonNoStore(
         { error: firstIssue?.message || "Invalid comment text." },
-        { status: 400 }
+        400
       );
     }
 
@@ -66,15 +71,12 @@ export async function POST(
         parentCommentId: parsed.data.parentCommentId,
       }
     );
-    return NextResponse.json(result, { status: 201 });
+    return jsonNoStore(result, 201);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to post comment." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to post comment." }, 500);
   }
 }
 
@@ -83,11 +85,13 @@ export async function DELETE(
   context: { params: Promise<{ postId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     const session = getSessionFromRequest(req);
     if (!session) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Sign in required to delete a comment." },
-        { status: 401 }
+        401
       );
     }
 
@@ -103,22 +107,16 @@ export async function DELETE(
     }
 
     if (!commentId) {
-      return NextResponse.json(
-        { error: "commentId is required." },
-        { status: 400 }
-      );
+      return jsonNoStore({ error: "commentId is required." }, 400);
     }
 
     const { postId } = await context.params;
     const result = await deletePostComment(postId, commentId, session.userId);
-    return NextResponse.json(result);
+    return jsonNoStore(result);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to delete comment." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to delete comment." }, 500);
   }
 }

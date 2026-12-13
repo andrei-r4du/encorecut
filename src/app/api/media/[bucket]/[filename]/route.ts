@@ -15,6 +15,11 @@ function getContentType(filePath: string): string {
   if (ext === ".mp3") return "audio/mpeg";
   if (ext === ".webm") return "video/webm";
   if (ext === ".mov") return "video/quicktime";
+  if (ext === ".m4a") return "audio/mp4";
+  if (ext === ".wav") return "audio/wav";
+  if (ext === ".ogg") return "audio/ogg";
+  if (ext === ".flac") return "audio/flac";
+  if (ext === ".aac") return "audio/aac";
   return "application/octet-stream";
 }
 
@@ -86,7 +91,16 @@ async function resolveFile(
   if (!isValidBucket(bucket)) {
     return NextResponse.json({ error: "Invalid media bucket" }, { status: 400 });
   }
-  if (!filename || filename === "." || filename === ".." || filename.includes("..")) {
+  if (
+    !filename ||
+    filename === "." ||
+    filename === ".." ||
+    filename.includes("..") ||
+    filename.includes("/") ||
+    filename.includes("\\") ||
+    filename.includes("\0") ||
+    filename.includes("%")
+  ) {
     return NextResponse.json({ error: "Media file not found" }, { status: 404 });
   }
   const filePath = resolveBucketFilePath(bucket, filename);
@@ -126,6 +140,7 @@ export async function HEAD(
       "Content-Length": String(resolved.size),
       "Accept-Ranges": "bytes",
       "Cache-Control": "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }
@@ -141,13 +156,18 @@ export async function GET(
   const rangeHeader = req.headers.get("range");
 
   if (rangeHeader) {
-    const match = rangeHeader.trim().match(/^bytes=(\d*)-(\d*)$/i);
+    const trimmedRange = rangeHeader.trim();
+    const match =
+      trimmedRange.length <= 128
+        ? trimmedRange.match(/^bytes=(\d{0,16})-(\d{0,16})$/i)
+        : null;
     if (!match) {
       return new NextResponse("Invalid Range", {
         status: 416,
         headers: {
           "Content-Range": `bytes */${size}`,
           "Accept-Ranges": "bytes",
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }
@@ -161,6 +181,7 @@ export async function GET(
         headers: {
           "Content-Range": `bytes */${size}`,
           "Accept-Ranges": "bytes",
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }
@@ -171,16 +192,37 @@ export async function GET(
     if (startStr === "" && endStr !== "") {
       // Suffix byte range: bytes=-500
       const suffixLen = Number.parseInt(endStr, 10);
+      if (!Number.isSafeInteger(suffixLen) || suffixLen <= 0 || size === 0) {
+        return new NextResponse("Range Not Satisfiable", {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${size}`,
+            "Accept-Ranges": "bytes",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
       start = Math.max(0, size - suffixLen);
       end = size - 1;
     } else {
       start = Number.parseInt(startStr, 10);
-      end = endStr === "" ? size - 1 : Math.min(size - 1, Number.parseInt(endStr, 10));
+      const parsedEnd = endStr === "" ? size - 1 : Number.parseInt(endStr, 10);
+      if (!Number.isSafeInteger(start) || !Number.isSafeInteger(parsedEnd)) {
+        return new NextResponse("Range Not Satisfiable", {
+          status: 416,
+          headers: {
+            "Content-Range": `bytes */${size}`,
+            "Accept-Ranges": "bytes",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
+      }
+      end = Math.min(size - 1, parsedEnd);
     }
 
     if (
-      Number.isNaN(start) ||
-      Number.isNaN(end) ||
+      !Number.isSafeInteger(start) ||
+      !Number.isSafeInteger(end) ||
       start < 0 ||
       start >= size ||
       end < start
@@ -190,6 +232,7 @@ export async function GET(
         headers: {
           "Content-Range": `bytes */${size}`,
           "Accept-Ranges": "bytes",
+          "X-Content-Type-Options": "nosniff",
         },
       });
     }
@@ -205,6 +248,7 @@ export async function GET(
         "Content-Range": `bytes ${start}-${end}/${size}`,
         "Accept-Ranges": "bytes",
         "Cache-Control": "public, max-age=3600",
+        "X-Content-Type-Options": "nosniff",
       },
     });
   }
@@ -217,6 +261,7 @@ export async function GET(
       "Content-Length": String(size),
       "Accept-Ranges": "bytes",
       "Cache-Control": "public, max-age=3600",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

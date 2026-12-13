@@ -1,6 +1,19 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
+import {
+  detectMediaMagicBytes,
+  isTrustedExternalCdnUrl,
+} from "@/lib/ffmpeg/security";
+
+const TRUSTED_STOCK_VIDEO_HOSTS = [
+  "pexels.com",
+  "vimeo.com",
+  "vimeocdn.com",
+  "pixabay.com",
+  "akamaized.net",
+  "cloudfront.net",
+] as const;
 
 export interface StockFootageAsset {
   filePath: string;
@@ -59,18 +72,47 @@ async function downloadFileToCache(
   destPath: string,
   timeoutMs = 20_000
 ): Promise<boolean> {
-  if (fs.existsSync(destPath) && fs.statSync(destPath).size > 50_000) {
+  if (!isTrustedExternalCdnUrl(url, TRUSTED_STOCK_VIDEO_HOSTS)) {
+    return false;
+  }
+  const resolvedDest = path.resolve(destPath);
+  const cachePrefix = STOCK_CACHE_DIR.endsWith(path.sep)
+    ? STOCK_CACHE_DIR
+    : `${STOCK_CACHE_DIR}${path.sep}`;
+  if (!resolvedDest.startsWith(cachePrefix)) {
+    return false;
+  }
+  if (fs.existsSync(resolvedDest) && fs.statSync(resolvedDest).size > 50_000) {
     return true;
   }
   // Keep the abort timer armed through the BODY read too: clearing it before
-  // arrayBuffer() left a stalled CDN transfer hanging the render pipeline
-  // forever, with no cap on how much gets buffered.
+  // reading left a stalled CDN transfer hanging the render pipeline forever,
+  // with no cap on how much gets buffered.
   const MAX_DOWNLOAD_BYTES = 60 * 1024 * 1024;
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
+  let tmp: string | null = null;
   try {
-    const res = await fetch(url, { signal: controller.signal });
-    if (!res.ok) return false;
+    let currentUrl = url;
+    let res: Response | null = null;
+    for (let hop = 0; hop < 3; hop++) {
+      res = await fetch(currentUrl, {
+        signal: controller.signal,
+        redirect: "manual",
+      });
+      if (res.status >= 300 && res.status < 400) {
+        const loc = res.headers.get("location");
+        if (!loc) return false;
+        const nextUrl = new URL(loc, currentUrl).toString();
+        if (!isTrustedExternalCdnUrl(nextUrl, TRUSTED_STOCK_VIDEO_HOSTS)) {
+          return false;
+        }
+        currentUrl = nextUrl;
+        continue;
+      }
+      break;
+    }
+    if (!res || !res.ok || !res.body) return false;
     const declaredLength = Number(res.headers.get("content-length") ?? "0");
     if (
       Number.isFinite(declaredLength) &&
@@ -78,20 +120,45 @@ async function downloadFileToCache(
     ) {
       return false;
     }
-    const buf = Buffer.from(await res.arrayBuffer());
-    if (buf.byteLength < 50_000 || buf.byteLength > MAX_DOWNLOAD_BYTES) {
+
+    const reader = res.body.getReader();
+    const chunks: Buffer[] = [];
+    let totalBytes = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > MAX_DOWNLOAD_BYTES) {
+        await reader.cancel().catch(() => {});
+        return false;
+      }
+      chunks.push(Buffer.from(value));
+    }
+    if (totalBytes < 50_000) return false;
+    const buf = Buffer.concat(chunks, totalBytes);
+    const magic = detectMediaMagicBytes(buf);
+    if (magic !== "isobmff" && magic !== "video") {
       return false;
     }
 
     ensureStockDir();
-    const tmp = `${destPath}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+    tmp = `${resolvedDest}.${crypto.randomBytes(4).toString("hex")}.tmp`;
     fs.writeFileSync(tmp, buf);
-    fs.renameSync(tmp, destPath);
+    fs.renameSync(tmp, resolvedDest);
+    tmp = null;
     return true;
   } catch {
     return false;
   } finally {
     clearTimeout(timer);
+    if (tmp) {
+      try {
+        fs.rmSync(tmp, { force: true });
+      } catch {
+        // ignore cleanup failure
+      }
+    }
   }
 }
 
@@ -170,6 +237,7 @@ async function fetchFromPexels(
         const json = (await res.json()) as { videos?: PexelsVideoHit[] };
         for (const video of json.videos ?? []) {
           if (assets.length >= limit) break;
+          if (!Number.isSafeInteger(video.id) || video.id <= 0) continue;
           if (seenIds.has(video.id)) continue;
           const bestFile = pickBestPexelsFile(video.video_files);
           if (!bestFile?.link) continue;
@@ -230,6 +298,7 @@ async function fetchFromPixabay(
       const json = (await res.json()) as { hits?: PixabayVideoHit[] };
       for (const hit of json.hits ?? []) {
         if (assets.length >= limit) break;
+        if (!Number.isSafeInteger(hit.id) || hit.id <= 0) continue;
         if (seenIds.has(hit.id)) continue;
         const videoUrl =
           hit.videos?.medium?.url ||

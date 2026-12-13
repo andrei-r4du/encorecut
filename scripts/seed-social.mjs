@@ -9,13 +9,28 @@ const USERS_FILE = path.join(SOCIAL_DIR, "users.json");
 const POSTS_FILE = path.join(SOCIAL_DIR, "posts.json");
 const COMMENTS_FILE = path.join(SOCIAL_DIR, "comments.json");
 
-const DEMO_PASSWORD = "encore2027";
+const DEMO_PASSWORD =
+  process.env.NODE_ENV === "production"
+    ? null
+    : process.env.ENCORECUT_DEMO_PASSWORD?.trim() || "encore2027";
+
+function hashRandomPassword() {
+  return hashPasswordScrypt(crypto.randomBytes(32).toString("hex"));
+}
 
 function writeJsonAtomic(filePath, data) {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   const tmpFile = `${filePath}.${process.pid}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
-  fs.renameSync(tmpFile, filePath);
+  try {
+    fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), "utf-8");
+    fs.renameSync(tmpFile, filePath);
+  } finally {
+    try {
+      fs.rmSync(tmpFile, { force: true });
+    } catch {
+      // ignore cleanup error
+    }
+  }
 }
 
 function hashPasswordScrypt(password) {
@@ -41,8 +56,16 @@ export function ensureAuthSessionSecretInEnvLocal(envPath = ENV_LOCAL_PATH) {
     existing.length > 0 && !existing.endsWith("\n") ? "\n" : "";
   const updated = `${existing}${separator}AUTH_SESSION_SECRET=${secret}\n`;
   const tmpPath = `${envPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
-  fs.writeFileSync(tmpPath, updated, "utf-8");
-  fs.renameSync(tmpPath, envPath);
+  try {
+    fs.writeFileSync(tmpPath, updated, "utf-8");
+    fs.renameSync(tmpPath, envPath);
+  } finally {
+    try {
+      fs.rmSync(tmpPath, { force: true });
+    } catch {
+      // ignore cleanup error
+    }
+  }
   return { created: true };
 }
 
@@ -62,7 +85,9 @@ export function seedCommunitySocial({ ifNeeded = false } = {}) {
   }
 
   const nowMs = Date.now();
-  const defaultHash = hashPasswordScrypt(DEMO_PASSWORD);
+  const demoAccountHash = DEMO_PASSWORD
+    ? hashPasswordScrypt(DEMO_PASSWORD)
+    : hashRandomPassword();
 
   const users = [
     {
@@ -73,7 +98,7 @@ export function seedCommunitySocial({ ifNeeded = false } = {}) {
       bio: "Front-row concert videographer • 9:16 live audio rescue & late-night encore cuts.",
       avatarColor: "#D9FF00",
       avatarInitials: "AR",
-      passwordHash: defaultHash,
+      passwordHash: demoAccountHash,
       isDemoAccount: true,
       likedPostIds: ["post_seed_inna", "post_seed_uzi", "post_seed_swae"],
       bookmarkedPostIds: ["post_seed_inna", "post_seed_swae"],
@@ -88,7 +113,8 @@ export function seedCommunitySocial({ ifNeeded = false } = {}) {
       bio: "Live sound engineer & Arena Stage visual shooter.",
       avatarColor: "#00E5FF",
       avatarInitials: "MI",
-      passwordHash: defaultHash,
+      passwordHash: hashRandomPassword(),
+      isDemoAccount: false,
       likedPostIds: ["post_seed_motans", "post_seed_uzi", "post_seed_swae"],
       bookmarkedPostIds: ["post_seed_motans"],
       followingUserIds: ["usr_alex_frontrow", "usr_theo_pitcam"],
@@ -102,7 +128,8 @@ export function seedCommunitySocial({ ifNeeded = false } = {}) {
       bio: "Mosh-pit barricade footage. Loud drops only.",
       avatarColor: "#FF4D1C",
       avatarInitials: "TM",
-      passwordHash: defaultHash,
+      passwordHash: hashRandomPassword(),
+      isDemoAccount: false,
       likedPostIds: ["post_seed_motans", "post_seed_inna", "post_seed_encore"],
       bookmarkedPostIds: ["post_seed_uzi"],
       followingUserIds: ["usr_alex_frontrow", "usr_elena_night"],
@@ -116,7 +143,8 @@ export function seedCommunitySocial({ ifNeeded = false } = {}) {
       bio: "Chasing golden-hour sets and midnight synth vocals.",
       avatarColor: "#FF2A85",
       avatarInitials: "EK",
-      passwordHash: defaultHash,
+      passwordHash: hashRandomPassword(),
+      isDemoAccount: false,
       likedPostIds: ["post_seed_motans", "post_seed_inna", "post_seed_swae"],
       bookmarkedPostIds: ["post_seed_motans", "post_seed_encore"],
       followingUserIds: ["usr_mara_sound", "usr_the_motans"],
@@ -130,7 +158,8 @@ export function seedCommunitySocial({ ifNeeded = false } = {}) {
       bio: "Official live tour moments & fan multi-angle highlights.",
       avatarColor: "#FBBF24",
       avatarInitials: "TM",
-      passwordHash: defaultHash,
+      passwordHash: hashRandomPassword(),
+      isDemoAccount: false,
       likedPostIds: ["post_seed_motans", "post_seed_encore"],
       bookmarkedPostIds: ["post_seed_motans"],
       followingUserIds: ["usr_alex_frontrow", "usr_mara_sound"],

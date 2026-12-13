@@ -211,34 +211,36 @@ export function AuthSheetModal({
           </button>
         </div>
 
-        {/* 1-Click Quick Demo Login */}
-        <button
-          type="button"
-          onClick={() => void handleQuickDemo()}
-          disabled={demoBusy || busy}
-          className="mt-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#D9FF00]/45 bg-[#D9FF00]/10 px-4 py-3 text-left transition-all hover:bg-[#D9FF00]/18 disabled:opacity-50 cursor-pointer"
-        >
-          <div className="min-w-0">
-            <div className="flex items-center gap-1.5 font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#D9FF00]">
-              <Sparkles className="h-3.5 w-3.5 shrink-0" />
-              <span>1-Click Quick Demo Login</span>
+        {/* 1-Click Quick Demo Login (shown only when enabled by /api/auth/me) */}
+        {demoAccount && (
+          <button
+            type="button"
+            onClick={() => void handleQuickDemo()}
+            disabled={demoBusy || busy}
+            className="mt-5 flex w-full items-center justify-between gap-3 rounded-2xl border border-[#D9FF00]/45 bg-[#D9FF00]/10 px-4 py-3 text-left transition-all hover:bg-[#D9FF00]/18 disabled:opacity-50 cursor-pointer"
+          >
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase text-[#D9FF00]">
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <span>1-Click Quick Demo Login</span>
+              </div>
+              <div className="mt-0.5 truncate text-xs text-[#F7F7F2]/85">
+                Jump in instantly as{" "}
+                <span className="font-semibold text-white">
+                  @{demoAccount.handle}
+                </span>{" "}
+                ({demoAccount.displayName})
+              </div>
             </div>
-            <div className="mt-0.5 truncate text-xs text-[#F7F7F2]/85">
-              Jump in instantly as{" "}
-              <span className="font-semibold text-white">
-                @{demoAccount?.handle ?? "alex_frontrow"}
-              </span>{" "}
-              ({demoAccount?.displayName ?? "Alex Rivera"})
-            </div>
-          </div>
-          {demoBusy ? (
-            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#D9FF00]" />
-          ) : (
-            <span className="shrink-0 font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00]">
-              Enter →
-            </span>
-          )}
-        </button>
+            {demoBusy ? (
+              <Loader2 className="h-4 w-4 shrink-0 animate-spin text-[#D9FF00]" />
+            ) : (
+              <span className="shrink-0 font-mono-tech text-[10px] font-bold uppercase text-[#D9FF00]">
+                Enter →
+              </span>
+            )}
+          </button>
+        )}
 
         {/* Mode Switcher */}
         <div className="mt-5 flex items-center gap-5 border-b border-white/10">

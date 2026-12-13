@@ -13,8 +13,15 @@ import {
   startGoLive,
   useCatalog,
 } from "@/modules/live-concerts/client/store";
+import {
+  sanitizeHexColor,
+  sanitizeIdParam,
+  sanitizeMediaUrl,
+} from "@/components/security/sanitize";
 
 function ConcertCard({ c, inOrbit }: { c: LiveConcert; inOrbit: boolean }) {
+  const safeImageUrl = sanitizeMediaUrl(c.imageUrl);
+  const safeAccent = sanitizeHexColor(c.accent, "#FF2A85");
   return (
     <button
       type="button"
@@ -22,10 +29,10 @@ function ConcertCard({ c, inOrbit }: { c: LiveConcert; inOrbit: boolean }) {
       className="group relative flex w-full flex-col overflow-hidden rounded-2xl border border-white/10 bg-[#0B0C12]/80 text-left transition-colors hover:border-white/25 cursor-pointer"
     >
       <div className="relative aspect-[16/9] w-full overflow-hidden bg-black">
-        {c.imageUrl ? (
+        {safeImageUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
-            src={c.imageUrl}
+            src={safeImageUrl}
             alt=""
             onError={(e) => (e.currentTarget.style.display = "none")}
             loading="lazy"
@@ -36,7 +43,7 @@ function ConcertCard({ c, inOrbit }: { c: LiveConcert; inOrbit: boolean }) {
           <div
             className="h-full w-full"
             style={{
-              background: `radial-gradient(circle at 30% 30%, ${c.accent}55, transparent 60%), radial-gradient(circle at 80% 80%, #FF2A8540, transparent 55%), #07070A`,
+              background: `radial-gradient(circle at 30% 30%, ${safeAccent}55, transparent 60%), radial-gradient(circle at 80% 80%, #FF2A8540, transparent 55%), #07070A`,
             }}
           />
         )}
@@ -68,7 +75,7 @@ function ConcertCard({ c, inOrbit }: { c: LiveConcert; inOrbit: boolean }) {
         </div>
       </div>
       <div className="flex items-start gap-2 p-3">
-        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.accent, boxShadow: `0 0 10px ${c.accent}` }} />
+        <span className="mt-1.5 h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: safeAccent, boxShadow: `0 0 10px ${safeAccent}` }} />
         <div className="min-w-0">
           <div className="truncate text-[15px] font-bold text-[#F7F7F2]">{c.title}</div>
           <div className="truncate font-mono-tech text-[10px] tracking-[0.14em] uppercase text-[#9CA3AF]">
@@ -101,7 +108,7 @@ function GoLivePicker({ concerts, onClose }: { concerts: LiveConcert[]; onClose:
               }}
               className="flex w-full items-center gap-2.5 rounded-xl border border-white/10 bg-black/30 px-3 py-2.5 text-left hover:border-[#D9FF00]/60 cursor-pointer"
             >
-              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: c.accent }} />
+              <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: sanitizeHexColor(c.accent, "#FF2A85") }} />
               <span className="min-w-0 flex-1 truncate text-sm font-semibold">{c.title}</span>
               <span className="shrink-0 font-mono-tech text-[9px] uppercase text-[#9CA3AF]">{c.city ?? c.venue ?? ""}</span>
             </button>
@@ -145,7 +152,7 @@ export function LiveConcertsPage() {
   // Deep link: /live?c=<concertId>
   useEffect(() => {
     if (!loaded) return;
-    const c = new URLSearchParams(window.location.search).get("c");
+    const c = sanitizeIdParam(new URLSearchParams(window.location.search).get("c"));
     if (c) openConcert(c);
   }, [loaded]);
 

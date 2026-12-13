@@ -4,6 +4,10 @@ import path from "node:path";
 import { Readable } from "node:stream";
 import { pipeline } from "node:stream/promises";
 import Busboy from "busboy";
+import {
+  ALLOWED_AUDIO_EXTENSIONS,
+  ALLOWED_VIDEO_EXTENSIONS,
+} from "@/lib/ffmpeg/security";
 
 /**
  * Streams a multipart/form-data request straight to disk.
@@ -20,6 +24,7 @@ import Busboy from "busboy";
 export interface DiskUploadFile {
   field: string;
   originalName: string;
+  mimeType?: string;
   tempPath: string;
   size: number;
 }
@@ -50,8 +55,12 @@ export class UploadError extends Error {
   }
 }
 
-const TEMP_ROOT = path.join(process.cwd(), "data", "runtime", "uploads-tmp");
+const TEMP_ROOT = path.resolve(process.cwd(), "data", "runtime", "uploads-tmp");
 const MAX_FIELD_BYTES = 64 * 1024;
+const SAFE_TEMP_EXTENSIONS = new Set([
+  ...ALLOWED_VIDEO_EXTENSIONS,
+  ...ALLOWED_AUDIO_EXTENSIONS,
+]);
 
 let lastSweep = 0;
 /** Removes temp dirs left behind by a crash or restart mid-upload (older than 1 h). */
@@ -63,7 +72,9 @@ function sweepStaleUploads(): void {
     for (const name of fs.readdirSync(TEMP_ROOT)) {
       const p = path.join(TEMP_ROOT, name);
       try {
-        if (now - fs.statSync(p).mtimeMs > 3600_000) fs.rmSync(p, { recursive: true, force: true });
+        if (now - fs.statSync(p).mtimeMs > 3600_000) {
+          fs.rmSync(p, { recursive: true, force: true });
+        }
       } catch {
         // ignore
       }
@@ -80,26 +91,39 @@ export async function parseMultipartToDisk(
   if (!req.body) throw new UploadError("Empty upload.", 400);
 
   sweepStaleUploads();
-  const dir = path.join(TEMP_ROOT, `up_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`);
+  const dir = path.join(TEMP_ROOT, `up_${Date.now()}_${crypto.randomUUID()}`);
   fs.mkdirSync(dir, { recursive: true });
-  const cleanup = () => fs.rmSync(dir, { recursive: true, force: true });
+  const cleanup = () => {
+    try {
+      fs.rmSync(dir, { recursive: true, force: true });
+    } catch {
+      // Best-effort temp cleanup
+    }
+  };
 
   const fields = new Map<string, string>();
   const files: DiskUploadFile[] = [];
+  const activeWriteStreams = new Set<fs.WriteStream>();
   let totalBytes = 0;
 
   let bb: Busboy.Busboy;
   try {
     bb = Busboy({
       headers: Object.fromEntries(req.headers.entries()),
-      limits: { fieldSize: MAX_FIELD_BYTES, fields: 64, files: limits.maxFiles + 1 },
+      limits: {
+        fieldSize: MAX_FIELD_BYTES,
+        fields: 64,
+        files: limits.maxFiles + 1,
+      },
     });
   } catch {
     cleanup();
     throw new UploadError("Malformed multipart upload.", 400);
   }
 
-  const source = Readable.fromWeb(req.body as import("node:stream/web").ReadableStream<Uint8Array>);
+  const source = Readable.fromWeb(
+    req.body as import("node:stream/web").ReadableStream<Uint8Array>
+  );
   const pendingWrites: Promise<void>[] = [];
   let failure: UploadError | null = null;
 
@@ -109,6 +133,9 @@ export async function parseMultipartToDisk(
     // Stop reading the network body right away; the rest is never buffered.
     source.destroy();
     bb.destroy();
+    for (const ws of activeWriteStreams) {
+      ws.destroy();
+    }
   };
 
   const done = new Promise<void>((resolve, reject) => {
@@ -117,7 +144,16 @@ export async function parseMultipartToDisk(
         fail(new UploadError(`Form field "${name}" is too long.`, 400));
         return;
       }
-      totalBytes += value.length;
+      totalBytes += Buffer.byteLength(value, "utf8");
+      if (totalBytes > limits.totalBytes) {
+        fail(
+          new UploadError(
+            `Upload too large. Maximum total upload size is ${Math.max(1, Math.round(limits.totalBytes / 1048576))} MB.`,
+            413
+          )
+        );
+        return;
+      }
       if (!fields.has(name)) fields.set(name, value);
     });
 
@@ -135,10 +171,20 @@ export async function parseMultipartToDisk(
         fail(new UploadError(`Too many files (max ${limits.maxFiles}).`, 400));
         return;
       }
-      const originalName = path.basename(info.filename || "upload.bin");
-      const ext = path.extname(originalName).toLowerCase().replace(/[^.a-z0-9]/g, "").slice(0, 8);
-      const tempPath = path.join(dir, `${files.length}_${crypto.randomBytes(3).toString("hex")}${ext}`);
-      const entry: DiskUploadFile = { field, originalName, tempPath, size: 0 };
+      const rawName = (info.filename || "upload.bin").replace(/[\0\r\n]/g, "");
+      const originalName = path.basename(rawName) || "upload.bin";
+      const rawExt = path.extname(originalName).toLowerCase();
+      // Only ever write allowlisted media extensions on disk; never attacker-chosen .m3u8/.html/etc.
+      const safeExt = SAFE_TEMP_EXTENSIONS.has(rawExt) ? rawExt : ".bin";
+      const tempPath = path.join(dir, `${files.length}_${crypto.randomUUID()}${safeExt}`);
+      const mimeType = typeof info.mimeType === "string" ? info.mimeType.trim() : undefined;
+      const entry: DiskUploadFile = {
+        field,
+        originalName,
+        mimeType,
+        tempPath,
+        size: 0,
+      };
       files.push(entry);
 
       stream.on("data", (chunk: Buffer) => {
@@ -161,14 +207,33 @@ export async function parseMultipartToDisk(
           );
         }
       });
+
+      const ws = fs.createWriteStream(tempPath, { flags: "wx" });
+      activeWriteStreams.add(ws);
       pendingWrites.push(
-        pipeline(stream, fs.createWriteStream(tempPath)).catch((err) => {
-          if (!failure) fail(new UploadError(`Upload interrupted: ${(err as Error).message}`, 400));
-        })
+        pipeline(stream, ws)
+          .catch((err) => {
+            if (!failure) {
+              fail(
+                new UploadError(
+                  `Upload interrupted: ${(err as Error).message}`,
+                  400
+                )
+              );
+            }
+          })
+          .finally(() => {
+            activeWriteStreams.delete(ws);
+          })
       );
     });
 
-    bb.on("filesLimit", () => fail(new UploadError(`Too many files (max ${limits.maxFiles}).`, 400)));
+    bb.on("fieldsLimit", () =>
+      fail(new UploadError("Too many form fields in upload.", 400))
+    );
+    bb.on("filesLimit", () =>
+      fail(new UploadError(`Too many files (max ${limits.maxFiles}).`, 400))
+    );
     bb.on("error", (err) => reject(err));
     bb.on("close", () => resolve());
     source.on("error", (err) => {
@@ -186,7 +251,10 @@ export async function parseMultipartToDisk(
   } catch (err) {
     cleanup();
     if (failure) throw failure;
-    throw new UploadError(`Malformed multipart upload: ${(err as Error).message}`, 400);
+    throw new UploadError(
+      `Malformed multipart upload: ${(err as Error).message}`,
+      400
+    );
   }
   if (failure) {
     cleanup();
@@ -197,11 +265,36 @@ export async function parseMultipartToDisk(
 
 /** Moves (or copies across volumes) an uploaded temp file to its final location. */
 export function moveUploadedFile(tempPath: string, dest: string): void {
+  const resolvedTemp = path.resolve(tempPath);
+  const tempPrefix = TEMP_ROOT.endsWith(path.sep)
+    ? TEMP_ROOT
+    : `${TEMP_ROOT}${path.sep}`;
+  const inTemp =
+    process.platform === "win32"
+      ? resolvedTemp.toLowerCase().startsWith(tempPrefix.toLowerCase())
+      : resolvedTemp.startsWith(tempPrefix);
+  if (!inTemp) {
+    throw new Error("Refusing to move file outside upload staging directory.");
+  }
+
+  const runtimeRoot = path.resolve(process.cwd(), "data", "runtime");
+  const resolvedDest = path.resolve(dest);
+  const runtimePrefix = runtimeRoot.endsWith(path.sep)
+    ? runtimeRoot
+    : `${runtimeRoot}${path.sep}`;
+  const inRuntime =
+    process.platform === "win32"
+      ? resolvedDest.toLowerCase().startsWith(runtimePrefix.toLowerCase())
+      : resolvedDest.startsWith(runtimePrefix);
+  if (!inRuntime) {
+    throw new Error("Refusing to move uploaded file outside runtime directory.");
+  }
+
   try {
-    fs.renameSync(tempPath, dest);
+    fs.renameSync(resolvedTemp, resolvedDest);
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code !== "EXDEV") throw err;
-    fs.copyFileSync(tempPath, dest);
-    fs.rmSync(tempPath, { force: true });
+    fs.copyFileSync(resolvedTemp, resolvedDest);
+    fs.rmSync(resolvedTemp, { force: true });
   }
 }

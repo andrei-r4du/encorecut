@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { getSessionFromRequest } from "@/lib/social/auth";
+import { assertSameOrigin, jsonNoStore } from "@/lib/social/http";
 import { deletePostComment, SocialError } from "@/lib/social/store";
 
 export const runtime = "nodejs";
@@ -10,24 +11,23 @@ export async function DELETE(
   context: { params: Promise<{ postId: string; commentId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     const session = getSessionFromRequest(req);
     if (!session) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Sign in required to delete a comment." },
-        { status: 401 }
+        401
       );
     }
 
     const { postId, commentId } = await context.params;
     const result = await deletePostComment(postId, commentId, session.userId);
-    return NextResponse.json(result);
+    return jsonNoStore(result);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to delete comment." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to delete comment." }, 500);
   }
 }

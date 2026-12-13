@@ -10,6 +10,13 @@ import {
   createUserContent,
 } from "@google/genai";
 import { resolveFfmpegBinaries } from "@/lib/ffmpeg/binaries";
+import {
+  assertSafeFfmpegPath,
+  detectMediaMagicBytes,
+  FFMPEG_SAFE_PROTOCOL_WHITELIST,
+  injectProtocolWhitelist,
+  isSafeHttpOrRelativeUrl,
+} from "@/lib/ffmpeg/security";
 import type { MatchMethod } from "@/lib/schema";
 import {
   getSlotByArtist,
@@ -100,8 +107,10 @@ export function runFfmpegCommand(
   timeoutMs = 30_000
 ): Promise<{ stdout: string; stderr: string }> {
   const { ffmpeg } = resolveFfmpegBinaries();
+  const safeArgs = injectProtocolWhitelist(args);
+  const MAX_OUTPUT_CHARS = 512 * 1024;
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpeg, args, { windowsHide: true });
+    const proc = spawn(ffmpeg, safeArgs, { windowsHide: true, shell: false });
     let stdout = "";
     let stderr = "";
     const timer = setTimeout(() => {
@@ -111,9 +120,15 @@ export function runFfmpegCommand(
 
     proc.stdout.on("data", (chunk: Buffer) => {
       stdout += chunk.toString("utf-8");
+      if (stdout.length > MAX_OUTPUT_CHARS) {
+        stdout = stdout.slice(-MAX_OUTPUT_CHARS);
+      }
     });
     proc.stderr.on("data", (chunk: Buffer) => {
       stderr += chunk.toString("utf-8");
+      if (stderr.length > MAX_OUTPUT_CHARS) {
+        stderr = stderr.slice(-MAX_OUTPUT_CHARS);
+      }
     });
     proc.on("error", (err) => {
       clearTimeout(timer);
@@ -137,27 +152,42 @@ function runFfprobeJson(
   timeoutMs = 10_000
 ): Promise<Record<string, unknown> | null> {
   const { ffprobe } = resolveFfmpegBinaries();
+  let safePath: string;
+  try {
+    safePath = assertSafeFfmpegPath(filePath);
+  } catch {
+    return Promise.resolve(null);
+  }
+  const MAX_PROBE_CHARS = 2 * 1024 * 1024;
   return new Promise((resolve) => {
     const proc = spawn(
       ffprobe,
       [
         "-v",
         "quiet",
+        "-protocol_whitelist",
+        FFMPEG_SAFE_PROTOCOL_WHITELIST,
         "-print_format",
         "json",
         "-show_format",
         "-show_streams",
-        filePath,
+        safePath,
       ],
-      { windowsHide: true }
+      { windowsHide: true, shell: false }
     );
     let stdout = "";
+    let overflowed = false;
     const timer = setTimeout(() => {
       proc.kill("SIGKILL");
       resolve(null);
     }, timeoutMs);
 
     proc.stdout.on("data", (chunk: Buffer) => {
+      if (stdout.length + chunk.length > MAX_PROBE_CHARS) {
+        overflowed = true;
+        proc.kill("SIGKILL");
+        return;
+      }
       stdout += chunk.toString("utf-8");
     });
     proc.on("error", () => {
@@ -166,7 +196,7 @@ function runFfprobeJson(
     });
     proc.on("close", (code) => {
       clearTimeout(timer);
-      if (code !== 0 || !stdout.trim()) {
+      if (overflowed || code !== 0 || !stdout.trim()) {
         resolve(null);
         return;
       }
@@ -511,7 +541,9 @@ async function tryAcrCloudIdentify(
   const host = process.env.ACRCLOUD_HOST?.trim();
   const accessKey = process.env.ACRCLOUD_ACCESS_KEY?.trim();
   const accessSecret = process.env.ACRCLOUD_ACCESS_SECRET?.trim();
-  if (!host || !accessKey || !accessSecret) return null;
+  if (!host || !accessKey || !accessSecret || !/^[a-zA-Z0-9.-]+$/.test(host)) {
+    return null;
+  }
 
   try {
     const sampleBuffer = fs.readFileSync(samplePath);
@@ -953,6 +985,38 @@ interface DeezerTrackHit {
   };
 }
 
+const MAX_DEEZER_JSON_BYTES = 256 * 1024; // 256 KB
+
+async function readBoundedJson<T>(
+  res: Response,
+  maxBytes = MAX_DEEZER_JSON_BYTES
+): Promise<T | null> {
+  const declaredLen = Number(res.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declaredLen) && declaredLen > maxBytes) {
+    return null;
+  }
+  if (!res.body) {
+    const text = await res.text();
+    if (Buffer.byteLength(text, "utf-8") > maxBytes) return null;
+    return JSON.parse(text) as T;
+  }
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!value) continue;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(Buffer.from(value));
+  }
+  return JSON.parse(Buffer.concat(chunks, total).toString("utf-8")) as T;
+}
+
 /**
  * Live keyless catalog search across ANY song or artist via Deezer Public API (NEVER Spotify).
  * Falls back cleanly to local stage timetable tracks when offline.
@@ -961,7 +1025,7 @@ export async function searchDeezerCatalog(
   query: string,
   limit = 8
 ): Promise<{ tracks: CatalogTrack[]; source: "deezer_live" | "local_fallback" }> {
-  const cleaned = query.trim();
+  const cleaned = query.trim().slice(0, 160);
   const clampedLimit = Math.max(1, Math.min(12, limit));
   if (!cleaned) {
     const tt = loadStageTimetable();
@@ -982,20 +1046,22 @@ export async function searchDeezerCatalog(
   }
 
   if (process.env.ENCORECUT_OFFLINE !== "1") {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
       const url = `https://api.deezer.com/search?q=${encodeURIComponent(cleaned)}&limit=${clampedLimit}`;
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        redirect: "error",
+      });
 
       if (res.ok) {
-        const json = (await res.json()) as { data?: DeezerTrackHit[] };
-        const tracks: CatalogTrack[] = (json.data ?? [])
+        const json = await readBoundedJson<{ data?: DeezerTrackHit[] }>(res);
+        const tracks: CatalogTrack[] = (json?.data ?? [])
           .filter(
             (item) =>
               typeof item.preview === "string" &&
-              item.preview.trim().startsWith("http") &&
+              isTrustedPreviewUrl(item.preview.trim()) &&
               item.title &&
               item.artist?.name
           )
@@ -1018,6 +1084,8 @@ export async function searchDeezerCatalog(
       }
     } catch {
       // Offline or rate-limited -> fall back cleanly below
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -1115,23 +1183,27 @@ async function queryDeezerTrack(
 
   for (const url of urls) {
     const strictArtistSearch = url.includes("/search/track?");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 5000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 5000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        redirect: "error",
+      });
       if (!res.ok) continue;
 
-      const json = (await res.json()) as { data?: DeezerTrackHit[] };
-      const hit = json.data?.find(
+      const json = await readBoundedJson<{ data?: DeezerTrackHit[] }>(res);
+      const hit = json?.data?.find(
         (item) =>
           typeof item.preview === "string" &&
-          item.preview.trim().startsWith("http") &&
+          isTrustedPreviewUrl(item.preview.trim()) &&
           isMatchingDeezerHit(item, artist, trackTitle, strictArtistSearch)
       );
       if (hit) return hit;
     } catch {
       // Try next fallback endpoint
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -1181,6 +1253,20 @@ export async function resolveStudioPreview(
   streamUrl?: string;
   adapter: "deezer_live" | "seed_preview_fallback";
 }> {
+  const safeExplicitMeta = explicitMeta
+    ? {
+        albumCoverXl: isSafeHttpOrRelativeUrl(explicitMeta.albumCoverXl)
+          ? explicitMeta.albumCoverXl
+          : undefined,
+        albumCoverMedium: isSafeHttpOrRelativeUrl(explicitMeta.albumCoverMedium)
+          ? explicitMeta.albumCoverMedium
+          : undefined,
+        streamUrl: isSafeHttpOrRelativeUrl(explicitMeta.streamUrl)
+          ? explicitMeta.streamUrl
+          : undefined,
+      }
+    : undefined;
+
   const runtimePreviewsDir = path.join(
     process.cwd(),
     "data",
@@ -1228,15 +1314,15 @@ export async function resolveStudioPreview(
         resolvedTrackTitle: savedMeta.trackTitle || trackTitle,
         // Latest operator-provided metadata wins over what an earlier run saved.
         albumCoverXl:
-          explicitMeta?.albumCoverXl ??
+          safeExplicitMeta?.albumCoverXl ??
           savedMeta.albumCoverXl ??
           fallbackSlot.album_cover_xl,
         albumCoverMedium:
-          explicitMeta?.albumCoverMedium ??
+          safeExplicitMeta?.albumCoverMedium ??
           savedMeta.albumCoverMedium ??
           fallbackSlot.album_cover_medium,
         streamUrl:
-          explicitMeta?.streamUrl ??
+          safeExplicitMeta?.streamUrl ??
           savedMeta.streamUrl ??
           fallbackSlot.stream_url,
         adapter: "deezer_live",
@@ -1257,19 +1343,54 @@ export async function resolveStudioPreview(
 
       if (!downloadUrl) {
         hit = await queryDeezerTrack(artist, trackTitle);
-        downloadUrl = hit?.preview;
+        downloadUrl = isTrustedPreviewUrl(hit?.preview)
+          ? hit!.preview
+          : undefined;
       }
 
-      if (downloadUrl) {
+      if (downloadUrl && isTrustedPreviewUrl(downloadUrl)) {
+        const MAX_PREVIEW_BYTES = 15 * 1024 * 1024;
         const dlController = new AbortController();
         const dlTimer = setTimeout(() => dlController.abort(), 8000);
-        const audioRes = await fetch(downloadUrl, {
-          signal: dlController.signal,
-        });
-        clearTimeout(dlTimer);
-        if (audioRes.ok) {
-          const buf = Buffer.from(await audioRes.arrayBuffer());
-          if (buf.byteLength > 10_000) {
+        let audioRes: Response | null = null;
+        let buf: Buffer | null = null;
+        try {
+          audioRes = await fetch(downloadUrl, {
+            signal: dlController.signal,
+            redirect: "error",
+          });
+          if (audioRes && audioRes.ok && audioRes.body) {
+            const declaredLen = Number(audioRes.headers.get("content-length") ?? "0");
+            if (!Number.isFinite(declaredLen) || declaredLen <= MAX_PREVIEW_BYTES) {
+              const reader = audioRes.body.getReader();
+              const chunks: Buffer[] = [];
+              let totalBytes = 0;
+              let exceeded = false;
+              while (true) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (!value) continue;
+                totalBytes += value.byteLength;
+                if (totalBytes > MAX_PREVIEW_BYTES) {
+                  exceeded = true;
+                  await reader.cancel().catch(() => {});
+                  break;
+                }
+                chunks.push(Buffer.from(value));
+              }
+              if (!exceeded && totalBytes > 10_000) {
+                const candidateBuf = Buffer.concat(chunks, totalBytes);
+                const magic = detectMediaMagicBytes(candidateBuf);
+                if (magic === "audio" || magic === "isobmff" || magic === "ogg") {
+                  buf = candidateBuf;
+                }
+              }
+            }
+          }
+        } finally {
+          clearTimeout(dlTimer);
+        }
+        if (buf && buf.byteLength > 10_000) {
             const tmpAudio = `${cachedPath}.${process.pid}.${crypto.randomBytes(3).toString("hex")}.tmp`;
             try {
               fs.writeFileSync(tmpAudio, buf);
@@ -1298,15 +1419,15 @@ export async function resolveStudioPreview(
               // override can hit the cache while a different one bypasses it.
               previewSourceUrl: downloadUrl,
               albumCoverXl:
-                explicitMeta?.albumCoverXl ??
+                safeExplicitMeta?.albumCoverXl ??
                 hit?.album?.cover_xl ??
                 fallbackSlot.album_cover_xl,
               albumCoverMedium:
-                explicitMeta?.albumCoverMedium ??
+                safeExplicitMeta?.albumCoverMedium ??
                 hit?.album?.cover_medium ??
                 fallbackSlot.album_cover_medium,
               streamUrl:
-                explicitMeta?.streamUrl ??
+                safeExplicitMeta?.streamUrl ??
                 hit?.link ??
                 fallbackSlot.stream_url,
             };
@@ -1331,7 +1452,6 @@ export async function resolveStudioPreview(
               streamUrl: meta.streamUrl,
               adapter: "deezer_live",
             };
-          }
         }
       }
     } catch {
@@ -1367,10 +1487,10 @@ export async function resolveStudioPreview(
     filePath: seedPath,
     resolvedArtist: artist || fallbackSlot.artist,
     resolvedTrackTitle: trackTitle || fallbackSlot.track_title,
-    albumCoverXl: explicitMeta?.albumCoverXl ?? fallbackSlot.album_cover_xl,
+    albumCoverXl: safeExplicitMeta?.albumCoverXl ?? fallbackSlot.album_cover_xl,
     albumCoverMedium:
-      explicitMeta?.albumCoverMedium ?? fallbackSlot.album_cover_medium,
-    streamUrl: explicitMeta?.streamUrl ?? fallbackSlot.stream_url,
+      safeExplicitMeta?.albumCoverMedium ?? fallbackSlot.album_cover_medium,
+    streamUrl: safeExplicitMeta?.streamUrl ?? fallbackSlot.stream_url,
     adapter: "seed_preview_fallback",
   };
 }

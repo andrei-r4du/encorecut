@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { getSessionFromRequest } from "@/lib/social/auth";
+import { assertSameOrigin, jsonNoStore } from "@/lib/social/http";
 import { SocialError, togglePostBookmark } from "@/lib/social/store";
 
 export const runtime = "nodejs";
@@ -10,24 +11,20 @@ export async function POST(
   context: { params: Promise<{ postId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     const session = getSessionFromRequest(req);
     if (!session) {
-      return NextResponse.json(
-        { error: "Sign in required to bookmark posts." },
-        { status: 401 }
-      );
+      return jsonNoStore({ error: "Sign in required to bookmark posts." }, 401);
     }
 
     const { postId } = await context.params;
     const result = await togglePostBookmark(postId, session.userId);
-    return NextResponse.json(result);
+    return jsonNoStore(result);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to toggle bookmark." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to toggle bookmark." }, 500);
   }
 }

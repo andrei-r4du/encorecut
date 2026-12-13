@@ -8,6 +8,7 @@ import type {
   EnrichedSocialPost,
   PublicSocialUser,
 } from "@/lib/social/schema";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 interface PostReelComposerModalProps {
   open: boolean;
@@ -182,7 +183,7 @@ export function PostReelComposerModal({
                 <div className="relative aspect-[9/16] w-[76px] shrink-0 overflow-hidden rounded-xl border border-white/15 bg-black sm:w-[88px]">
                   <video
                     key={activeJob.job_id}
-                    src={activeJob.outputs.rendered_reel_url}
+                    src={sanitizeMediaUrl(activeJob.outputs.rendered_reel_url) ?? undefined}
                     muted
                     loop
                     autoPlay

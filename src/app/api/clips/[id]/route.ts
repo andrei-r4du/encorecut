@@ -1,10 +1,22 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import { NextRequest, NextResponse } from "next/server";
-import { ClipJobSchema } from "@/lib/schema";
+import { NextRequest } from "next/server";
+import { ClipJobSchema, type ClipJob } from "@/lib/schema";
 import { getClipJob, updateClipJob } from "@/lib/store";
 import { getSlotByArtist, getSlotByStageQr, getStageByQr } from "@/lib/timetable";
+import { resolveBucketFilePath, resolveMediaFilePath } from "@/lib/media-paths";
+import { isSafeHttpOrRelativeUrl } from "@/lib/ffmpeg/security";
+import {
+  authorizeWarRoomMutation,
+  isWarRoomOperator,
+} from "@/lib/social/auth";
+import {
+  checkSameOrigin,
+  jsonNoStore,
+  readSafeJsonObject,
+} from "@/lib/social/http";
+import { SocialError } from "@/lib/social/store";
 import { resolveStudioPreview } from "@/lib/pipeline/audio-match";
 import {
   alignRawWithStudioPreview,
@@ -18,43 +30,76 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+const SAFE_CLIP_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+
+function sanitizeText(value: string, maxLen = 200): string {
+  return value
+    .replace(/[\x00-\x1f\x7f]/g, " ")
+    .trim()
+    .slice(0, maxLen);
+}
+
 function resolveLocalRawVideoPath(rawUrl: string): string | null {
-  const filename = path.basename(rawUrl.split("?")[0] || "");
-  if (!filename || filename === "." || filename === ".." || filename.includes("..")) {
-    return null;
-  }
-  const candidates = [
-    path.join(process.cwd(), "data", "runtime", "raw", filename),
-    path.join(process.cwd(), "public", "seed", "raw", filename),
-  ];
-  for (const c of candidates) {
-    if (fs.existsSync(/*turbopackIgnore: true*/ c) && fs.statSync(/*turbopackIgnore: true*/ c).isFile()) {
-      return c;
-    }
-  }
-  return null;
+  if (!rawUrl || typeof rawUrl !== "string") return null;
+  // Prefer canonical /api/media/<bucket>/<filename> resolution (enforces realpath containment)
+  const viaMediaUrl = resolveMediaFilePath(rawUrl);
+  if (viaMediaUrl) return viaMediaUrl;
+
+  const clean = rawUrl.split("?")[0] || "";
+  const filename = path.basename(clean);
+  if (!filename) return null;
+  return resolveBucketFilePath("raw", filename);
+}
+
+function redactJobForPublic(job: ClipJob): ClipJob {
+  if (!job.fan.contact) return job;
+  return {
+    ...job,
+    fan: {
+      ...job.fan,
+      contact: "[redacted]",
+    },
+  };
 }
 
 export async function GET(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
+  if (!SAFE_CLIP_ID_RE.test(id)) {
+    return jsonNoStore({ error: "ClipJob not found" }, 404);
+  }
   const job = await getClipJob(id);
   if (!job) {
-    return NextResponse.json({ error: "ClipJob not found" }, { status: 404 });
+    return jsonNoStore({ error: "ClipJob not found" }, 404);
   }
-  return NextResponse.json({ job });
+  const payloadJob = isWarRoomOperator(req) ? job : redactJobForPublic(job);
+  return jsonNoStore({ job: payloadJob });
 }
 
 export async function PATCH(
   req: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const originCheck = checkSameOrigin(req);
+  if (!originCheck.ok) {
+    return jsonNoStore({ error: originCheck.error }, originCheck.status);
+  }
+
+  const authCheck = authorizeWarRoomMutation(req);
+  if (!authCheck.ok) {
+    return jsonNoStore({ error: authCheck.error }, authCheck.status);
+  }
+
   const { id } = await context.params;
+  if (!SAFE_CLIP_ID_RE.test(id)) {
+    return jsonNoStore({ error: "ClipJob not found" }, 404);
+  }
+
   const existing = await getClipJob(id);
   if (!existing) {
-    return NextResponse.json({ error: "ClipJob not found" }, { status: 404 });
+    return jsonNoStore({ error: "ClipJob not found" }, 404);
   }
 
   let body: {
@@ -71,52 +116,59 @@ export async function PATCH(
     override_stream_url?: string;
   };
   try {
-    const parsedJson: unknown = await req.json();
-    if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
-      return NextResponse.json(
-        { error: "Request body must be a JSON object." },
-        { status: 400 }
-      );
+    body = (await readSafeJsonObject(req, 64 * 1024)) as typeof body;
+  } catch (err) {
+    if (err instanceof SocialError) {
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    body = parsedJson as typeof body;
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body." },
-      { status: 400 }
-    );
+    return jsonNoStore({ error: "Invalid JSON request body." }, 400);
   }
 
   if (body.action === "reprocess") {
     const overrideFields = [
-      "override_artist",
-      "override_track_title",
-      "override_preview_url",
-      "override_cover_medium",
-      "override_cover_xl",
-      "override_stream_url",
+      ["override_artist", 120],
+      ["override_track_title", 160],
+      ["override_preview_url", 1024],
+      ["override_cover_medium", 1024],
+      ["override_cover_xl", 1024],
+      ["override_stream_url", 1024],
     ] as const;
     const rawObj = body as Record<string, unknown>;
-    const cleanOverrides: Partial<Record<(typeof overrideFields)[number], string>> = {};
-    for (const field of overrideFields) {
+    const cleanOverrides: Partial<Record<(typeof overrideFields)[number][0], string>> = {};
+    for (const [field, maxLen] of overrideFields) {
       const val = rawObj[field];
       if (val !== undefined && val !== null) {
         if (typeof val !== "string") {
-          return NextResponse.json(
+          return jsonNoStore(
             { error: `Field "${field}" must be a string.` },
-            { status: 400 }
+            400
           );
         }
-        const trimmed = val.trim();
+        const trimmed = sanitizeText(val, maxLen);
         if (trimmed) cleanOverrides[field] = trimmed;
+      }
+    }
+
+    for (const urlField of [
+      "override_cover_medium",
+      "override_cover_xl",
+      "override_stream_url",
+    ] as const) {
+      const val = cleanOverrides[urlField];
+      if (val && !isSafeHttpOrRelativeUrl(val)) {
+        return jsonNoStore(
+          { error: `Invalid URL scheme for "${urlField}".` },
+          400
+        );
       }
     }
 
     try {
       const rawVideoPath = resolveLocalRawVideoPath(existing.outputs.raw_video_url);
       if (!rawVideoPath) {
-        return NextResponse.json(
+        return jsonNoStore(
           { error: "Source raw clip is no longer available on disk." },
-          { status: 404 }
+          404
         );
       }
 
@@ -167,7 +219,8 @@ export async function PATCH(
         if (
           typeof body.sync_offset_sec === "number" &&
           Number.isFinite(body.sync_offset_sec) &&
-          body.sync_offset_sec >= 0
+          body.sync_offset_sec >= 0 &&
+          body.sync_offset_sec <= 3600
         ) {
           syncOffsetSec = Number(body.sync_offset_sec.toFixed(2));
           syncStatus = "manual_offset";
@@ -205,10 +258,14 @@ export async function PATCH(
         syncOffsetSec = 0;
       }
 
-      const reelsDir = path.join(process.cwd(), "data", "runtime", "reels");
+      const reelsDir = path.resolve(process.cwd(), "data", "runtime", "reels");
       fs.mkdirSync(reelsDir, { recursive: true });
-      const newFilename = `${existing.job_id}_${Date.now().toString(36)}_${crypto.randomBytes(2).toString("hex")}.mp4`;
-      const reelPath = path.join(reelsDir, newFilename);
+      const safeJobSlug = existing.job_id.replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64) || "clip";
+      const newFilename = `${safeJobSlug}_${Date.now().toString(36)}_${crypto.randomBytes(4).toString("hex")}.mp4`;
+      const reelPath = path.resolve(reelsDir, newFilename);
+      if (path.dirname(reelPath) !== reelsDir) {
+        return jsonNoStore({ error: "Invalid output destination." }, 400);
+      }
 
       const rendered = await renderVerticalReel({
         rawVideoPath,
@@ -278,22 +335,16 @@ export async function PATCH(
       });
 
       const saved = await updateClipJob(updated);
-      return NextResponse.json({ job: saved });
-    } catch (err) {
-      return NextResponse.json(
-        {
-          error:
-            err instanceof Error ? err.message : "Failed to re-master clip.",
-        },
-        { status: 500 }
-      );
+      return jsonNoStore({ job: saved });
+    } catch {
+      return jsonNoStore({ error: "Failed to re-master clip." }, 500);
     }
   }
 
   if (body.action !== "approve" && body.action !== "reject") {
-    return NextResponse.json(
+    return jsonNoStore(
       { error: 'Action must be "approve", "reject", or "reprocess".' },
-      { status: 400 }
+      400
     );
   }
 
@@ -333,14 +384,8 @@ export async function PATCH(
     );
 
     const saved = await updateClipJob(updated);
-    return NextResponse.json({ job: saved });
-  } catch (err) {
-    return NextResponse.json(
-      {
-        error:
-          err instanceof Error ? err.message : "Failed to update clip status.",
-      },
-      { status: 500 }
-    );
+    return jsonNoStore({ job: saved });
+  } catch {
+    return jsonNoStore({ error: "Failed to update clip status." }, 500);
   }
 }

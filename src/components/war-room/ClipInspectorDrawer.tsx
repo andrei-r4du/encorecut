@@ -7,6 +7,7 @@ import {
   TrackSearchPicker,
   type SelectedCatalogTrack,
 } from "@/components/TrackSearchPicker";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 interface ClipInspectorDrawerProps {
   job: ClipJob | null;
@@ -60,6 +61,9 @@ export function ClipInspectorDrawer({
   ]);
 
   if (!job) return null;
+
+  const safeRawVideoUrl = sanitizeMediaUrl(job.outputs.raw_video_url) ?? undefined;
+  const safeRenderedReelUrl = sanitizeMediaUrl(job.outputs.rendered_reel_url) ?? undefined;
 
   const handleReprocess = async () => {
     setReprocessing(true);
@@ -291,8 +295,8 @@ export function ClipInspectorDrawer({
                 </div>
                 <div className="aspect-[9/16] overflow-hidden rounded-xl border border-white/10 bg-black">
                   <video
-                    key={`raw-${job.job_id}-${job.outputs.raw_video_url}`}
-                    src={job.outputs.raw_video_url}
+                    key={`raw-${job.job_id}-${safeRawVideoUrl ?? ""}`}
+                    src={safeRawVideoUrl}
                     controls
                     playsInline
                     preload="auto"
@@ -309,10 +313,10 @@ export function ClipInspectorDrawer({
                   <span className="text-[#667085]">1080×1920</span>
                 </div>
                 <div className="aspect-[9/16] overflow-hidden rounded-xl border border-white/10 bg-black">
-                  {job.outputs.rendered_reel_url ? (
+                  {safeRenderedReelUrl ? (
                     <video
-                      key={`reel-${job.job_id}-${job.outputs.rendered_reel_url}-${job.meta?.updated_at ?? ""}`}
-                      src={job.outputs.rendered_reel_url}
+                      key={`reel-${job.job_id}-${safeRenderedReelUrl}-${job.meta?.updated_at ?? ""}`}
+                      src={safeRenderedReelUrl}
                       controls
                       playsInline
                       preload="auto"

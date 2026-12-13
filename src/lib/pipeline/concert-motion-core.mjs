@@ -810,9 +810,44 @@ function buildConcertFrameSvg(profile, f, totalFrames) {
 </svg>`.trim();
 }
 
+function hardenFfmpegArgs(args) {
+  const forbiddenProtoRe =
+    /^(?:https?|ftps?|tcp|udp|tls|rtsp|rtmps?|mms[ht]?|hls\+|concat|subfile|crypto|data|gopher|sftp|smb|file|pipe)(?:,[^:]*)?:/i;
+  const hasUnsafeProto = (val) => {
+    if (forbiddenProtoRe.test(val)) return true;
+    const firstSep = val.search(/[\\/]/);
+    const colonIdx = val.indexOf(":");
+    if (colonIdx !== -1 && (firstSep === -1 || colonIdx < firstSep)) {
+      return !(colonIdx === 1 && /^[a-zA-Z]:[\\/]/.test(val));
+    }
+    return false;
+  };
+  const out = [];
+  for (let i = 0; i < args.length; i++) {
+    const arg = String(args[i]);
+    if (arg.includes("\0")) {
+      throw new Error("FFmpeg argument contains NUL byte.");
+    }
+    if (arg === "-i") {
+      const next = String(args[i + 1] ?? "");
+      const isLavfi = i >= 2 && args[i - 2] === "-f" && args[i - 1] === "lavfi";
+      if (!isLavfi) {
+        if (!next || next.startsWith("-") || hasUnsafeProto(next)) {
+          throw new Error("Unsafe FFmpeg input rejected.");
+        }
+        out.push("-protocol_whitelist", "file,pipe");
+      }
+    }
+    out.push(arg);
+  }
+  return out;
+}
+
 function runFfmpegSpawn(ffmpegBin, args, timeoutMs = 90_000) {
+  const safeArgs = hardenFfmpegArgs(args);
+  const MAX_STDERR_CHARS = 128 * 1024;
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegBin, args, { windowsHide: true });
+    const proc = spawn(ffmpegBin, safeArgs, { windowsHide: true, shell: false });
     let stderr = "";
     const timer = setTimeout(() => {
       proc.kill("SIGKILL");
@@ -820,6 +855,9 @@ function runFfmpegSpawn(ffmpegBin, args, timeoutMs = 90_000) {
     }, timeoutMs);
     proc.stderr.on("data", (d) => {
       stderr += d.toString("utf-8");
+      if (stderr.length > MAX_STDERR_CHARS) {
+        stderr = stderr.slice(-MAX_STDERR_CHARS);
+      }
     });
     proc.on("error", (err) => {
       clearTimeout(timer);

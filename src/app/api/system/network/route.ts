@@ -1,8 +1,12 @@
 import os from "node:os";
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { isWarRoomOperator } from "@/lib/social/auth";
+import { jsonNoStore } from "@/lib/social/http";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+
+const SAFE_STAGE_QR_REGEX = /^[a-zA-Z0-9_-]{1,64}$/;
 
 function detectLanIp(): string {
   const ifaces = os.networkInterfaces();
@@ -34,12 +38,32 @@ function detectLanIp(): string {
   return candidates[0]?.ip ?? "127.0.0.1";
 }
 
+function sanitizeStageQr(raw: string | null): string {
+  const trimmed = (raw ?? "").trim();
+  return SAFE_STAGE_QR_REGEX.test(trimmed) ? trimmed : "main_stage";
+}
+
 export async function GET(req: NextRequest) {
+  const stageQr = sanitizeStageQr(req.nextUrl.searchParams.get("stage"));
+
+  // In production, avoid disclosing internal RFC1918 host network interface IPs
+  // to unauthenticated remote callers.
+  if (process.env.NODE_ENV === "production" && !isWarRoomOperator(req)) {
+    const publicBase =
+      process.env.NEXT_PUBLIC_APP_URL?.trim().replace(/\/+$/, "") ||
+      req.nextUrl.origin;
+    return jsonNoStore({
+      ip: null,
+      port: null,
+      lanBaseUrl: publicBase,
+      stageUrl: `${publicBase}/stage/${encodeURIComponent(stageQr)}`,
+    });
+  }
+
   const ip = detectLanIp();
   const port = process.env.PORT || req.nextUrl.port || "3000";
-  const stageQr = req.nextUrl.searchParams.get("stage") || "main_stage";
 
-  return NextResponse.json({
+  return jsonNoStore({
     ip,
     port,
     lanBaseUrl: `http://${ip}:${port}`,

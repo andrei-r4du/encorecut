@@ -1,40 +1,50 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { authorizeWarRoomMutation } from "@/lib/social/auth";
+import {
+  assertSameOrigin,
+  jsonNoStore,
+  readSafeJsonObject,
+} from "@/lib/social/http";
+import { hasDangerousHtml, sanitizeText } from "@/lib/social/schema";
+import { SocialError } from "@/lib/social/store";
 import { listArtistSettings, setArtistManualReview } from "@/lib/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  const artists = await listArtistSettings();
-  return NextResponse.json({ artists });
+  try {
+    const artists = await listArtistSettings();
+    return jsonNoStore({ artists });
+  } catch {
+    return jsonNoStore({ error: "Failed to load artist settings." }, 500);
+  }
 }
 
 export async function PATCH(req: NextRequest) {
-  let body: {
-    artist?: string;
-    manual_review_required?: boolean;
-  };
   try {
-    const parsedJson: unknown = await req.json();
-    if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
-      return NextResponse.json(
-        { error: "Request body must be a JSON object." },
-        { status: 400 }
-      );
+    assertSameOrigin(req);
+
+    const auth = authorizeWarRoomMutation(req);
+    if (!auth.ok) {
+      return jsonNoStore({ error: auth.error }, auth.status);
     }
-    body = parsedJson as typeof body;
-  } catch {
-    return NextResponse.json(
-      { error: "Invalid JSON request body." },
-      { status: 400 }
-    );
-  }
-  try {
-    const artistName = typeof body.artist === "string" ? body.artist.trim() : "";
-    if (!artistName || typeof body.manual_review_required !== "boolean") {
-      return NextResponse.json(
-        { error: "artist (non-empty string) and manual_review_required (boolean) required." },
-        { status: 400 }
+
+    const body = await readSafeJsonObject(req);
+    const artistName =
+      typeof body.artist === "string" ? sanitizeText(body.artist) : "";
+    if (
+      !artistName ||
+      artistName.length > 80 ||
+      hasDangerousHtml(artistName) ||
+      typeof body.manual_review_required !== "boolean"
+    ) {
+      return jsonNoStore(
+        {
+          error:
+            "artist (valid non-empty string up to 80 chars) and manual_review_required (boolean) required.",
+        },
+        400
       );
     }
 
@@ -42,9 +52,12 @@ export async function PATCH(req: NextRequest) {
       artistName,
       body.manual_review_required
     );
-    return NextResponse.json({ artist: updated });
+    return jsonNoStore({ artist: updated });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Failed to update artist settings";
-    return NextResponse.json({ error: message }, { status: 500 });
+    if (err instanceof SocialError) {
+      return jsonNoStore({ error: err.message }, err.status);
+    }
+    console.error("[api/artists]", err);
+    return jsonNoStore({ error: "Failed to update artist settings." }, 500);
   }
 }

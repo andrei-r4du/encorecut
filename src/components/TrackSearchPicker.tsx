@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Check, Loader2, Music, Search, X } from "lucide-react";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 export interface SelectedCatalogTrack {
   id: string;
@@ -100,10 +101,10 @@ export function TrackSearchPicker({
       {selectedTrack && !hideSelectedBanner && (
         <div className="flex items-center justify-between gap-2.5 rounded-2xl border border-[#D9FF00]/55 bg-[#D9FF00]/10 px-3.5 py-2">
           <div className="flex items-center gap-2.5 min-w-0">
-            {selectedTrack.album_cover_medium ? (
+            {sanitizeMediaUrl(selectedTrack.album_cover_medium) ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={selectedTrack.album_cover_medium}
+                src={sanitizeMediaUrl(selectedTrack.album_cover_medium)!}
                 alt={`${selectedTrack.artist} — ${selectedTrack.track_title}`}
                 className="h-8 w-8 shrink-0 rounded-lg border border-white/15 object-cover"
                 loading="lazy"
@@ -260,10 +261,10 @@ export function TrackSearchPicker({
                   }`}
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    {track.album_cover_medium ? (
+                    {sanitizeMediaUrl(track.album_cover_medium) ? (
                       // eslint-disable-next-line @next/next/no-img-element
                       <img
-                        src={track.album_cover_medium}
+                        src={sanitizeMediaUrl(track.album_cover_medium)!}
                         alt={`${track.artist} — ${track.track_title}`}
                         className="h-9 w-9 shrink-0 rounded-lg border border-white/10 object-cover"
                         loading="lazy"

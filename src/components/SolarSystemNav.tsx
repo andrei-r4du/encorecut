@@ -707,8 +707,7 @@ export function SolarSystemNav({
       fallback.style.display = "block";
       fallback.setAttribute("data-spatial-engine", "canvas2d");
       fallback.setAttribute("data-solar-draw-calls", "0");
-      container.innerHTML = "";
-      container.appendChild(fallback);
+      container.replaceChildren(fallback);
       const ctx = fallback.getContext("2d");
       const sprites = new Map<string, HTMLImageElement>();
       let raf = 0;
@@ -817,8 +816,7 @@ export function SolarSystemNav({
       "data-solar-universe",
       propsRef.current.universeId
     );
-    container.innerHTML = "";
-    container.appendChild(renderer.domElement);
+    container.replaceChildren(renderer.domElement);
 
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(initVis.renderer.backgroundHex);

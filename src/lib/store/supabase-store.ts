@@ -105,13 +105,14 @@ export async function readSupabaseArtistSettings(): Promise<ArtistSetting[]> {
 export async function upsertSupabaseArtistSetting(
   setting: ArtistSetting
 ): Promise<ArtistSetting> {
+  const validated = ArtistSettingSchema.parse(setting);
   const client = getSupabaseAdmin();
-  if (!client) return setting;
+  if (!client) return validated;
   const { error } = await client
     .from("artist_settings")
-    .upsert(setting, { onConflict: "artist" });
+    .upsert(validated, { onConflict: "artist" });
   if (error) throw error;
-  return setting;
+  return validated;
 }
 
 export async function readSupabaseSupercuts(): Promise<SupercutRecord[]> {
@@ -134,9 +135,10 @@ export async function readSupabaseSupercuts(): Promise<SupercutRecord[]> {
 export async function insertSupabaseSupercut(
   record: SupercutRecord
 ): Promise<SupercutRecord> {
+  const validated = SupercutRecordSchema.parse(record);
   const client = getSupabaseAdmin();
-  if (!client) return record;
-  const { error } = await client.from("supercuts").insert(record);
+  if (!client) return validated;
+  const { error } = await client.from("supercuts").insert(validated);
   if (error) throw error;
-  return record;
+  return validated;
 }

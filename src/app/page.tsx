@@ -1,6 +1,13 @@
+import { headers } from "next/headers";
 import { loadSolarAppBootstrap } from "@/lib/server-bootstrap";
+import { isWarRoomOperator } from "@/lib/social/auth";
 import { EncoreCutSolarApp } from "@/components/EncoreCutSolarApp";
 import type { FeedTab } from "@/lib/social/schema";
+import {
+  redactClipJobsForSsr,
+  sanitizeIdParam,
+  sanitizeSlugParam,
+} from "@/components/security/sanitize";
 
 export const dynamic = "force-dynamic";
 
@@ -22,17 +29,22 @@ function firstParam(val: string | string[] | undefined): string | null {
 }
 
 export default async function HomePage({ searchParams }: HomePageProps) {
-  const [data, resolvedParams] = await Promise.all([
+  const [data, resolvedParams, reqHeaders] = await Promise.all([
     loadSolarAppBootstrap(),
     searchParams ?? Promise.resolve<HomeSearchParams>({}),
+    headers(),
   ]);
+  const canViewPii = isWarRoomOperator(
+    new Request("http://localhost", { headers: reqHeaders })
+  );
+  const initialJobs = redactClipJobsForSsr(data.initialJobs, canViewPii);
 
   const universeParam =
-    firstParam(resolvedParams.universe)?.trim().toLowerCase() || "encore-core";
-  const planetParam = firstParam(resolvedParams.planet)?.trim().toLowerCase();
-  const postParam = firstParam(resolvedParams.post)?.trim() || null;
-  const tabParam = firstParam(resolvedParams.tab)?.trim().toLowerCase();
-  const moonParam = firstParam(resolvedParams.moon)?.trim().toLowerCase();
+    sanitizeSlugParam(firstParam(resolvedParams.universe)) ?? "encore-core";
+  const planetParam = sanitizeSlugParam(firstParam(resolvedParams.planet));
+  const postParam = sanitizeIdParam(firstParam(resolvedParams.post));
+  const tabParam = sanitizeSlugParam(firstParam(resolvedParams.tab));
+  const moonParam = sanitizeSlugParam(firstParam(resolvedParams.moon));
 
   let initialPlanet: string | null = null;
   let initialMoon: string | null = null;
@@ -103,7 +115,7 @@ export default async function HomePage({ searchParams }: HomePageProps) {
   return (
     <EncoreCutSolarApp
       timetable={data.timetable}
-      initialJobs={data.initialJobs}
+      initialJobs={initialJobs}
       initialArtists={data.initialArtists}
       initialSupercuts={data.initialSupercuts}
       systemStatus={data.systemStatus}

@@ -1,4 +1,5 @@
-import { hashPassword } from "@/lib/social/auth";
+import crypto from "node:crypto";
+import { hashPassword, isDemoLoginEnabled } from "@/lib/social/auth";
 import type {
   SocialCommentRecord,
   SocialPostRecord,
@@ -14,8 +15,17 @@ export interface SocialSeedBundle {
   comments: SocialCommentRecord[];
 }
 
+function hashRandomPassword(): string {
+  return hashPassword(crypto.randomBytes(32).toString("hex"));
+}
+
 export function buildInitialSocialSeed(nowMs = Date.now()): SocialSeedBundle {
-  const defaultPasswordHash = hashPassword(DEMO_CREATOR_PASSWORD);
+  // Only the explicitly flagged demo account receives the known demo password (and
+  // only when demo login is enabled); all other seeded creator/artist/fan accounts
+  // receive unique cryptographically random unguessable password hashes.
+  const demoPasswordHash = isDemoLoginEnabled()
+    ? hashPassword(DEMO_CREATOR_PASSWORD)
+    : hashRandomPassword();
 
   const users: SocialUserRecord[] = [
     {
@@ -26,7 +36,7 @@ export function buildInitialSocialSeed(nowMs = Date.now()): SocialSeedBundle {
       bio: "Front-row concert videographer • 9:16 live audio rescue & late-night encore cuts.",
       avatarColor: "#D9FF00",
       avatarInitials: "AR",
-      passwordHash: defaultPasswordHash,
+      passwordHash: demoPasswordHash,
       isDemoAccount: true,
       likedPostIds: ["post_seed_inna", "post_seed_uzi", "post_seed_swae"],
       bookmarkedPostIds: ["post_seed_inna", "post_seed_swae"],
@@ -41,7 +51,7 @@ export function buildInitialSocialSeed(nowMs = Date.now()): SocialSeedBundle {
       bio: "Live sound engineer & Arena Stage visual shooter.",
       avatarColor: "#00E5FF",
       avatarInitials: "MI",
-      passwordHash: defaultPasswordHash,
+      passwordHash: hashRandomPassword(),
       likedPostIds: ["post_seed_motans", "post_seed_uzi", "post_seed_swae"],
       bookmarkedPostIds: ["post_seed_motans"],
       followingUserIds: ["usr_alex_frontrow", "usr_theo_pitcam"],
@@ -55,7 +65,7 @@ export function buildInitialSocialSeed(nowMs = Date.now()): SocialSeedBundle {
       bio: "Mosh-pit barricade footage. Loud drops only.",
       avatarColor: "#FF4D1C",
       avatarInitials: "TM",
-      passwordHash: defaultPasswordHash,
+      passwordHash: hashRandomPassword(),
       likedPostIds: ["post_seed_motans", "post_seed_inna", "post_seed_encore"],
       bookmarkedPostIds: ["post_seed_uzi"],
       followingUserIds: ["usr_alex_frontrow", "usr_elena_night"],
@@ -69,7 +79,7 @@ export function buildInitialSocialSeed(nowMs = Date.now()): SocialSeedBundle {
       bio: "Chasing golden-hour sets and midnight synth vocals.",
       avatarColor: "#FF2A85",
       avatarInitials: "EK",
-      passwordHash: defaultPasswordHash,
+      passwordHash: hashRandomPassword(),
       likedPostIds: ["post_seed_motans", "post_seed_inna", "post_seed_swae"],
       bookmarkedPostIds: ["post_seed_motans", "post_seed_encore"],
       followingUserIds: ["usr_mara_sound", "usr_the_motans"],
@@ -83,7 +93,7 @@ export function buildInitialSocialSeed(nowMs = Date.now()): SocialSeedBundle {
       bio: "Official live tour moments & fan multi-angle highlights.",
       avatarColor: "#FBBF24",
       avatarInitials: "TM",
-      passwordHash: defaultPasswordHash,
+      passwordHash: hashRandomPassword(),
       likedPostIds: ["post_seed_motans", "post_seed_encore"],
       bookmarkedPostIds: ["post_seed_motans"],
       followingUserIds: ["usr_alex_frontrow", "usr_mara_sound"],

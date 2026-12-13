@@ -1,10 +1,14 @@
 import { HOME_COUNTRY, loadProviderConcerts } from "@/modules/live-concerts/server/providers";
 import { MAX_FRAME_BYTES, PovHubError, povHub } from "@/modules/live-concerts/server/pov-hub";
+import { checkSameOrigin, hasPrototypePollutionKey } from "@/lib/social/http";
+import { enforceRateLimit } from "@/lib/social/rate-limit";
 import type {
   CatalogResponse,
   ConcertDetail,
   LiveConcert,
 } from "@/modules/live-concerts/types";
+
+const MAX_POV_START_JSON_BYTES = 16 * 1024;
 
 /**
  * Single catch-all API for the module, mounted at /api/live-concerts/[[...path]].
@@ -130,6 +134,7 @@ function mjpegStream(req: Request, povId: string): Response {
     headers: {
       "Content-Type": `multipart/x-mixed-replace; boundary=${boundary}`,
       "Cache-Control": "no-store, no-cache, must-revalidate",
+      "X-Content-Type-Options": "nosniff",
       Pragma: "no-cache",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
@@ -165,6 +170,7 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
         headers: {
           "Content-Type": "image/jpeg",
           "Cache-Control": "no-store",
+          "X-Content-Type-Options": "nosniff",
           "X-Frame-Seq": String(latest.seq),
         },
       });
@@ -178,14 +184,28 @@ export async function GET(req: Request, ctx: Ctx): Promise<Response> {
 
 export async function POST(req: Request, ctx: Ctx): Promise<Response> {
   try {
+    const originCheck = checkSameOrigin(req);
+    if (!originCheck.ok) {
+      return json({ error: originCheck.error }, originCheck.status);
+    }
+
     const p = (await ctx.params).path ?? [];
 
     if (p.length === 1 && p[0] === "pov") {
+      const limited = enforceRateLimit(req, "live:pov_start");
+      if (limited) return limited;
+
+      const rawBuf = await readBodyCapped(req, MAX_POV_START_JSON_BYTES);
+      if (!rawBuf) return json({ error: "Request body too large." }, 413);
+
       let body: { concertId?: string; concertTitle?: string; label?: string } = {};
       try {
-        const parsedJson: unknown = await req.json();
+        const parsedJson: unknown = JSON.parse(rawBuf.toString("utf-8"));
         if (!parsedJson || typeof parsedJson !== "object" || Array.isArray(parsedJson)) {
           return json({ error: "Request body must be a JSON object." }, 400);
+        }
+        if (hasPrototypePollutionKey(parsedJson)) {
+          return json({ error: "Disallowed property name in request payload." }, 400);
         }
         body = parsedJson as typeof body;
       } catch {
@@ -233,6 +253,11 @@ export async function POST(req: Request, ctx: Ctx): Promise<Response> {
 
 export async function DELETE(req: Request, ctx: Ctx): Promise<Response> {
   try {
+    const originCheck = checkSameOrigin(req);
+    if (!originCheck.ok) {
+      return json({ error: originCheck.error }, originCheck.status);
+    }
+
     const p = (await ctx.params).path ?? [];
     if (p[0] === "pov" && p[1]) {
       povHub.stop(p[1], req.headers.get("x-pov-token") ?? "");

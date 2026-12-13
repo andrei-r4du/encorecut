@@ -24,6 +24,12 @@ import {
 } from "./audio-sync";
 import { renderVerticalReel, type AudioMixMode } from "./render-reel";
 import { moveUploadedFile } from "@/lib/upload/multipart-to-disk";
+import {
+  ALLOWED_AUDIO_EXTENSIONS,
+  ALLOWED_VIDEO_EXTENSIONS,
+  isAllowedFfprobeFormat,
+  validateUploadedMediaFile,
+} from "@/lib/ffmpeg/security";
 import { probeVideoFile, runVideoAnalysis } from "./video-analysis";
 
 /**
@@ -31,8 +37,19 @@ import { probeVideoFile, runVideoAnalysis } from "./video-analysis";
  * pipeline moves it, no copy in memory) or an in-memory buffer (tests, small callers).
  */
 export type UploadedMedia =
-  | { tempPath: string; size: number; originalName: string; buffer?: undefined }
-  | { buffer: Buffer; originalName: string; tempPath?: undefined };
+  | {
+      tempPath: string;
+      size: number;
+      originalName: string;
+      mimeType?: string;
+      buffer?: undefined;
+    }
+  | {
+      buffer: Buffer;
+      originalName: string;
+      mimeType?: string;
+      tempPath?: undefined;
+    };
 
 function uploadedSize(file: UploadedMedia): number {
   return file.tempPath !== undefined ? file.size : file.buffer.byteLength;
@@ -94,18 +111,48 @@ async function prepareRawInputVideo(params: {
     }
 
     const tempPaths: string[] = [];
-    const tempProbes: Array<{ durationSec: number; hasAudio: boolean }> = [];
+    const tempProbes: Array<{
+      durationSec: number;
+      hasAudio: boolean;
+      formatName: string;
+    }> = [];
     try {
       for (let i = 0; i < uploadedFiles.length; i++) {
-        const rawExt = path.extname(uploadedFiles[i].originalName || ".mp4");
-        const ext = /^\.[a-z0-9]{1,5}$/i.test(rawExt) ? rawExt.toLowerCase() : ".mp4";
-        const filePath = path.join(rawDir, `${jobId}_part${i}${ext}`);
+        const rawExt = path.extname(uploadedFiles[i].originalName || ".mp4").toLowerCase();
+        const ext = ALLOWED_VIDEO_EXTENSIONS.has(rawExt) ? rawExt : ".mp4";
+        const filePath = path.join(rawDir, `${jobId}_part${i}_${crypto.randomBytes(4).toString("hex")}${ext}`);
         saveUploadedMedia(uploadedFiles[i], filePath);
         tempPaths.push(filePath);
+
+        // Magic-byte + MIME validation BEFORE invoking FFprobe/FFmpeg (blocks .m3u8/concat/HTML payloads)
+        const magicCheck = validateUploadedMediaFile(
+          filePath,
+          "video",
+          uploadedFiles[i].mimeType
+        );
+        if (!magicCheck.ok) {
+          if (magicCheck.reason === "audio_only") {
+            throw new ClipInputError(
+              `Uploaded file "${uploadedFiles[i].originalName}" does not contain a video stream.`,
+              400
+            );
+          }
+          throw new ClipInputError(
+            `Uploaded file "${uploadedFiles[i].originalName}" is not a valid readable video clip.`,
+            400
+          );
+        }
+
         let probe: Awaited<ReturnType<typeof probeVideoFile>>;
         try {
           probe = await probeVideoFile(filePath);
         } catch {
+          throw new ClipInputError(
+            `Uploaded file "${uploadedFiles[i].originalName}" is not a valid readable video clip.`,
+            400
+          );
+        }
+        if (!isAllowedFfprobeFormat(probe.formatName, "video")) {
           throw new ClipInputError(
             `Uploaded file "${uploadedFiles[i].originalName}" is not a valid readable video clip.`,
             400
@@ -125,7 +172,11 @@ async function prepareRawInputVideo(params: {
             400
           );
         }
-        tempProbes.push({ durationSec: probe.durationSec, hasAudio: probe.hasAudio });
+        tempProbes.push({
+          durationSec: probe.durationSec,
+          hasAudio: probe.hasAudio,
+          formatName: probe.formatName ?? "",
+        });
       }
     } catch (err) {
       for (const p of tempPaths) {
@@ -138,7 +189,11 @@ async function prepareRawInputVideo(params: {
     const finalRawPath = path.join(rawDir, finalRawName);
 
     if (tempPaths.length === 1) {
-      if (path.extname(tempPaths[0]).toLowerCase() === ".mp4") {
+      const formatTokens = (tempProbes[0]?.formatName ?? "").toLowerCase().split(",");
+      const isNativeMp4 =
+        path.extname(tempPaths[0]).toLowerCase() === ".mp4" &&
+        formatTokens.includes("mp4");
+      if (isNativeMp4) {
         fs.renameSync(tempPaths[0], finalRawPath);
       } else {
         try {
@@ -278,7 +333,7 @@ export async function processClipSubmission(
     );
   }
 
-  const jobId = `clip_${crypto.randomBytes(4).toString("hex")}`;
+  const jobId = `clip_${crypto.randomBytes(8).toString("hex")}`;
   const stage = getStageByQr(req.stageQr);
   const initialSlot =
     (req.sampleSlotId ? getSlotById(req.sampleSlotId) : undefined) ??
@@ -351,13 +406,41 @@ export async function processClipSubmission(
       const previewsDir = path.join(process.cwd(), "data", "runtime", "previews");
       fs.mkdirSync(previewsDir, { recursive: true });
       const rawExt = path.extname(req.studioAudioFile.originalName || ".mp3").toLowerCase();
-      const safeExt = [".mp3", ".wav", ".m4a", ".flac", ".ogg", ".aac"].includes(rawExt)
-        ? rawExt
-        : ".mp3";
+      const safeExt = ALLOWED_AUDIO_EXTENSIONS.has(rawExt) ? rawExt : ".mp3";
       const customName = `studio_${jobId}${safeExt}`;
-      customStudioPath = path.join(previewsDir, customName);
-      saveUploadedMedia(req.studioAudioFile, customStudioPath);
-      customStudioUrl = `/api/media/previews/${customName}`;
+      const candidatePath = path.join(previewsDir, customName);
+      saveUploadedMedia(req.studioAudioFile, candidatePath);
+      try {
+        const audioMagic = validateUploadedMediaFile(
+          candidatePath,
+          "audio",
+          req.studioAudioFile.mimeType
+        );
+        if (!audioMagic.ok) {
+          throw new ClipInputError(
+            `Uploaded studio audio "${req.studioAudioFile.originalName}" is not a valid audio file.`,
+            400
+          );
+        }
+        const audioProbe = await probeVideoFile(candidatePath);
+        if (!isAllowedFfprobeFormat(audioProbe.formatName, "audio") || !audioProbe.hasAudio) {
+          throw new ClipInputError(
+            `Uploaded studio audio "${req.studioAudioFile.originalName}" does not contain a readable audio stream.`,
+            400
+          );
+        }
+        if (audioProbe.durationSec > 900) {
+          throw new ClipInputError(
+            "Studio audio exceeds the 15-minute maximum duration limit.",
+            400
+          );
+        }
+        customStudioPath = candidatePath;
+        customStudioUrl = `/api/media/previews/${customName}`;
+      } catch (err) {
+        fs.rmSync(candidatePath, { force: true });
+        throw err;
+      }
     }
 
     // Run Stages 1 & 2 in parallel

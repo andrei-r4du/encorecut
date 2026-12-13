@@ -1,5 +1,9 @@
 import { spawn } from "node:child_process";
 import { resolveFfmpegBinaries } from "@/lib/ffmpeg/binaries";
+import {
+  assertSafeFfmpegPath,
+  FFMPEG_SAFE_PROTOCOL_WHITELIST,
+} from "@/lib/ffmpeg/security";
 import { getDspKernel, type LagScanner } from "@/lib/pipeline/dsp-kernel";
 
 export type AcousticSyncStatus =
@@ -88,14 +92,17 @@ const GOERTZEL_COEFFS = Float64Array.from(CHROMA_BINS, (b) => b.coeff);
 
 function decodeMonoPcm8k(filePath: string, timeoutMs = 15_000): Promise<Float32Array> {
   const { ffmpeg } = resolveFfmpegBinaries();
+  const safePath = assertSafeFfmpegPath(filePath);
   return new Promise((resolve, reject) => {
     const proc = spawn(
       ffmpeg,
       [
         "-v",
         "quiet",
+        "-protocol_whitelist",
+        FFMPEG_SAFE_PROTOCOL_WHITELIST,
         "-i",
-        filePath,
+        safePath,
         "-vn",
         "-ac",
         "1",
@@ -105,7 +112,7 @@ function decodeMonoPcm8k(filePath: string, timeoutMs = 15_000): Promise<Float32A
         "f32le",
         "pipe:1",
       ],
-      { windowsHide: true }
+      { windowsHide: true, shell: false }
     );
 
     const chunks: Buffer[] = [];

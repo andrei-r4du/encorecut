@@ -63,6 +63,7 @@ function resolveFfmpeg() {
     stdio: "ignore",
     timeout: 4000,
     windowsHide: true,
+    shell: false,
   });
   if (probe.status === 0) return "ffmpeg";
   const staticPath = require("ffmpeg-static");
@@ -70,15 +71,24 @@ function resolveFfmpeg() {
   throw new Error("Could not resolve ffmpeg binary for seeding.");
 }
 
-function runFfmpeg(ffmpegBin, args) {
+function runFfmpeg(ffmpegBin, args, timeoutMs = 120_000) {
   return new Promise((resolve, reject) => {
-    const proc = spawn(ffmpegBin, args, { windowsHide: true });
+    const proc = spawn(ffmpegBin, args, { windowsHide: true, shell: false });
     let stderr = "";
+    const timer = setTimeout(() => {
+      proc.kill("SIGKILL");
+      reject(new Error(`FFmpeg timed out after ${timeoutMs}ms`));
+    }, timeoutMs);
     proc.stderr.on("data", (d) => {
       stderr += d.toString("utf-8");
+      if (stderr.length > 128 * 1024) stderr = stderr.slice(-128 * 1024);
     });
-    proc.on("error", reject);
+    proc.on("error", (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
     proc.on("close", (code) => {
+      clearTimeout(timer);
       if (code === 0) resolve(stderr);
       else reject(new Error(`FFmpeg failed (${code}): ${stderr.slice(-700)}`));
     });
@@ -89,8 +99,19 @@ function measureLoudnessDb(ffmpegBin, filePath) {
   try {
     const res = spawnSync(
       ffmpegBin,
-      ["-hide_banner", "-i", filePath, "-af", "volumedetect", "-f", "null", "-"],
-      { encoding: "utf-8", windowsHide: true, timeout: 10_000 }
+      [
+        "-hide_banner",
+        "-protocol_whitelist",
+        "file,pipe",
+        "-i",
+        filePath,
+        "-af",
+        "volumedetect",
+        "-f",
+        "null",
+        "-",
+      ],
+      { encoding: "utf-8", windowsHide: true, shell: false, timeout: 10_000 }
     );
     const stderr = res.stderr || "";
     const meanMatch = stderr.match(/mean_volume:\s*(-?\d+(?:\.\d+)?)\s*dB/);
@@ -201,6 +222,18 @@ function isMatchingDeezerHit(hit, slot, artistAlreadyFiltered = false) {
   return Boolean(gotArtist) && artistOk && titleOk;
 }
 
+function isTrustedDeezerPreview(url) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") return false;
+    if (parsed.username || parsed.password) return false;
+    const host = parsed.hostname.toLowerCase();
+    return host === "dzcdn.net" || host.endsWith(".dzcdn.net");
+  } catch {
+    return false;
+  }
+}
+
 async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
   if (process.env.ENCORECUT_OFFLINE === "1") return null;
   let deezerReachable = false;
@@ -212,11 +245,13 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
 
   for (const url of urls) {
     const strictArtistSearch = url.includes("/search/track?");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 7000);
     try {
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 7000);
-      const res = await fetch(url, { signal: controller.signal });
-      clearTimeout(timer);
+      const res = await fetch(url, {
+        signal: controller.signal,
+        redirect: "error",
+      });
       if (!res.ok) continue;
 
       const json = await res.json();
@@ -224,19 +259,27 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
       const hit = (json.data || []).find(
         (item) =>
           typeof item?.preview === "string" &&
-          item.preview.trim().startsWith("http") &&
+          isTrustedDeezerPreview(item.preview.trim()) &&
           isMatchingDeezerHit(item, slot, strictArtistSearch)
       );
       if (!hit) continue;
 
       const dlController = new AbortController();
       const dlTimer = setTimeout(() => dlController.abort(), 12000);
-      const mp3Res = await fetch(hit.preview, { signal: dlController.signal });
-      clearTimeout(dlTimer);
-      if (!mp3Res.ok) continue;
-
-      const mp3Buf = Buffer.from(await mp3Res.arrayBuffer());
-      if (mp3Buf.byteLength < 25_000) continue;
+      let mp3Buf = null;
+      try {
+        const mp3Res = await fetch(hit.preview, {
+          signal: dlController.signal,
+          redirect: "error",
+        });
+        if (!mp3Res.ok) continue;
+        const declared = Number(mp3Res.headers.get("content-length") ?? "0");
+        if (Number.isFinite(declared) && declared > 15 * 1024 * 1024) continue;
+        mp3Buf = Buffer.from(await mp3Res.arrayBuffer());
+      } finally {
+        clearTimeout(dlTimer);
+      }
+      if (!mp3Buf || mp3Buf.byteLength < 25_000 || mp3Buf.byteLength > 15 * 1024 * 1024) continue;
 
       writeFileAtomic(outMp3Path, mp3Buf);
 
@@ -250,6 +293,8 @@ async function fetchDeezerPreviewAndArtwork(slot, outMp3Path) {
       };
     } catch {
       // Try fallback endpoint
+    } finally {
+      clearTimeout(timer);
     }
   }
 
@@ -274,20 +319,35 @@ async function fetchStockConcertVideosIfConfigured() {
 
   async function cacheUrl(url, dest) {
     if (fs.existsSync(dest) && fs.statSync(dest).size > 50_000) return true;
+    const MAX_BYTES = 60 * 1024 * 1024;
+    const c = new AbortController();
+    const t = setTimeout(() => c.abort(), 20_000);
+    let tmp = null;
     try {
-      const c = new AbortController();
-      const t = setTimeout(() => c.abort(), 20_000);
+      const parsed = new URL(url);
+      if (parsed.protocol !== "https:") return false;
       const r = await fetch(url, { signal: c.signal });
-      clearTimeout(t);
       if (!r.ok) return false;
+      const declared = Number(r.headers.get("content-length") ?? "0");
+      if (Number.isFinite(declared) && declared > MAX_BYTES) return false;
       const b = Buffer.from(await r.arrayBuffer());
-      if (b.byteLength < 50_000) return false;
-      const tmp = `${dest}.${crypto.randomBytes(3).toString("hex")}.tmp`;
+      if (b.byteLength < 50_000 || b.byteLength > MAX_BYTES) return false;
+      tmp = `${dest}.${crypto.randomBytes(4).toString("hex")}.tmp`;
       fs.writeFileSync(tmp, b);
       fs.renameSync(tmp, dest);
+      tmp = null;
       return true;
     } catch {
       return false;
+    } finally {
+      clearTimeout(t);
+      if (tmp) {
+        try {
+          fs.rmSync(tmp, { force: true });
+        } catch {
+          // ignore
+        }
+      }
     }
   }
 
@@ -306,6 +366,7 @@ async function fetchStockConcertVideosIfConfigured() {
           if (!r.ok) continue;
           const j = await r.json();
           for (const v of j.videos || []) {
+            if (!Number.isSafeInteger(v.id) || v.id <= 0) continue;
             const file = (v.video_files || []).find(
               (f) => f.file_type === "video/mp4" && f.link
             );
@@ -331,6 +392,7 @@ async function fetchStockConcertVideosIfConfigured() {
         if (!r.ok) continue;
         const j = await r.json();
         for (const hit of j.hits || []) {
+          if (!Number.isSafeInteger(hit.id) || hit.id <= 0) continue;
           const link = hit.videos?.medium?.url || hit.videos?.large?.url;
           if (!link) continue;
           const dest = path.join(STOCK_CACHE_DIR, `pixabay-${hit.id}.mp4`);

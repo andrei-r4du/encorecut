@@ -14,6 +14,10 @@ import {
   createUserContent,
 } from "@google/genai";
 import { resolveFfmpegBinaries } from "@/lib/ffmpeg/binaries";
+import {
+  assertSafeFfmpegPath,
+  FFMPEG_SAFE_PROTOCOL_WHITELIST,
+} from "@/lib/ffmpeg/security";
 import type {
   CrowdSentiment,
   DetectedSponsor,
@@ -52,6 +56,7 @@ export interface MediaProbeInfo {
   hasAudio: boolean;
   videoCodec: string;
   audioCodec: string | null;
+  formatName?: string;
 }
 
 const analysisCache = new Map<string, VideoAnalysisResult>();
@@ -70,27 +75,39 @@ function analysisCacheSet(key: string, value: VideoAnalysisResult): void {
 
 export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
   const { ffprobe } = resolveFfmpegBinaries();
+  const safePath = assertSafeFfmpegPath(filePath);
+  const MAX_PROBE_BYTES = 2 * 1024 * 1024;
   return new Promise((resolve, reject) => {
     const proc = spawn(
       ffprobe,
       [
         "-v",
         "quiet",
+        "-protocol_whitelist",
+        FFMPEG_SAFE_PROTOCOL_WHITELIST,
         "-print_format",
         "json",
         "-show_format",
         "-show_streams",
-        filePath,
+        safePath,
       ],
-      { windowsHide: true }
+      { windowsHide: true, shell: false }
     );
     let stdout = "";
     let stderr = "";
+    let overflowed = false;
     proc.stdout.on("data", (d: Buffer) => {
+      if (stdout.length + d.length > MAX_PROBE_BYTES) {
+        overflowed = true;
+        proc.kill("SIGKILL");
+        return;
+      }
       stdout += d.toString("utf-8");
     });
     proc.stderr.on("data", (d: Buffer) => {
-      stderr += d.toString("utf-8");
+      if (stderr.length < 64 * 1024) {
+        stderr += d.toString("utf-8");
+      }
     });
     // Mirror runFfprobeJson: a wedged probe on a corrupt/truncated upload must not
     // hang the whole submission (and its HTTP request) indefinitely.
@@ -105,13 +122,17 @@ export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
     });
     proc.on("close", (code) => {
       finish();
+      if (overflowed) {
+        reject(new Error("ffprobe output exceeded size limit"));
+        return;
+      }
       if (code !== 0) {
-        reject(new Error(`ffprobe failed (${code}): ${stderr}`));
+        reject(new Error(`ffprobe failed (${code}): ${stderr.slice(-300)}`));
         return;
       }
       try {
         const parsed = JSON.parse(stdout) as {
-          format?: { duration?: string };
+          format?: { duration?: string; format_name?: string };
           streams?: Array<{
             codec_type?: string;
             codec_name?: string;
@@ -135,6 +156,7 @@ export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
           hasAudio: Boolean(aStream),
           videoCodec: vStream?.codec_name ?? "h264",
           audioCodec: aStream?.codec_name ?? null,
+          formatName: parsed.format?.format_name ?? "",
         });
       } catch (err) {
         reject(err);

@@ -13,6 +13,12 @@ import {
 } from "@/modules/live-concerts/client/store";
 import { PovView } from "@/modules/live-concerts/client/PovView";
 import { Chip, HottestPovButton, LivePoster, LiveStatusChip, sourceLinkLabel } from "@/modules/live-concerts/client/live-ui";
+import {
+  sanitizeExternalUrl,
+  sanitizeIdParam,
+  sanitizeMediaUrl,
+  sanitizeYouTubeVideoId,
+} from "@/components/security/sanitize";
 
 /** How long each live stays on screen while the browser auto-scrolls. */
 const AUTO_MS = 6000;
@@ -24,19 +30,24 @@ function StagePlayer({ concert }: { concert: LiveConcert }) {
   const s = concert.stream;
   if (!s) return null;
   if (s.kind === "youtube") {
+    const safeVideoId = sanitizeYouTubeVideoId(s.videoId);
+    if (!safeVideoId) return null;
     return (
       <iframe
         title={concert.title}
-        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(s.videoId)}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`}
+        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(safeVideoId)}?autoplay=1&mute=1&playsinline=1&rel=0&modestbranding=1`}
         allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
         allowFullScreen
+        referrerPolicy="strict-origin-when-cross-origin"
         className="h-full w-full border-0"
       />
     );
   }
+  const safeVideoUrl = sanitizeMediaUrl(s.url);
+  if (!safeVideoUrl) return null;
   return (
     <video
-      src={s.url}
+      src={safeVideoUrl}
       autoPlay
       muted
       loop
@@ -61,7 +72,11 @@ function LiveSlide({
 }) {
   const where = [concert.venue, concert.city].filter(Boolean).join(" · ");
   // Only the slide on screen plays a muted preview; the rest are just pictures.
-  const preview = active && concert.stream?.kind === "video" ? concert.stream.url : null;
+  const preview =
+    active && concert.stream?.kind === "video"
+      ? sanitizeMediaUrl(concert.stream.url)
+      : null;
+  const safeEventUrl = sanitizeExternalUrl(concert.eventUrl);
   return (
     <section
       data-live-id={concert.id}
@@ -113,9 +128,9 @@ function LiveSlide({
           >
             <Play className="h-4 w-4 fill-current" /> Enter live
           </button>
-          {concert.eventUrl && (
+          {safeEventUrl && (
             <a
-              href={concert.eventUrl}
+              href={safeEventUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-3.5 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2]"
@@ -199,6 +214,7 @@ function LiveRoom({
   const featuredPov = povs.find((p) => p.id === featured) ?? null;
   const where = [concert?.venue, concert?.city].filter(Boolean).join(" · ");
   const viewers = povs.reduce((n, p) => n + p.viewers, 0);
+  const safeRoomEventUrl = sanitizeExternalUrl(concert?.eventUrl);
 
   return (
     <div
@@ -233,9 +249,9 @@ function LiveRoom({
             <div className="truncate font-mono-tech text-[9px] tracking-[0.16em] uppercase text-[#9CA3AF]">{where}</div>
           )}
         </div>
-        {concert?.eventUrl && (
+        {concert && safeRoomEventUrl && (
           <a
-            href={concert.eventUrl}
+            href={safeRoomEventUrl}
             target="_blank"
             rel="noopener noreferrer"
             className="glass-pill inline-flex shrink-0 items-center gap-1 rounded-full px-3 py-2.5 font-mono-tech text-[10px] font-bold tracking-[0.14em] uppercase"
@@ -372,8 +388,8 @@ export function LiveWatchPage() {
     if (!loaded || initRef.current) return;
     initRef.current = true;
     const q = new URLSearchParams(window.location.search);
-    const c = q.get("c");
-    const pov = q.get("pov");
+    const c = sanitizeIdParam(q.get("c"));
+    const pov = sanitizeIdParam(q.get("pov"));
     const start = (c && concerts.some((x) => x.id === c) ? c : concerts[0]?.id) ?? null;
     setActiveId(start);
     if (start) requestAnimationFrame(() => scrollToId(start, "instant"));

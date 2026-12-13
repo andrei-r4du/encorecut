@@ -5,6 +5,7 @@ import type { SolarPlugin, SolarPluginContext } from "@/modules/lego/solar-host"
 import { computeOrbitSlots } from "@/modules/live-concerts/shared";
 import type { LiveConcert } from "@/modules/live-concerts/types";
 import { getCatalog, openConcert, subscribeCatalog } from "@/modules/live-concerts/client/store";
+import { sanitizeHexColor } from "@/components/security/sanitize";
 
 /**
  * Up to 3 "live concert" planets orbiting the Sonic Star between/around the core planets.
@@ -78,9 +79,7 @@ function makeGlowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
-}
+const DEFAULT_ACCENT = "#FF2A85";
 
 interface SlotRuntime {
   cfg: (typeof SLOTS)[number];
@@ -230,7 +229,8 @@ function mount(ctx: SolarPluginContext) {
 
   const assign = (slot: SlotRuntime, concert: LiveConcert) => {
     slot.concert = concert;
-    const color = new THREE.Color(concert.accent);
+    const safeAccent = sanitizeHexColor(concert.accent, DEFAULT_ACCENT);
+    const color = new THREE.Color(safeAccent);
     slot.mat.uniforms.uAccent.value.copy(color);
     slot.haloMat.color.copy(color);
     slot.pingMat.color.copy(color);
@@ -240,19 +240,52 @@ function mount(ctx: SolarPluginContext) {
 
   const renderLabel = (slot: SlotRuntime) => {
     const c = slot.concert!;
-    const key = `${c.id}|${c.povCount}|${c.hottestPovId ? 1 : 0}|${c.recorded ?? ""}`;
+    const safeAccent = sanitizeHexColor(c.accent, DEFAULT_ACCENT);
+    const safePovCount =
+      typeof c.povCount === "number" && Number.isFinite(c.povCount) && c.povCount > 0
+        ? Math.floor(c.povCount)
+        : 0;
+    const key = `${c.id}|${safeAccent}|${safePovCount}|${c.hottestPovId ? 1 : 0}|${c.recorded ?? ""}|${c.title}`;
     if (key === slot.labelKey) return;
     slot.labelKey = key;
-    const pov = c.povCount > 0 ? `<span style="color:rgba(156,163,175,.9);font-weight:600">${c.povCount} POV</span>` : "";
-    const hot = c.hottestPovId
-      ? `<span style="padding:1px 5px;border-radius:999px;background:#FF4D1C;color:#07070A;font-size:8px;font-weight:800;letter-spacing:.12em">🔥 HOT</span>`
-      : "";
     slot.label.setAttribute("aria-label", `Open ${c.recorded ? "concert recording" : "live concert"} ${c.title}`);
-    // One compact line: keeps the scene readable next to the core planet labels on phones.
-    slot.label.innerHTML =
-      `<div style="display:flex;align-items:center;justify-content:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase">` +
-      `<span style="width:6px;height:6px;border-radius:50%;background:#FF2A85;box-shadow:0 0 10px #FF2A85;animation:lcPulse 1.4s ease-in-out infinite"></span>` +
-      `<span style="color:${c.accent}">${c.recorded ? "REC" : "LIVE"}</span><span style="max-width:128px;overflow:hidden;text-overflow:ellipsis">${escapeHtml(c.title)}</span>${hot}${pov}</div>`;
+
+    // Safe DOM construction (zero innerHTML) keeps the scene readable next to core labels on phones.
+    const row = document.createElement("div");
+    row.style.cssText =
+      "display:flex;align-items:center;justify-content:center;gap:5px;font-size:9.5px;font-weight:700;letter-spacing:.14em;text-transform:uppercase";
+
+    const dot = document.createElement("span");
+    dot.style.cssText =
+      "width:6px;height:6px;border-radius:50%;background:#FF2A85;box-shadow:0 0 10px #FF2A85;animation:lcPulse 1.4s ease-in-out infinite";
+    row.appendChild(dot);
+
+    const statusSpan = document.createElement("span");
+    statusSpan.style.color = safeAccent;
+    statusSpan.textContent = c.recorded ? "REC" : "LIVE";
+    row.appendChild(statusSpan);
+
+    const titleSpan = document.createElement("span");
+    titleSpan.style.cssText = "max-width:128px;overflow:hidden;text-overflow:ellipsis";
+    titleSpan.textContent = c.title;
+    row.appendChild(titleSpan);
+
+    if (c.hottestPovId) {
+      const hotSpan = document.createElement("span");
+      hotSpan.style.cssText =
+        "padding:1px 5px;border-radius:999px;background:#FF4D1C;color:#07070A;font-size:8px;font-weight:800;letter-spacing:.12em";
+      hotSpan.textContent = "🔥 HOT";
+      row.appendChild(hotSpan);
+    }
+
+    if (safePovCount > 0) {
+      const povSpan = document.createElement("span");
+      povSpan.style.cssText = "color:rgba(156,163,175,.9);font-weight:600";
+      povSpan.textContent = `${safePovCount} POV`;
+      row.appendChild(povSpan);
+    }
+
+    slot.label.replaceChildren(row);
   };
 
   // Keyframes for the label pulse dot (scoped name, injected once).

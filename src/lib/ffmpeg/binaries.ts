@@ -19,6 +19,7 @@ function isExecutable(binPath: string): boolean {
       stdio: "ignore",
       timeout: 5000,
       windowsHide: true,
+      shell: false,
     });
     return res.status === 0;
   } catch {

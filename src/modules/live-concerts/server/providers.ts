@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { ConcertSource, LiveConcert } from "@/modules/live-concerts/types";
 import { accentFor } from "@/modules/live-concerts/shared";
+import { safeJsonParse } from "@/lib/social/http";
 
 /**
  * Concert sources. Every provider is optional and fails soft:
@@ -15,7 +16,31 @@ import { accentFor } from "@/modules/live-concerts/shared";
  * Fan POV lives created in the app are merged in by the router.
  */
 
-export const HOME_COUNTRY = (process.env.LIVE_CONCERTS_HOME_COUNTRY || "RO").trim().toUpperCase();
+const RAW_HOME_COUNTRY = (process.env.LIVE_CONCERTS_HOME_COUNTRY || "RO").trim().toUpperCase();
+export const HOME_COUNTRY = /^[A-Z]{2}$/.test(RAW_HOME_COUNTRY) ? RAW_HOME_COUNTRY : "RO";
+
+const ALLOWED_PROVIDER_ORIGINS = new Set([
+  "https://app.ticketmaster.com",
+  "https://www.googleapis.com",
+]);
+const MAX_PROVIDER_JSON_BYTES = 2 * 1024 * 1024; // 2 MB cap
+const YOUTUBE_VIDEO_ID_RE = /^[\w-]{11}$/;
+
+function safeExternalHttpUrl(raw: string | undefined | null): string | undefined {
+  if (!raw || typeof raw !== "string") return undefined;
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 1024) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+      return undefined;
+    }
+    if (parsed.username || parsed.password) return undefined;
+    return parsed.toString();
+  } catch {
+    return undefined;
+  }
+}
 
 const TM_TTL_MS = 3 * 60_000;
 // search.list costs 100 quota units; 15 min keeps a single server under the free 10k/day.
@@ -45,13 +70,48 @@ async function cached(
   return p;
 }
 
+async function readResponseTextCapped(
+  res: Response,
+  maxBytes: number
+): Promise<string> {
+  const declared = Number(res.headers.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error("Upstream response exceeded size limit");
+  }
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      await reader.cancel().catch(() => undefined);
+      throw new Error("Upstream response exceeded size limit");
+    }
+    chunks.push(value);
+  }
+  return Buffer.concat(chunks, total).toString("utf-8");
+}
+
 async function getJson<T>(url: string, timeoutMs = 6000): Promise<T> {
+  const parsed = new URL(url);
+  if (!ALLOWED_PROVIDER_ORIGINS.has(parsed.origin)) {
+    throw new Error("Disallowed upstream provider origin");
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const res = await fetch(url, { signal: controller.signal, cache: "no-store" });
+    const res = await fetch(parsed.toString(), {
+      signal: controller.signal,
+      redirect: "error",
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    return (await res.json()) as T;
+    const text = await readResponseTextCapped(res, MAX_PROVIDER_JSON_BYTES);
+    return safeJsonParse<T>(text);
   } finally {
     clearTimeout(timer);
   }
@@ -128,9 +188,9 @@ async function loadTicketmaster(apiKey: string): Promise<LiveConcert[]> {
         scope: country === HOME_COUNTRY ? "local" : "international",
         source: "ticketmaster",
         startedAt: new Date(start).toISOString(),
-        eventUrl: ev.url,
+        eventUrl: safeExternalHttpUrl(ev.url),
         stage: Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : undefined,
-        imageUrl: image?.url,
+        imageUrl: safeExternalHttpUrl(image?.url),
         accent: accentFor(id),
         povCount: 0,
         hottestPovId: null,
@@ -177,7 +237,12 @@ async function loadYouTube(apiKey: string): Promise<LiveConcert[]> {
   });
   const json = await getJson<YtSearch>(`https://www.googleapis.com/youtube/v3/search?${params}`);
   return (json.items ?? [])
-    .filter((it) => it.id?.videoId && it.snippet?.title)
+    .filter(
+      (it) =>
+        it.id?.videoId &&
+        YOUTUBE_VIDEO_ID_RE.test(it.id.videoId) &&
+        it.snippet?.title
+    )
     .map((it) => {
       const videoId = it.id!.videoId!;
       const id = `yt_${videoId}`;
@@ -190,7 +255,9 @@ async function loadYouTube(apiKey: string): Promise<LiveConcert[]> {
         startedAt: it.snippet?.publishedAt,
         eventUrl: `https://www.youtube.com/watch?v=${videoId}`,
         stream: { kind: "youtube" as const, videoId },
-        imageUrl: it.snippet?.thumbnails?.high?.url ?? it.snippet?.thumbnails?.medium?.url,
+        imageUrl: safeExternalHttpUrl(
+          it.snippet?.thumbnails?.high?.url ?? it.snippet?.thumbnails?.medium?.url
+        ),
         accent: accentFor(id),
         povCount: 0,
         hottestPovId: null,
@@ -282,12 +349,12 @@ function loadDemo(): LiveConcert[] {
         country: HOME_COUNTRY,
         scope: "local" as const,
         source: "demo" as const,
-        eventUrl: slot.ticket_url,
+        eventUrl: safeExternalHttpUrl(slot.ticket_url),
         stage: DEMO_STAGE_GPS[slot.stage_qr],
         stream: slot.sample_raw_filename
           ? { kind: "video" as const, url: `/api/media/raw/${slot.sample_raw_filename}` }
           : undefined,
-        imageUrl: slot.album_cover_xl,
+        imageUrl: safeExternalHttpUrl(slot.album_cover_xl),
         accent: accentFor(id),
         povCount: 0,
         hottestPovId: null,

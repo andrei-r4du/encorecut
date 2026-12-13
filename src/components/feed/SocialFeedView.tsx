@@ -44,6 +44,7 @@ import {
 } from "@/components/feed/AuthSheetModal";
 import { CommentsDrawer } from "@/components/feed/CommentsDrawer";
 import { PostReelComposerModal } from "@/components/feed/PostReelComposerModal";
+import { sanitizeHexColor, sanitizeMediaUrl } from "@/components/security/sanitize";
 
 export interface SocialFeedViewProps {
   initialTab?: FeedTab;
@@ -139,7 +140,9 @@ const FeedPostSlide = memo(function FeedPostSlide({
   });
 
   const activeSrc =
-    audioSide === "raw" && post.rawVideoUrl ? post.rawVideoUrl : post.videoUrl;
+    sanitizeMediaUrl(
+      audioSide === "raw" && post.rawVideoUrl ? post.rawVideoUrl : post.videoUrl
+    ) ?? undefined;
 
   // Reset pause state & auto-play / pause cleanly on slide visibility change
   useEffect(() => {
@@ -375,7 +378,7 @@ const FeedPostSlide = memo(function FeedPostSlide({
           <div className="relative mb-1">
             <div
               className="flex h-11 w-11 items-center justify-center rounded-full border-2 border-[#07070A] font-mono-tech text-xs font-bold text-[#07070A] shadow-lg"
-              style={{ backgroundColor: post.author.avatarColor }}
+              style={{ backgroundColor: sanitizeHexColor(post.author.avatarColor, "#00E5FF") }}
               title={`@${post.author.handle}`}
             >
               {post.author.avatarInitials}
@@ -1232,10 +1235,12 @@ export function SocialFeedView({
             <div className="encorecut-video-frame relative bg-black">
               <video
                 src={
-                  fullscreenState.audioSide === "raw" &&
-                  fullscreenState.post.rawVideoUrl
-                    ? fullscreenState.post.rawVideoUrl
-                    : fullscreenState.post.videoUrl
+                  sanitizeMediaUrl(
+                    fullscreenState.audioSide === "raw" &&
+                      fullscreenState.post.rawVideoUrl
+                      ? fullscreenState.post.rawVideoUrl
+                      : fullscreenState.post.videoUrl
+                  ) ?? undefined
                 }
                 autoPlay
                 loop
@@ -1350,7 +1355,7 @@ export function SocialFeedView({
               >
                 <span
                   className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[9px] font-bold text-[#07070A] sm:h-2 sm:w-2 sm:text-[0px]"
-                  style={{ backgroundColor: currentUser.avatarColor }}
+                  style={{ backgroundColor: sanitizeHexColor(currentUser.avatarColor, "#00E5FF") }}
                 >
                   <span className="sm:hidden">{currentUser.avatarInitials}</span>
                 </span>

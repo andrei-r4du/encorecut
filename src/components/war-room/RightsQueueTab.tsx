@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { CheckCircle2, ShieldAlert, XCircle } from "lucide-react";
 import type { ArtistSetting, ClipJob } from "@/lib/schema";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 interface RightsQueueTabProps {
   jobs: ClipJob[];
@@ -187,9 +188,9 @@ export function RightsQueueTab({
                     compact ? "sm:w-28" : "sm:w-32"
                   }`}
                 >
-                  {job.outputs.rendered_reel_url ? (
+                  {sanitizeMediaUrl(job.outputs.rendered_reel_url) ? (
                     <video
-                      src={job.outputs.rendered_reel_url}
+                      src={sanitizeMediaUrl(job.outputs.rendered_reel_url)!}
                       controls
                       playsInline
                       preload="metadata"

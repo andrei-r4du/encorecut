@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Loader2, Pause, Play, Volume2 } from "lucide-react";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 interface AudioStudioVisualizerProps {
   mode: "eq_master" | "replace";
@@ -36,7 +37,10 @@ const INITIAL_BARS = Array.from({ length: BAR_COUNT }, (_, i) =>
 
 function isSameOriginUrl(url: string): boolean {
   if (!url) return false;
-  if (url.startsWith("/") || url.startsWith("blob:") || url.startsWith("data:")) {
+  if (url.startsWith("/") && !url.startsWith("//") && !url.startsWith("/\\")) {
+    return true;
+  }
+  if (url.startsWith("blob:")) {
     return true;
   }
   if (typeof window === "undefined") return false;
@@ -73,7 +77,11 @@ export function AudioStudioVisualizer({
   const rafRef = useRef<number>(0);
   const startedOnceRef = useRef<boolean>(false);
 
-  const studioIsSameOrigin = isSameOriginUrl(studioPreviewUrl);
+  const safeRawMediaUrl =
+    sanitizeMediaUrl(rawMediaUrl, { allowBlob: true, allowExternalHttp: true }) ?? "";
+  const safeStudioPreviewUrl =
+    sanitizeMediaUrl(studioPreviewUrl, { allowBlob: true, allowExternalHttp: true }) ?? "";
+  const studioIsSameOrigin = isSameOriginUrl(safeStudioPreviewUrl);
 
   /**
    * Builds a genuine browser Web Audio API DSP graph mirroring FFmpeg's rescue EQ chain:
@@ -562,7 +570,7 @@ export function AudioStudioVisualizer({
       {/* Local same-origin raw clip audio (wired to Web Audio EQ rescue chain + AnalyserNode) */}
       <audio
         ref={rawAudioRef}
-        src={rawMediaUrl}
+        src={safeRawMediaUrl || undefined}
         crossOrigin="anonymous"
         loop
         preload="metadata"
@@ -574,7 +582,7 @@ export function AudioStudioVisualizer({
       <audio
         key={studioIsSameOrigin ? "studio-local" : "studio-remote"}
         ref={studioAudioRef}
-        src={studioPreviewUrl}
+        src={safeStudioPreviewUrl || undefined}
         crossOrigin={studioIsSameOrigin ? "anonymous" : undefined}
         loop
         preload="metadata"

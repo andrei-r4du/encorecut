@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import type { LiveConcert, PovSummary } from "@/modules/live-concerts/types";
 import { formatDistance } from "@/modules/live-concerts/shared";
+import { sanitizeHexColor, sanitizeMediaUrl } from "@/components/security/sanitize";
 
 /** Small status pill used across the live-concert screens. */
 export function Chip({
@@ -138,26 +139,28 @@ export function LivePoster({
   dim?: number;
 }) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null);
-  const showPhoto = Boolean(concert.imageUrl) && failedUrl !== concert.imageUrl;
+  const safeImageUrl = sanitizeMediaUrl(concert.imageUrl);
+  const safeAccent = sanitizeHexColor(concert.accent, "#FF2A85");
+  const showPhoto = Boolean(safeImageUrl) && failedUrl !== safeImageUrl;
   return (
     <div className={`relative overflow-hidden bg-[#07070A] ${className}`}>
-      <GenericStageArt accent={concert.accent} />
-      {showPhoto && (
+      <GenericStageArt accent={safeAccent} />
+      {showPhoto && safeImageUrl && (
         // eslint-disable-next-line @next/next/no-img-element
         <img
-          src={concert.imageUrl}
+          src={safeImageUrl}
           alt={concert.title}
           loading="lazy"
           decoding="async"
-          onError={() => setFailedUrl(concert.imageUrl ?? null)}
+          onError={() => setFailedUrl(safeImageUrl)}
           onLoad={(e) => {
             const img = e.currentTarget;
             if (
-              concert.imageUrl?.includes("i.ytimg.com") &&
+              safeImageUrl.includes("i.ytimg.com") &&
               img.naturalWidth <= 120 &&
               img.naturalHeight <= 90
             ) {
-              setFailedUrl(concert.imageUrl);
+              setFailedUrl(safeImageUrl);
             }
           }}
           className="absolute inset-0 h-full w-full object-cover"

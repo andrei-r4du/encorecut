@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { clearSessionCookie, getSessionFromRequest } from "@/lib/social/auth";
+import { jsonNoStore } from "@/lib/social/http";
 import {
   getDemoAccountSummary,
   getUserProfileById,
@@ -9,51 +10,44 @@ export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
-  const session = getSessionFromRequest(req);
-  const demoAccount = getDemoAccountSummary();
+  try {
+    const session = getSessionFromRequest(req);
+    const demoAccount = getDemoAccountSummary();
 
-  const noStore = { headers: { "Cache-Control": "no-store" } };
-
-  if (!session) {
-    return NextResponse.json(
-      {
+    if (!session) {
+      return jsonNoStore({
         authenticated: false,
         user: null,
         likedPostIds: [],
         bookmarkedPostIds: [],
         followingUserIds: [],
         demoAccount,
-      },
-      noStore
-    );
-  }
+      });
+    }
 
-  const profile = getUserProfileById(session.userId);
-  if (!profile) {
-    const res = NextResponse.json(
-      {
+    const profile = getUserProfileById(session.userId);
+    if (!profile) {
+      const res = jsonNoStore({
         authenticated: false,
         user: null,
         likedPostIds: [],
         bookmarkedPostIds: [],
         followingUserIds: [],
         demoAccount,
-      },
-      noStore
-    );
-    clearSessionCookie(res, req);
-    return res;
-  }
+      });
+      clearSessionCookie(res, req);
+      return res;
+    }
 
-  return NextResponse.json(
-    {
+    return jsonNoStore({
       authenticated: true,
       user: profile.user,
       likedPostIds: profile.likedPostIds,
       bookmarkedPostIds: profile.bookmarkedPostIds,
       followingUserIds: profile.followingUserIds,
       demoAccount,
-    },
-    noStore
-  );
+    });
+  } catch {
+    return jsonNoStore({ error: "Failed to load session." }, 500);
+  }
 }

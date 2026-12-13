@@ -1,5 +1,6 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
 import { getSessionFromRequest } from "@/lib/social/auth";
+import { assertSameOrigin, jsonNoStore } from "@/lib/social/http";
 import { SocialError, toggleFollowUser } from "@/lib/social/store";
 
 export const runtime = "nodejs";
@@ -10,24 +11,23 @@ export async function POST(
   context: { params: Promise<{ userId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
     const session = getSessionFromRequest(req);
     if (!session) {
-      return NextResponse.json(
+      return jsonNoStore(
         { error: "Sign in required to follow creators." },
-        { status: 401 }
+        401
       );
     }
 
     const { userId } = await context.params;
     const result = await toggleFollowUser(userId, session.userId);
-    return NextResponse.json(result);
+    return jsonNoStore(result);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to toggle follow." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to toggle follow." }, 500);
   }
 }

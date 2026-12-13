@@ -3,6 +3,9 @@
 import { useMemo, useState } from "react";
 import { Download, Search, Users } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
+import { buildSafeCsv, escapeCsvCell } from "@/components/security/sanitize";
+
+export { buildSafeCsv, escapeCsvCell };
 
 interface FanCrmTabProps {
   jobs: ClipJob[];
@@ -80,32 +83,20 @@ export function FanCrmTab({ jobs, compact = false }: FanCrmTabProps) {
       "created_at",
     ];
 
-    const escapeCsv = (val: unknown) => {
-      const str = String(val ?? "");
-      if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-        return `"${str.replace(/"/g, '""')}"`;
-      }
-      return str;
-    };
+    const rows = filtered.map((j) => [
+      j.job_id,
+      j.fan.contact,
+      j.fan.channel,
+      j.audio_match.artist,
+      j.audio_match.track_title,
+      j.fan.stage_qr,
+      j.fan.ugc_consent,
+      j.video_analysis.viral_score,
+      j.status,
+      j.meta?.created_at ?? "",
+    ]);
 
-    const rows = filtered.map((j) =>
-      [
-        j.job_id,
-        j.fan.contact,
-        j.fan.channel,
-        j.audio_match.artist,
-        j.audio_match.track_title,
-        j.fan.stage_qr,
-        j.fan.ugc_consent,
-        j.video_analysis.viral_score,
-        j.status,
-        j.meta?.created_at ?? "",
-      ]
-        .map(escapeCsv)
-        .join(",")
-    );
-
-    const csv = [header.join(","), ...rows].join("\n");
+    const csv = buildSafeCsv(header, rows);
     const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");

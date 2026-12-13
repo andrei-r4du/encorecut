@@ -3,6 +3,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import {
   deriveInitials,
+  HANDLE_REGEX,
   hasDangerousHtml,
   isSafeMediaUrl,
   normalizeHandle,
@@ -21,8 +22,13 @@ import {
   type SocialUserRecord,
   type UserBadge,
 } from "@/lib/social/schema";
-import { hashPasswordAsync, verifyPasswordAsync } from "@/lib/social/auth";
+import {
+  hashPasswordAsync,
+  isDemoLoginEnabled,
+  verifyPasswordAsync,
+} from "@/lib/social/auth";
 import { buildInitialSocialSeed } from "@/lib/social/seed-data";
+import { safeJsonParse } from "@/lib/social/http";
 
 // The seeded demo creator (fixed id; registered users get random hex ids, so no collision).
 // Accepted even when an older users.json predates the `isDemoAccount` flag.
@@ -106,7 +112,11 @@ function readJsonSafe<T>(filePath: string, fallback: T): T {
   try {
     if (!fs.existsSync(filePath)) return fallback;
     const raw = fs.readFileSync(filePath, "utf-8");
-    return JSON.parse(raw) as T;
+    const parsed = safeJsonParse<unknown>(raw);
+    if (Array.isArray(fallback) && !Array.isArray(parsed)) {
+      return fallback;
+    }
+    return parsed as T;
   } catch {
     return fallback;
   }
@@ -241,6 +251,7 @@ export function getDemoAccountSummary(): {
   displayName: string;
   badge: UserBadge;
 } | null {
+  if (!isDemoLoginEnabled()) return null;
   const { users } = readAllEnsured();
   const demo =
     users.find(isDemoUser);
@@ -339,6 +350,9 @@ export async function loginDemoUser(preferredHandle?: string): Promise<{
   bookmarkedPostIds: string[];
   followingUserIds: string[];
 }> {
+  if (!isDemoLoginEnabled()) {
+    throw new SocialError("Demo login is disabled in production.", 403);
+  }
   const { users, posts } = readAllEnsured();
   const normalized = preferredHandle ? normalizeHandle(preferredHandle) : null;
 
@@ -486,6 +500,9 @@ export async function createSocialPost(
     const viewer = viewerUserId
       ? users.find((u) => u.id === viewerUserId) ?? null
       : null;
+    if (viewerUserId && !viewer) {
+      throw new SocialError("Sign in required.", 401);
+    }
 
     const videoUrl =
       input.videoUrl?.trim() || resolvedJob?.outputs.rendered_reel_url?.trim();
@@ -561,9 +578,23 @@ export async function createSocialPost(
       input.tags && input.tags.length > 0 ? input.tags : autoTags
     );
 
-    const guestCleanHandle =
-      normalizeHandle(input.guestHandle || "") ||
-      `guest_${crypto.randomBytes(2).toString("hex")}`;
+    let guestCleanHandle = `guest_${crypto.randomBytes(2).toString("hex")}`;
+    if (!viewer && input.guestHandle?.trim()) {
+      const normalizedGuest = normalizeHandle(input.guestHandle);
+      if (!HANDLE_REGEX.test(normalizedGuest)) {
+        throw new SocialError(
+          "Guest handle must be 3–24 lowercase letters, numbers, or underscores.",
+          400
+        );
+      }
+      if (users.some((u) => u.handle === normalizedGuest)) {
+        throw new SocialError(
+          "That handle belongs to a registered account. Sign in to post under it.",
+          409
+        );
+      }
+      guestCleanHandle = normalizedGuest;
+    }
     const guestDisplay = sanitizeText(
       input.guestDisplayName || `Guest @${guestCleanHandle}`
     );
@@ -1010,8 +1041,12 @@ export async function deletePostComment(
   commentCount: number;
 }> {
   return withSocialLock(() => {
-    const { posts, comments } = readAllEnsured();
+    const { users, posts, comments } = readAllEnsured();
     const { commentsFile } = getSocialPaths();
+
+    if (!users.some((u) => u.id === userId)) {
+      throw new SocialError("Sign in required to delete a comment.", 401);
+    }
 
     if (!posts.some((p) => p.id === postId)) {
       throw new SocialError("Post not found.", 404);

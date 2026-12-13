@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { QRCodeSVG } from "qrcode.react";
 import { Check, Copy, Smartphone, X } from "lucide-react";
+import { sanitizeExternalUrl } from "@/components/security/sanitize";
 
 interface StageQrModalProps {
   open: boolean;
@@ -37,7 +38,7 @@ export function StageQrModal({
           setLanInfo({
             ip: window.location.hostname,
             port: window.location.port || "3000",
-            stageUrl: `${window.location.origin}/stage/${stageQr}`,
+            stageUrl: `${window.location.origin}/stage/${encodeURIComponent(stageQr)}`,
           });
         }
       });
@@ -48,11 +49,12 @@ export function StageQrModal({
 
   if (!open) return null;
 
-  const targetUrl =
-    lanInfo?.stageUrl ??
-    (typeof window !== "undefined"
-      ? `${window.location.origin}/stage/${stageQr}`
-      : `http://127.0.0.1:3000/stage/${stageQr}`);
+  const encodedStageQr = encodeURIComponent(stageQr);
+  const fallbackStageUrl =
+    typeof window !== "undefined"
+      ? `${window.location.origin}/stage/${encodedStageQr}`
+      : `http://127.0.0.1:3000/stage/${encodedStageQr}`;
+  const targetUrl = sanitizeExternalUrl(lanInfo?.stageUrl) ?? fallbackStageUrl;
 
   const handleCopy = async () => {
     try {

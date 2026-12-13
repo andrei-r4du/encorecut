@@ -24,6 +24,17 @@ export function getStoreMode(): "supabase" | "local_sse" {
   return isSupabaseConfigured() ? "supabase" : "local_sse";
 }
 
+// Serialized in-process write queue so concurrent local store mutations never race
+let storeWriteQueue: Promise<unknown> = Promise.resolve();
+function withStoreLock<T>(fn: () => Promise<T> | T): Promise<T> {
+  const run = storeWriteQueue.then(fn, fn);
+  storeWriteQueue = run.then(
+    () => undefined,
+    () => undefined
+  );
+  return run;
+}
+
 export async function listClipJobs(): Promise<ClipJob[]> {
   if (isSupabaseConfigured()) {
     try {
@@ -49,7 +60,7 @@ export async function getClipJob(jobId: string): Promise<ClipJob | null> {
 }
 
 export async function createClipJob(job: ClipJob): Promise<ClipJob> {
-  const saved = upsertLocalJob(job);
+  const saved = await withStoreLock(() => upsertLocalJob(job));
   // Emit FIRST: gating the live UI behind the Supabase network hop reorders
   // concurrent events (stale overwrite in the UI) and freezes the live view
   // entirely when the remote store hangs.
@@ -65,7 +76,7 @@ export async function createClipJob(job: ClipJob): Promise<ClipJob> {
 }
 
 export async function updateClipJob(job: ClipJob): Promise<ClipJob> {
-  const saved = upsertLocalJob(job);
+  const saved = await withStoreLock(() => upsertLocalJob(job));
   emitWarRoomEvent({ type: "job:update", payload: saved });
   if (isSupabaseConfigured()) {
     try {
@@ -103,7 +114,9 @@ export async function setArtistManualReview(
   artist: string,
   manualReviewRequired: boolean
 ): Promise<ArtistSetting> {
-  const updated = updateLocalArtistSetting(artist, manualReviewRequired);
+  const updated = await withStoreLock(() =>
+    updateLocalArtistSetting(artist, manualReviewRequired)
+  );
   emitWarRoomEvent({ type: "artist:update", payload: updated });
   if (isSupabaseConfigured()) {
     try {
@@ -130,7 +143,7 @@ export async function listSupercuts(): Promise<SupercutRecord[]> {
 export async function saveSupercut(
   record: SupercutRecord
 ): Promise<SupercutRecord> {
-  const saved = insertLocalSupercut(record);
+  const saved = await withStoreLock(() => insertLocalSupercut(record));
   emitWarRoomEvent({ type: "supercut:created", payload: saved });
   if (isSupabaseConfigured()) {
     try {

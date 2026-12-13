@@ -67,6 +67,7 @@ import {
 } from "@/components/TrackSearchPicker";
 import { OnboardingTour } from "@/components/OnboardingTour";
 import type { TourPlanetId } from "@/lib/tour/tour-steps";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 // Lazy-load heavy Moon workspaces & modals to shrink the initial JS bundle
 const AudioStudioVisualizer = dynamic(
@@ -353,7 +354,12 @@ export function EncoreCutSolarApp({
     }
     let cancelled = false;
     void loadUniverseManifest().then((m) => {
-      if (!cancelled && m) setManifest(m);
+      if (!cancelled && m) {
+        setManifest(m);
+        setActiveUniverseId((cur) =>
+          m.universes.some((u) => u.id === cur) ? cur : DEFAULT_UNIVERSE_ID
+        );
+      }
     });
     return () => {
       cancelled = true;
@@ -2490,10 +2496,10 @@ export function EncoreCutSolarApp({
                             <span className="font-mono-tech w-5 shrink-0 text-[10px] font-bold text-[#D9FF00]">
                               {String(idx + 1).padStart(2, "0")}
                             </span>
-                            {slot.album_cover_medium ? (
+                            {sanitizeMediaUrl(slot.album_cover_medium) ? (
                               // eslint-disable-next-line @next/next/no-img-element
                               <img
-                                src={slot.album_cover_medium}
+                                src={sanitizeMediaUrl(slot.album_cover_medium)!}
                                 alt={`${slot.artist} — ${slot.track_title}`}
                                 className="h-8 w-8 shrink-0 rounded object-cover"
                               />
@@ -2540,10 +2546,10 @@ export function EncoreCutSolarApp({
                   {/* Show override banner only when a custom catalog track is actively chosen */}
                   {selectedCatalogTrack && (
                     <div className="flex items-center gap-3.5 border-l-2 border-[#D9FF00] bg-[#D9FF00]/[0.08] px-3.5 py-2.5">
-                      {selectedCatalogTrack.album_cover_medium ? (
+                      {sanitizeMediaUrl(selectedCatalogTrack.album_cover_medium) ? (
                         // eslint-disable-next-line @next/next/no-img-element
                         <img
-                          src={selectedCatalogTrack.album_cover_medium}
+                          src={sanitizeMediaUrl(selectedCatalogTrack.album_cover_medium)!}
                           alt={`${selectedCatalogTrack.artist} — ${selectedCatalogTrack.track_title}`}
                           className="h-10 w-10 shrink-0 object-cover"
                           loading="lazy"
@@ -3194,9 +3200,9 @@ export function EncoreCutSolarApp({
                         }`}
                       >
                         <div className="relative aspect-[9/16] w-full bg-black">
-                          {job.outputs.rendered_reel_url ? (
+                          {sanitizeMediaUrl(job.outputs.rendered_reel_url) ? (
                             <video
-                              src={job.outputs.rendered_reel_url}
+                              src={sanitizeMediaUrl(job.outputs.rendered_reel_url)!}
                               muted
                               loop
                               playsInline

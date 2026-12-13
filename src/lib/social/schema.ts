@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+if (typeof window !== "undefined") {
+  z.config({ jitless: true });
+}
+
 export const UserBadgeSchema = z.enum(["fan", "artist", "creator"]);
 export type UserBadge = z.infer<typeof UserBadgeSchema>;
 

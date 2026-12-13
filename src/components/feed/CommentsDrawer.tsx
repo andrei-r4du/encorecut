@@ -10,6 +10,7 @@ import {
   X,
 } from "lucide-react";
 import type { PublicSocialComment, PublicSocialUser } from "@/lib/social/schema";
+import { sanitizeHexColor } from "@/components/security/sanitize";
 
 interface ReplyTarget {
   commentId: string;
@@ -246,7 +247,7 @@ export function CommentsDrawer({
         className={`flex shrink-0 items-center justify-center rounded-full font-mono-tech font-bold text-[#07070A] ${
           isReply ? "h-6 w-6 text-[9px]" : "h-8 w-8 text-[11px]"
         }`}
-        style={{ backgroundColor: c.authorAvatarColor }}
+        style={{ backgroundColor: sanitizeHexColor(c.authorAvatarColor, "#00E5FF") }}
       >
         {c.authorAvatarInitials}
       </div>

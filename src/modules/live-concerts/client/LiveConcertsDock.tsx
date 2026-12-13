@@ -13,6 +13,7 @@ import {
 } from "@/modules/live-concerts/client/store";
 import dynamic from "next/dynamic";
 import type { GoLiveTarget } from "@/modules/live-concerts/client/GoLive";
+import { sanitizeHexColor } from "@/components/security/sanitize";
 
 // The dock is mounted on every page; its sheet and the camera broadcaster are only
 // needed once a concert is opened, so they load on demand.
@@ -166,6 +167,7 @@ function LiveButton() {
               </div>
             ) : (
               concerts.map((c) => {
+                const safeAccent = sanitizeHexColor(c.accent, "#FF2A85");
                 const location = [c.venue, c.city].filter(Boolean).join(" · ");
                 const badge = c.recorded
                   ? `REC ${c.recorded}`
@@ -199,9 +201,9 @@ function LiveButton() {
                       <span
                         className="rounded-full border px-1.5 py-0.5 font-mono-tech text-[9px] font-bold tracking-wider uppercase"
                         style={{
-                          borderColor: `${c.accent}55`,
-                          color: c.accent,
-                          backgroundColor: `${c.accent}14`,
+                          borderColor: `${safeAccent}55`,
+                          color: safeAccent,
+                          backgroundColor: `${safeAccent}14`,
                         }}
                       >
                         {badge}

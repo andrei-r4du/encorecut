@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
 import { releaseAudioRig } from "@/lib/audio-rig";
+import { sanitizeExternalUrl, sanitizeMediaUrl } from "@/components/security/sanitize";
 
 interface ReelResultPlayerProps {
   job: ClipJob;
@@ -342,8 +343,19 @@ export function ReelResultPlayer({
 
   const shareCaption = `${job.audio_match.artist} — "${job.audio_match.track_title}" live from ${job.meta?.stage_label ?? "Main Stage"} | Studio-synced with EncoreCut #EncoreCut #LiveMusic`;
 
+  const safeRenderedReelUrl =
+    sanitizeMediaUrl(job.outputs.rendered_reel_url) ?? undefined;
+  const safeRawVideoUrl =
+    sanitizeMediaUrl(job.outputs.raw_video_url) ?? undefined;
+  const safeStreamUrl =
+    sanitizeExternalUrl(job.meta?.stream_url) ??
+    `https://www.deezer.com/search/${encodeURIComponent(job.audio_match.artist)}`;
+  const safeTicketUrl =
+    sanitizeExternalUrl(job.meta?.ticket_url) ??
+    "https://www.deezer.com/en/channels/live";
+
   const deliveryHref = (() => {
-    const contact = job.fan.contact.trim();
+    const contact = job.fan.contact.replace(/[\u0000-\u001f\u007f]/g, "").trim();
     const text = encodeURIComponent(
       `Your EncoreCut 9:16 studio-synced reel (${job.audio_match.artist} — ${job.audio_match.track_title}) is ready! ${shareCaption}`
     );
@@ -387,24 +399,26 @@ export function ReelResultPlayer({
     setShareStatus("Preparing video...");
     try {
       if (typeof navigator !== "undefined" && navigator.share) {
-        try {
-          const res = await fetch(job.outputs.rendered_reel_url);
-          const blob = await res.blob();
-          const file = new File([blob], `${job.job_id}-encorecut-reel.mp4`, {
-            type: "video/mp4",
-          });
-          if (navigator.canShare && navigator.canShare({ files: [file] })) {
-            await navigator.share({
-              title: `${job.audio_match.artist} — ${job.audio_match.track_title} | EncoreCut`,
-              text: shareCaption,
-              files: [file],
+        if (safeRenderedReelUrl) {
+          try {
+            const res = await fetch(safeRenderedReelUrl);
+            const blob = await res.blob();
+            const file = new File([blob], `${job.job_id}-encorecut-reel.mp4`, {
+              type: "video/mp4",
             });
-            setShareStatus("Shared");
-            setTimeout(() => setShareStatus(null), 2500);
-            return;
+            if (navigator.canShare && navigator.canShare({ files: [file] })) {
+              await navigator.share({
+                title: `${job.audio_match.artist} — ${job.audio_match.track_title} | EncoreCut`,
+                text: shareCaption,
+                files: [file],
+              });
+              setShareStatus("Shared");
+              setTimeout(() => setShareStatus(null), 2500);
+              return;
+            }
+          } catch {
+            // Fall back to link share or direct download
           }
-        } catch {
-          // Fall back to link share or direct download
         }
 
         await navigator.share({
@@ -417,8 +431,12 @@ export function ReelResultPlayer({
         return;
       }
 
+      if (!safeRenderedReelUrl) {
+        setShareStatus(null);
+        return;
+      }
       const a = document.createElement("a");
-      a.href = job.outputs.rendered_reel_url;
+      a.href = safeRenderedReelUrl;
       a.download = `${job.job_id}-encorecut-reel.mp4`;
       document.body.appendChild(a);
       a.click();
@@ -456,7 +474,7 @@ export function ReelResultPlayer({
       <div className="encorecut-video-frame relative aspect-[9/16] w-full overflow-hidden bg-black">
         <video
           ref={mainVideoRef}
-          src={job.outputs.rendered_reel_url}
+          src={safeRenderedReelUrl}
           crossOrigin="anonymous"
           muted={isMuted || audioMode === "raw"}
           playsInline
@@ -489,7 +507,7 @@ export function ReelResultPlayer({
 
         <video
           ref={rawAudioVideoRef}
-          src={job.outputs.raw_video_url}
+          src={safeRawVideoUrl}
           crossOrigin="anonymous"
           playsInline
           loop
@@ -974,7 +992,7 @@ export function ReelResultPlayer({
                   Share Reel
                 </button>
                 <a
-                  href={job.outputs.rendered_reel_url}
+                  href={safeRenderedReelUrl ?? "#"}
                   download={`${job.job_id}-encorecut-reel.mp4`}
                   className="glass-pill flex items-center justify-center gap-1.5 rounded-full px-4 py-2.5 text-xs font-semibold text-[#F7F7F2] hover:bg-white/15"
                 >
@@ -982,7 +1000,8 @@ export function ReelResultPlayer({
                   Download MP4
                 </a>
               </div>
-              {job.fan.contact.trim() && (
+              {job.fan.contact.trim() &&
+                job.fan.contact.trim() !== "[redacted]" && (
                 <a
                   href={deliveryHref}
                   target="_blank"
@@ -1064,10 +1083,7 @@ export function ReelResultPlayer({
                 )}
               </button>
               <a
-                href={
-                  job.meta?.stream_url ??
-                  `https://www.deezer.com/search/${encodeURIComponent(job.audio_match.artist)}`
-                }
+                href={safeStreamUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#F7F7F2]"
@@ -1077,10 +1093,7 @@ export function ReelResultPlayer({
                 <ExternalLink className="h-2.5 w-2.5 opacity-60" />
               </a>
               <a
-                href={
-                  job.meta?.ticket_url ??
-                  "https://www.deezer.com/en/channels/live"
-                }
+                href={safeTicketUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="glass-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-[11px] font-medium text-[#F7F7F2]"

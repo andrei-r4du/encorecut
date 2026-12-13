@@ -3,6 +3,7 @@
 import { useMemo, useState } from "react";
 import { Award, Calculator, Download } from "lucide-react";
 import type { ClipJob } from "@/lib/schema";
+import { buildSafeCsv } from "@/components/security/sanitize";
 import {
   aggregateSponsorAttribution,
   calculateFestivalRoi,
@@ -214,18 +215,16 @@ export function SponsorRoiTab({
         "estimated_views",
         "estimated_emv_eur",
       ];
-      const rows = sponsorRows.map((r) =>
-        [
-          `"${r.brand.replace(/"/g, '""')}"`,
-          r.clipCount,
-          r.cumulativeVisibleSec,
-          r.meanConfidence,
-          r.dominantSentiment,
-          r.estimatedViews,
-          r.estimatedEmvEur,
-        ].join(",")
-      );
-      blob = new Blob([[header.join(","), ...rows].join("\n")], {
+      const rows = sponsorRows.map((r) => [
+        r.brand,
+        r.clipCount,
+        r.cumulativeVisibleSec,
+        r.meanConfidence,
+        r.dominantSentiment,
+        r.estimatedViews,
+        r.estimatedEmvEur,
+      ]);
+      blob = new Blob([buildSafeCsv(header, rows)], {
         type: "text/csv;charset=utf-8;",
       });
     }

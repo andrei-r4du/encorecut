@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Download, Layers, X } from "lucide-react";
 import type { SupercutRecord } from "@/lib/schema";
+import { sanitizeMediaUrl } from "@/components/security/sanitize";
 
 interface SupercutModalProps {
   supercut: SupercutRecord | null;
@@ -16,6 +17,8 @@ export function SupercutModal({ supercut, onClose }: SupercutModalProps) {
   } | null>(null);
 
   if (!supercut) return null;
+
+  const safeRenderedUrl = sanitizeMediaUrl(supercut.rendered_url) ?? undefined;
 
   const displayedDurationSec =
     measuredDuration && measuredDuration.id === supercut.supercut_id
@@ -60,7 +63,7 @@ export function SupercutModal({ supercut, onClose }: SupercutModalProps) {
           <div className="aspect-[9/16] w-full max-w-[320px] overflow-hidden rounded-2xl border border-white/14 bg-black">
             <video
               key={supercut.supercut_id}
-              src={supercut.rendered_url}
+              src={safeRenderedUrl}
               controls
               autoPlay
               playsInline
@@ -80,14 +83,16 @@ export function SupercutModal({ supercut, onClose }: SupercutModalProps) {
               {supercut.source_job_ids.length} fan angles •{" "}
               {displayedDurationSec.toFixed(1)}s HD
             </div>
-            <a
-              href={supercut.rendered_url}
-              download={`${supercut.supercut_id}.mp4`}
-              className="inline-flex items-center gap-2 rounded-full bg-[#F5F7FB] px-5 py-2.5 text-xs font-semibold text-[#090B10] hover:bg-white transition-colors"
-            >
-              <Download className="h-3.5 w-3.5" />
-              Download Supercut MP4
-            </a>
+            {safeRenderedUrl && (
+              <a
+                href={safeRenderedUrl}
+                download={`${supercut.supercut_id}.mp4`}
+                className="inline-flex items-center gap-2 rounded-full bg-[#F5F7FB] px-5 py-2.5 text-xs font-semibold text-[#090B10] hover:bg-white transition-colors"
+              >
+                <Download className="h-3.5 w-3.5" />
+                Download Supercut MP4
+              </a>
+            )}
           </div>
         </div>
       </div>

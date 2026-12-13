@@ -1,24 +1,28 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest } from "next/server";
+import { assertSameOrigin, jsonNoStore } from "@/lib/social/http";
+import { enforceRateLimit } from "@/lib/social/rate-limit";
 import { incrementPostShare, SocialError } from "@/lib/social/store";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(
-  _req: NextRequest,
+  req: NextRequest,
   context: { params: Promise<{ postId: string }> }
 ) {
   try {
+    assertSameOrigin(req);
+
+    const limited = enforceRateLimit(req, "social:share");
+    if (limited) return limited;
+
     const { postId } = await context.params;
     const result = await incrementPostShare(postId);
-    return NextResponse.json(result);
+    return jsonNoStore(result);
   } catch (err) {
     if (err instanceof SocialError) {
-      return NextResponse.json({ error: err.message }, { status: err.status });
+      return jsonNoStore({ error: err.message }, err.status);
     }
-    return NextResponse.json(
-      { error: "Failed to record share." },
-      { status: 500 }
-    );
+    return jsonNoStore({ error: "Failed to record share." }, 500);
   }
 }

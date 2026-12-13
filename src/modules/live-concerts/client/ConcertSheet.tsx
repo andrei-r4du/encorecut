@@ -6,6 +6,7 @@ import { ArrowUpRight, Eye, Play, Users, X } from "lucide-react";
 import type { ConcertDetail } from "@/modules/live-concerts/types";
 import { SOURCE_LABEL, liveApi, liveWatchUrl } from "@/modules/live-concerts/client/store";
 import { Chip, HottestPovButton, LivePoster, LiveStatusChip, sourceLinkLabel } from "@/modules/live-concerts/client/live-ui";
+import { sanitizeExternalUrl } from "@/components/security/sanitize";
 
 const POLL_MS = 4000;
 
@@ -56,6 +57,7 @@ export function ConcertSheet({
   const hottest = povs.find((p) => p.hottest) ?? null;
   const viewers = povs.reduce((n, p) => n + p.viewers, 0);
   const where = [detail?.venue, detail?.city].filter(Boolean).join(" · ");
+  const safeEventUrl = sanitizeExternalUrl(detail?.eventUrl);
 
   const goWatch = (pov?: string) => {
     onClose();
@@ -142,9 +144,9 @@ export function ConcertSheet({
                 <Play className="h-3.5 w-3.5 fill-current" />
                 Watch lives
               </button>
-              {detail.eventUrl && (
+              {safeEventUrl && (
                 <a
-                  href={detail.eventUrl}
+                  href={safeEventUrl}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="glass-pill inline-flex items-center gap-1.5 rounded-full px-4 py-3 font-mono-tech text-[11px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] hover:border-[#00E5FF]/70"
