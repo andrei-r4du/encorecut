@@ -122,6 +122,7 @@ export function OnboardingTour() {
   const [mounted, setMounted] = useState(false);
   const [open, setOpen] = useState(false);
   const [stepIndex, setStepIndex] = useState(0);
+  const [helpSlot, setHelpSlot] = useState<HTMLElement | null>(null);
   const openRef = useRef(false);
   openRef.current = open;
 
@@ -141,6 +142,14 @@ export function OnboardingTour() {
       setStepIndex(0);
       setOpen(true);
     }
+    const syncSlot = () => {
+      const el = document.getElementById("encorecut-hud-help-slot");
+      setHelpSlot((prev) => (prev === el ? prev : el));
+    };
+    syncSlot();
+    const mo = new MutationObserver(syncSlot);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => mo.disconnect();
   }, []);
 
   // Registered once on mount in capture phase before EncoreCutSolarApp so Escape
@@ -176,19 +185,24 @@ export function OnboardingTour() {
 
   return (
     <>
-      {/* Unobtrusive '?' replay trigger: clear top-right below mobile header, clear bottom-right on desktop */}
-      <button
-        type="button"
-        onClick={replayTour}
-        aria-label="Open onboarding guide"
-        title="Quick Guide"
-        data-onboarding-trigger="true"
-        className={`fixed top-[60px] right-3 z-[25] inline-flex h-8 w-8 items-center justify-center rounded-full border border-white/15 bg-[#07070A]/75 font-mono-tech text-xs font-bold text-[#9CA3AF] backdrop-blur-md transition-all hover:border-[#00E5FF] hover:bg-[#07070A]/92 hover:text-[#00E5FF] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] cursor-pointer sm:top-auto sm:right-5 sm:bottom-5 sm:h-9 sm:w-9 ${
-          open ? "pointer-events-none opacity-0" : "opacity-100"
-        }`}
-      >
-        ?
-      </button>
+      {/* '?' replay trigger portaled into the unified collision-proof bottom HUD shell */}
+      {mounted &&
+        helpSlot &&
+        createPortal(
+          <button
+            type="button"
+            onClick={replayTour}
+            aria-label="Open onboarding guide"
+            title="Quick Guide"
+            data-onboarding-trigger="true"
+            className={`pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/12 bg-[#07070A]/75 font-mono-tech text-[11px] font-medium leading-none text-[#9CA3AF] backdrop-blur-md transition-colors duration-200 hover:border-white/25 hover:bg-white/[0.06] hover:text-[#F7F7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] cursor-pointer sm:h-9 sm:w-9 ${
+              open ? "pointer-events-none opacity-0" : "opacity-100"
+            }`}
+          >
+            ?
+          </button>,
+          helpSlot
+        )}
 
       {mounted &&
         open &&

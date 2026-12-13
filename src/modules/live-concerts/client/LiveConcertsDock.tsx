@@ -1,10 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import {
   GO_LIVE_EVENT,
   OPEN_CONCERT_EVENT,
+  SOURCE_LABEL,
+  openConcert,
+  startGoLive,
   useCatalog,
 } from "@/modules/live-concerts/client/store";
 import dynamic from "next/dynamic";
@@ -63,38 +67,191 @@ function useSolarOverview(enabled: boolean): boolean {
   return enabled && overview;
 }
 
+/** Resolves the unified bottom HUD slot element when mounted on the Solar System view. */
+function useHudSlot(slotId: string, enabled: boolean): HTMLElement | null {
+  const [slot, setSlot] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!enabled) {
+      setSlot(null);
+      return;
+    }
+    const sync = () => {
+      const el = document.getElementById(slotId);
+      setSlot((prev) => (prev === el ? prev : el));
+    };
+    sync();
+    const mo = new MutationObserver(sync);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => mo.disconnect();
+  }, [slotId, enabled]);
+  return enabled ? slot : null;
+}
+
 function LiveButton() {
   const router = useRouter();
-  const { concerts } = useCatalog();
+  const { concerts, loaded } = useCatalog();
+  const [popoverOpen, setPopoverOpen] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
   const count = concerts.length;
+
+  useEffect(() => {
+    if (!popoverOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setPopoverOpen(false);
+      }
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        setPopoverOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+      window.removeEventListener("keydown", onKeyDown, true);
+    };
+  }, [popoverOpen]);
+
   return (
-    <button
-      type="button"
-      onClick={() => router.push("/live")}
-      aria-label={`Live Concerts (${count} live)`}
-      className="glass-pill lc-fade-in pointer-events-auto fixed bottom-[52px] left-3 z-[26] inline-flex h-[26px] items-center gap-1.5 rounded-full px-3 font-mono-tech text-[9px] font-bold tracking-[0.16em] uppercase text-[#F7F7F2] transition-colors hover:border-[#FF2A85]/70 cursor-pointer lg:bottom-4 lg:left-5 lg:h-[38px] lg:gap-2 lg:px-4 lg:text-[11px]"
-    >
-      <span className="lc-dot h-2 w-2 rounded-full bg-[#FF2A85] shadow-[0_0_10px_#FF2A85]" />
-      <span>Live Concerts</span>
-      {count > 0 && (
-        <span className="rounded-full bg-[#FF2A85] px-1.5 py-px text-[9px] leading-none text-[#07070A] lg:text-[10px]">
-          {count}
-        </span>
+    <div ref={wrapRef} className="relative flex items-center">
+      {popoverOpen && (
+        <div
+          role="dialog"
+          aria-label="Live Concerts"
+          data-live-concerts-popover="true"
+          className="lc-sheet-in pointer-events-auto absolute bottom-full left-0 z-50 mb-2 w-[min(340px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border border-white/15 bg-[#07070A]/94 text-[#F7F7F2] shadow-[0_24px_60px_rgba(0,0,0,0.88)] backdrop-blur-xl"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-white/10 px-3.5 py-2.5">
+            <div className="flex items-center gap-2 font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase">
+              <span className="lc-dot h-2 w-2 rounded-full bg-[#FF2A85] shadow-[0_0_8px_#FF2A85]" />
+              <span>Live Concerts</span>
+              {count > 0 && (
+                <span className="rounded-full bg-[#FF2A85] px-1.5 py-px text-[9px] leading-none text-[#07070A]">
+                  {count}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  startGoLive({});
+                }}
+                className="rounded-full border border-[#FF2A85]/45 bg-[#FF2A85]/12 px-2 py-1 font-mono-tech text-[9px] font-bold tracking-wider uppercase text-[#FF2A85] transition-colors hover:bg-[#FF2A85]/22 cursor-pointer"
+              >
+                Go Live
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setPopoverOpen(false);
+                  router.push("/live");
+                }}
+                className="rounded-full border border-white/15 bg-white/[0.04] px-2 py-1 font-mono-tech text-[9px] font-medium tracking-wider uppercase text-[#D1D5DB] transition-colors hover:border-white/30 hover:text-[#F7F7F2] cursor-pointer"
+              >
+                Wall ↗
+              </button>
+            </div>
+          </div>
+
+          <div className="max-h-[min(55vh,calc(100dvh-212px))] divide-y divide-white/[0.06] overflow-y-auto">
+            {concerts.length === 0 ? (
+              <div className="px-4 py-6 text-center font-mono-tech text-[10px] tracking-wider uppercase text-[#9CA3AF]">
+                {loaded ? "No concerts live right now" : "Loading live stages..."}
+              </div>
+            ) : (
+              concerts.map((c) => {
+                const location = [c.venue, c.city].filter(Boolean).join(" · ");
+                const badge = c.recorded
+                  ? `REC ${c.recorded}`
+                  : c.demo
+                    ? "DEMO"
+                    : "LIVE";
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => {
+                      setPopoverOpen(false);
+                      openConcert(c.id);
+                    }}
+                    className="flex w-full items-center justify-between gap-3 px-3.5 py-2.5 text-left transition-colors hover:bg-white/[0.06] cursor-pointer"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="truncate text-xs font-semibold text-[#F7F7F2]">
+                        {c.title}
+                      </div>
+                      <div className="mt-0.5 truncate font-mono-tech text-[10px] text-[#9CA3AF]">
+                        {location || SOURCE_LABEL[c.source]}
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {c.hottestPovId && (
+                        <span className="rounded-full bg-[#D9FF00]/15 px-1.5 py-0.5 font-mono-tech text-[9px] font-bold uppercase text-[#D9FF00]">
+                          HOT POV
+                        </span>
+                      )}
+                      <span
+                        className="rounded-full border px-1.5 py-0.5 font-mono-tech text-[9px] font-bold tracking-wider uppercase"
+                        style={{
+                          borderColor: `${c.accent}55`,
+                          color: c.accent,
+                          backgroundColor: `${c.accent}14`,
+                        }}
+                      >
+                        {badge}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </div>
       )}
-    </button>
+
+      <button
+        type="button"
+        data-live-concerts-trigger="true"
+        aria-haspopup="dialog"
+        aria-expanded={popoverOpen}
+        onClick={() => setPopoverOpen((prev) => !prev)}
+        aria-label={`Live Concerts (${count} live)`}
+        className={`lc-fade-in pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none text-[#F7F7F2] backdrop-blur-md transition-colors duration-200 cursor-pointer sm:h-9 sm:px-3 ${
+          popoverOpen
+            ? "border-white/25 bg-white/[0.08] px-2.5"
+            : "border-white/12 bg-[#07070A]/75 px-2.5 hover:border-white/25 hover:bg-white/[0.06]"
+        }`}
+      >
+        <span className="lc-dot h-2 w-2 shrink-0 rounded-full bg-[#FF2A85] shadow-[0_0_10px_#FF2A85]" />
+        <span className="whitespace-nowrap">Live Concerts</span>
+        {count > 0 && (
+          <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF2A85] px-1 font-mono-tech text-[10px] font-bold leading-none text-[#07070A]">
+            {count}
+          </span>
+        )}
+      </button>
+    </div>
   );
 }
 
 /**
  * Global entry point of the module (mounted once by the LEGO host in the root layout):
- *  - bottom-left "Live Concerts" button on the Solar System overview,
- *  - the concert viewer sheet (opened by a planet tap or from /live),
+ *  - bottom-left "Live Concerts" button portaled into the unified bottom HUD on Solar System overview,
+ *  - upward popover list of live concerts + link to /live,
+ *  - the concert viewer sheet (opened by a planet tap or popover selection),
  *  - the full-screen "Go Live" POV broadcaster.
  */
 export function LiveConcertsDock() {
   const pathname = usePathname();
   const isHome = pathname === "/";
   const overview = useSolarOverview(isHome);
+  const liveSlot = useHudSlot("encorecut-hud-live-slot", isHome);
   const [openId, setOpenId] = useState<string | null>(null);
   const [goLive, setGoLive] = useState<GoLiveTarget | null>(null);
 
@@ -119,7 +276,7 @@ export function LiveConcertsDock() {
     // The root layout forces direct <body> children to position:relative, so fixed UI lives inside this wrapper.
     <div data-lego-ui="live-concerts">
       <style>{MODULE_CSS}</style>
-      {overview && !openId && !goLive && <LiveButton />}
+      {overview && !openId && !goLive && liveSlot && createPortal(<LiveButton />, liveSlot)}
       {openId && !goLive && (
         <ConcertSheet concertId={openId} onClose={() => setOpenId(null)} />
       )}

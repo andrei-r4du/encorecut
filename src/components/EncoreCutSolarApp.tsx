@@ -227,7 +227,6 @@ export function EncoreCutSolarApp({
   initialJobs,
   initialArtists,
   initialSupercuts,
-  systemStatus,
   initialStageQr = "main_stage",
   initialUniverseId = DEFAULT_UNIVERSE_ID,
   initialPlanet = null,
@@ -254,6 +253,91 @@ export function EncoreCutSolarApp({
   const [effectiveLodTier, setEffectiveLodTier] =
     useState<EffectiveRenderMode>("high");
   const [autoSteppedDown, setAutoSteppedDown] = useState(false);
+  const [qualityOpen, setQualityOpen] = useState(false);
+  const qualityMenuRef = useRef<HTMLDivElement | null>(null);
+  const bottomHudRef = useRef<HTMLDivElement | null>(null);
+  const liveSlotRef = useRef<HTMLDivElement | null>(null);
+  const helpSlotRef = useRef<HTMLDivElement | null>(null);
+  const dockInnerRef = useRef<HTMLDivElement | null>(null);
+  const [forceStackedHud, setForceStackedHud] = useState(false);
+
+  useEffect(() => {
+    if (!qualityOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (
+        qualityMenuRef.current &&
+        !qualityMenuRef.current.contains(e.target as Node)
+      ) {
+        setQualityOpen(false);
+      }
+    };
+    document.addEventListener("pointerdown", onPointerDown, true);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown, true);
+    };
+  }, [qualityOpen]);
+
+  // Runtime safety guarantee: if the wide 3-column bottom HUD (>= 1280px) would ever
+  // squeeze or touch between side pills and the centered 01-05 dock, switch cleanly to stacked.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const evaluateBottomHudFit = () => {
+      if (window.innerWidth < 1280) {
+        setForceStackedHud(false);
+        return;
+      }
+      const container = bottomHudRef.current;
+      const dock = dockInnerRef.current;
+      if (!container || !dock) return;
+      const style = window.getComputedStyle(container);
+      const padX =
+        (parseFloat(style.paddingLeft) || 0) +
+        (parseFloat(style.paddingRight) || 0);
+      const available = container.clientWidth - padX;
+      const dockWidth = Math.ceil(dock.scrollWidth);
+      const leftWidth = Math.ceil(
+        liveSlotRef.current?.getBoundingClientRect().width ?? 0
+      );
+      const rightWidth = Math.ceil(
+        helpSlotRef.current?.getBoundingClientRect().width ?? 0
+      );
+      // In a centered [1fr auto 1fr] grid, both side tracks must fit the wider side control.
+      const needed = dockWidth + Math.max(leftWidth, rightWidth) * 2 + 40;
+      setForceStackedHud((prev) =>
+        prev ? needed + 32 > available : needed > available
+      );
+    };
+
+    evaluateBottomHudFit();
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(evaluateBottomHudFit)
+        : null;
+    if (ro) {
+      if (bottomHudRef.current) ro.observe(bottomHudRef.current);
+      if (dockInnerRef.current) ro.observe(dockInnerRef.current);
+      if (liveSlotRef.current) ro.observe(liveSlotRef.current);
+      if (helpSlotRef.current) ro.observe(helpSlotRef.current);
+    }
+    const mo =
+      typeof MutationObserver !== "undefined"
+        ? new MutationObserver(evaluateBottomHudFit)
+        : null;
+    if (mo) {
+      if (liveSlotRef.current) {
+        mo.observe(liveSlotRef.current, { childList: true, subtree: true });
+      }
+      if (helpSlotRef.current) {
+        mo.observe(helpSlotRef.current, { childList: true, subtree: true });
+      }
+    }
+    window.addEventListener("resize", evaluateBottomHudFit);
+    return () => {
+      ro?.disconnect();
+      mo?.disconnect();
+      window.removeEventListener("resize", evaluateBottomHudFit);
+    };
+  }, [activeUniverseId, manifest]);
 
   useEffect(() => {
     setQualityPreference(readStoredQualityPreference());
@@ -276,6 +360,7 @@ export function EncoreCutSolarApp({
   const handleQualityChange = useCallback((next: QualityPreference) => {
     setQualityPreference(next);
     setAutoSteppedDown(false);
+    setQualityOpen(false);
     writeStoredQualityPreference(next);
   }, []);
 
@@ -310,9 +395,6 @@ export function EncoreCutSolarApp({
   const [artists, setArtists] = useState<ArtistSetting[]>(initialArtists);
   const [supercuts, setSupercuts] =
     useState<SupercutRecord[]>(initialSupercuts);
-  const [connectionState, setConnectionState] = useState<
-    "connecting" | "live" | "reconnecting"
-  >("live");
 
   // === CAPTURE & AUDIO STUDIO STATE ===
   const [stageQr, setStageQr] = useState(initialStageQr);
@@ -509,7 +591,6 @@ export function EncoreCutSolarApp({
     const shouldStream =
       activePlanet === "war-room" || isRendering || needsLiveApprovalStream;
     if (!shouldStream) {
-      setConnectionState("live");
       return;
     }
 
@@ -531,9 +612,7 @@ export function EncoreCutSolarApp({
     const connect = () => {
       if (closed || document.visibilityState === "hidden") return;
       closeStream();
-      setConnectionState("connecting");
       es = new EventSource("/api/events/stream?v=2");
-      es.onopen = () => setConnectionState("live");
       es.onmessage = (evt) => {
         try {
           const msg = JSON.parse(evt.data) as {
@@ -541,7 +620,7 @@ export function EncoreCutSolarApp({
             payload?: unknown;
           };
           if (msg.type === "connected" || msg.type === "ping") {
-            setConnectionState("live");
+            return;
           } else if (
             (msg.type === "job:insert" ||
               msg.type === "job:update" ||
@@ -585,7 +664,6 @@ export function EncoreCutSolarApp({
         }
       };
       es.onerror = () => {
-        setConnectionState("reconnecting");
         closeStream();
         if (!closed && document.visibilityState === "visible") {
           reconnectTimer = setTimeout(connect, 2500);
@@ -685,6 +763,7 @@ export function EncoreCutSolarApp({
           return;
         }
         e.preventDefault();
+        setQualityOpen(false);
         setMapInitialTab("system");
         setMapOpen((prev) => !prev);
         return;
@@ -715,6 +794,12 @@ export function EncoreCutSolarApp({
       }
 
       if (e.key === "Escape") {
+        if (qualityOpen) {
+          e.preventDefault();
+          e.stopImmediatePropagation();
+          setQualityOpen(false);
+          return;
+        }
         if (tunerOpen) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -755,6 +840,7 @@ export function EncoreCutSolarApp({
     inspectedJob,
     mapOpen,
     qrOpen,
+    qualityOpen,
     resolveFallbackReel,
     tunerOpen,
   ]);
@@ -1510,18 +1596,26 @@ export function EncoreCutSolarApp({
       .filter((x): x is NonNullable<typeof x> => Boolean(x));
   }, [manifest, activeUniverseId, activeDynamicPlanet]);
 
-  const adapterPills = useMemo(
-    () =>
-      [
-        systemStatus.adapters.gemini,
-        systemStatus.adapters.acrcloud,
-        systemStatus.adapters.deepgram,
-        systemStatus.adapters.deezer,
-        systemStatus.adapters.ffmpeg,
-        systemStatus.adapters.stock_footage,
-      ].filter((a): a is { label: string; status: string } => Boolean(a)),
-    [systemStatus.adapters]
-  );
+  const activeQualityDesktopLabel =
+    qualityPreference === "auto"
+      ? `AUTO · ${effectiveLodTier === "medium" ? "MEDIUM" : effectiveLodTier.toUpperCase()}`
+      : qualityPreference.toUpperCase();
+  const activeQualityMobileLabel =
+    qualityPreference === "auto"
+      ? `AUTO · ${
+          effectiveLodTier === "medium"
+            ? "MED"
+            : effectiveLodTier === "high"
+              ? "HI"
+              : effectiveLodTier === "low"
+                ? "LO"
+                : "2D"
+        }`
+      : qualityPreference === "medium"
+        ? "MED"
+        : qualityPreference.toUpperCase();
+  const topRightHudPillClass =
+    "inline-flex h-8 shrink-0 items-center justify-center rounded-full border border-white/12 bg-[#07070A]/75 font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none backdrop-blur-md transition-colors duration-200 hover:border-white/25 hover:bg-white/[0.06] cursor-pointer sm:h-9";
 
   const liveStageHeadline =
     liveRenderJob?.meta?.pipeline_stage === "stage_3_ffmpeg_compositor"
@@ -1573,8 +1667,7 @@ export function EncoreCutSolarApp({
         >
           {!activeDynamicPlanet ? (
             /* Clean borderless editorial wordmark + clickable current universe badge */
-            <div className="flex items-center gap-2 sm:gap-2.5">
-              <span className="h-2 w-2 shrink-0 rounded-full bg-[#D9FF00] shadow-[0_0_12px_#D9FF00]" />
+            <div className="flex min-h-8 items-center gap-2 sm:min-h-9 sm:gap-2.5">
               <span className="text-xs font-bold tracking-[0.22em] uppercase text-[#F7F7F2] sm:text-sm sm:tracking-[0.28em]">
                 ENCORECUT
               </span>
@@ -1669,322 +1762,412 @@ export function EncoreCutSolarApp({
           )}
         </nav>
 
-        {/* Top-right MAP (M) trigger, Quality Tier Toggle, live signal, Pipeline Telemetry & Stage QR */}
+        {/* Top-right MAP (M) trigger, Self-Collapsing Quality Selector & Stage QR */}
         {!hasRightDrawerOpen && (
-          <div className="pointer-events-auto flex shrink-0 items-center gap-1.5 sm:gap-3">
-            {/* Crisp minimal MAP (M) trigger */}
+          <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+            {/* Uniform MAP (M) trigger */}
             <button
               type="button"
               data-map-trigger="true"
               onClick={() => {
+                setQualityOpen(false);
                 setMapInitialTab("system");
                 setMapOpen(true);
               }}
               title="Open 2D System & Multiverse Map (M)"
-              className="glass-pill inline-flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 font-mono-tech text-[9px] font-bold tracking-[0.14em] uppercase text-[#F7F7F2] transition-colors hover:border-[#00E5FF] hover:text-[#00E5FF] cursor-pointer sm:h-auto sm:px-3 sm:py-1.5 sm:text-[10px]"
+              className={`${topRightHudPillClass} gap-1.5 px-2.5 text-[#F7F7F2] sm:px-3`}
             >
-              <Compass className="h-3.5 w-3.5 text-[#00E5FF]" />
+              <Compass className="h-3.5 w-3.5 shrink-0 text-[#00E5FF]" />
               <span>MAP</span>
-              <kbd className="hidden rounded border border-white/20 bg-white/[0.06] px-1 py-0.2 text-[8px] text-[#9CA3AF] sm:inline">
+              <kbd className="hidden h-[18px] items-center justify-center rounded border border-white/15 bg-white/[0.06] px-1.5 font-mono-tech text-[9px] font-medium leading-none text-[#9CA3AF] sm:inline-flex">
                 M
               </kbd>
             </button>
 
-            {/* Minimal Quality Tier Toggle (AUTO | HIGH | MEDIUM | LOW | 2D) */}
+            {/* Self-Collapsing Graphics Quality Selector (AUTO | HIGH | MEDIUM | LOW | 2D) */}
             <div
-              role="group"
-              aria-label="3D Render Quality"
+              ref={qualityMenuRef}
               data-quality-toggle="true"
-              title={
-                qualityPreference === "auto"
-                  ? `Auto quality (active: ${effectiveLodTier.toUpperCase()}${autoSteppedDown ? " · lag guard" : ""})`
-                  : qualityPreference === "2d"
-                    ? "Zero-WebGL 2D sprite mode"
-                    : `Quality locked to ${qualityPreference.toUpperCase()}`
-              }
-              className="glass-pill inline-flex shrink-0 items-center rounded-full p-0.5 font-mono-tech text-[8px] font-bold tracking-[0.04em] uppercase sm:text-[9px] sm:tracking-[0.12em]"
+              data-quality-expanded={qualityOpen ? "true" : "false"}
+              className="relative flex shrink-0 items-center"
             >
-              {(["auto", "high", "medium", "low", "2d"] as const).map((tier) => {
-                const isSelected = qualityPreference === tier;
-                const shortLabel =
-                  tier === "medium"
-                    ? "MED"
-                    : tier === "auto"
-                      ? "A"
-                      : tier === "high"
-                        ? "HI"
-                        : tier === "low"
-                          ? "LO"
-                          : "2D";
-                const fullLabel =
-                  tier === "auto" && isSelected
-                    ? `AUTO·${effectiveLodTier === "medium" ? "MED" : effectiveLodTier.toUpperCase()}`
-                    : tier.toUpperCase();
-                return (
-                  <button
-                    key={tier}
-                    type="button"
-                    aria-pressed={isSelected}
-                    data-quality-option={tier}
-                    onClick={() => handleQualityChange(tier)}
-                    className={`rounded-full px-1.5 py-1 transition-colors cursor-pointer sm:px-2 ${
-                      isSelected
-                        ? "bg-[#D9FF00] text-[#07070A]"
-                        : "text-[#9CA3AF] hover:text-[#F7F7F2]"
-                    }`}
-                  >
-                    <span className="sm:hidden">{shortLabel}</span>
-                    <span className="hidden sm:inline">{fullLabel}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            <details className="group relative hidden shrink-0 sm:block">
-              <summary
-                className="glass-pill inline-flex list-none items-center gap-1.5 rounded-full px-2.5 py-1 font-mono-tech text-[10px] font-semibold tracking-[0.14em] uppercase text-[#9CA3AF] hover:text-[#F7F7F2] cursor-pointer"
-                title={`Realtime: ${systemStatus.realtime_mode} · ${liveAudioPlaying ? "Star Reactive" : connectionState === "live" ? "Live" : "Syncing"}`}
+              <div
+                className={`inline-flex h-8 items-center overflow-hidden rounded-full border font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none backdrop-blur-md transition-[border-color,background-color] duration-200 sm:h-9 ${
+                  qualityOpen
+                    ? "border-white/25 bg-[#07070A]/88"
+                    : "border-white/12 bg-[#07070A]/75 hover:border-white/25 hover:bg-white/[0.06]"
+                }`}
               >
-                <span
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${
-                    connectionState === "live"
-                      ? "bg-[#D9FF00] shadow-[0_0_8px_#D9FF00]"
-                      : "bg-[#FF4D1C]"
+                {/* Collapsed compact active-quality trigger */}
+                <button
+                  type="button"
+                  data-quality-trigger="true"
+                  aria-haspopup="listbox"
+                  aria-expanded={qualityOpen}
+                  aria-label={`3D Render Quality: ${activeQualityDesktopLabel}`}
+                  title={
+                    qualityPreference === "auto"
+                      ? `Auto quality (active: ${effectiveLodTier.toUpperCase()}${autoSteppedDown ? " · lag guard" : ""})`
+                      : qualityPreference === "2d"
+                        ? "Zero-WebGL 2D sprite mode"
+                        : `Quality locked to ${qualityPreference.toUpperCase()}`
+                  }
+                  onClick={() => setQualityOpen((prev) => !prev)}
+                  className={`inline-flex h-full shrink-0 items-center justify-center gap-1.5 whitespace-nowrap cursor-pointer transition-[max-width,opacity,padding] duration-200 ease-out ${
+                    qualityOpen
+                      ? "px-2.5 sm:pointer-events-none sm:max-w-0 sm:overflow-hidden sm:px-0 sm:opacity-0"
+                      : "max-w-[200px] px-2.5 opacity-100 sm:px-3"
                   }`}
-                />
-                <SlidersHorizontal className="h-3 w-3 text-[#00E5FF]" />
-                <span>Pipeline</span>
-                <ChevronDown className="h-3 w-3 transition-transform group-open:rotate-180" />
-              </summary>
-              <div className="glass-modal absolute right-0 z-50 mt-2.5 w-64 rounded-2xl p-4">
-                <div className="mb-2.5 flex items-center justify-between font-mono-tech text-[10px] font-bold tracking-[0.18em] uppercase text-[#9CA3AF]">
-                  <span>Pipeline Adapters</span>
-                  <span className="text-[#00E5FF]">
-                    {systemStatus.realtime_mode === "supabase" ? "SUPABASE" : "LOCAL SSE"}
+                >
+                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[#D9FF00]" />
+                  <span className="text-[#D9FF00] sm:hidden">
+                    {activeQualityMobileLabel}
                   </span>
-                </div>
-                <div className="space-y-2">
-                  {adapterPills.map((pill) => {
-                    const isLive = pill.status.startsWith("LIVE");
-                    return (
-                      <div
-                        key={pill.label}
-                        className="flex items-center justify-between gap-2 text-xs"
-                      >
-                        <span className="truncate text-[#F7F7F2]">{pill.label}</span>
-                        <span
-                          className={`shrink-0 font-mono-tech text-[10px] font-bold ${
-                            isLive ? "text-[#D9FF00]" : "text-[#9CA3AF]"
+                  <span className="hidden text-[#D9FF00] sm:inline">
+                    {activeQualityDesktopLabel}
+                  </span>
+                  <ChevronDown
+                    className={`h-3 w-3 shrink-0 text-[#9CA3AF] transition-transform duration-200 ${
+                      qualityOpen ? "rotate-180 text-[#D9FF00]" : ""
+                    }`}
+                  />
+                </button>
+
+                {/* Desktop (>= 640px) inline horizontal expansion inside exact h-9 pill */}
+                <div
+                  role="listbox"
+                  aria-label="3D Render Quality"
+                  aria-hidden={!qualityOpen}
+                  className={`hidden h-full items-center gap-0.5 overflow-hidden transition-[max-width,opacity,padding] duration-200 ease-out sm:inline-flex ${
+                    qualityOpen
+                      ? "max-w-[380px] px-[3px] opacity-100"
+                      : "pointer-events-none max-w-0 px-0 opacity-0"
+                  }`}
+                >
+                  {(["auto", "high", "medium", "low", "2d"] as const).map(
+                    (tier) => {
+                      const isSelected = qualityPreference === tier;
+                      return (
+                        <button
+                          key={tier}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          tabIndex={qualityOpen ? 0 : -1}
+                          data-quality-option={tier}
+                          onClick={() => handleQualityChange(tier)}
+                          className={`inline-flex h-[28px] shrink-0 items-center justify-center whitespace-nowrap rounded-full px-2.5 font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none transition-colors duration-150 cursor-pointer ${
+                            isSelected
+                              ? "bg-[#D9FF00] font-semibold text-[#07070A]"
+                              : "text-[#9CA3AF] hover:bg-white/[0.08] hover:text-[#F7F7F2]"
                           }`}
                         >
-                          {pill.status}
-                        </span>
-                      </div>
-                    );
-                  })}
+                          {tier.toUpperCase()}
+                        </button>
+                      );
+                    }
+                  )}
                 </div>
               </div>
-            </details>
 
+              {/* Mobile (< 640px) floating right-aligned pill tray directly beneath button */}
+              {qualityOpen && (
+                <div
+                  role="listbox"
+                  aria-label="3D Render Quality"
+                  data-quality-mobile-tray="true"
+                  className="absolute top-full right-0 z-50 mt-2 flex items-center gap-0.5 rounded-full border border-white/15 bg-[#07070A]/92 p-1 shadow-[0_16px_40px_rgba(0,0,0,0.85)] backdrop-blur-xl sm:hidden"
+                >
+                  {(["auto", "high", "medium", "low", "2d"] as const).map(
+                    (tier) => {
+                      const isSelected = qualityPreference === tier;
+                      return (
+                        <button
+                          key={tier}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          data-quality-mobile-option={tier}
+                          onClick={() => handleQualityChange(tier)}
+                          className={`inline-flex h-7 shrink-0 items-center justify-center whitespace-nowrap rounded-full px-2.5 font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none transition-colors duration-150 cursor-pointer ${
+                            isSelected
+                              ? "bg-[#D9FF00] font-semibold text-[#07070A]"
+                              : "text-[#9CA3AF] hover:bg-white/[0.08] hover:text-[#F7F7F2]"
+                          }`}
+                        >
+                          {tier.toUpperCase()}
+                        </button>
+                      );
+                    }
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Uniform Stage QR trigger */}
             <button
               type="button"
-              onClick={() => setQrOpen(true)}
-              className="glass-pill inline-flex h-8 w-8 shrink-0 items-center justify-center gap-1.5 rounded-full font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#D9FF00] cursor-pointer sm:h-auto sm:w-auto sm:border-0 sm:bg-transparent sm:px-0 sm:shadow-none"
+              data-qr-trigger="true"
+              onClick={() => {
+                setQualityOpen(false);
+                setQrOpen(true);
+              }}
+              className={`${topRightHudPillClass} gap-1.5 px-2.5 text-[#F7F7F2] sm:px-3`}
               aria-label="Open Stage QR Code"
+              title="Open Stage QR Code"
             >
-              <QrCode className="h-3.5 w-3.5" />
-              <span className="hidden sm:inline">QR</span>
+              <QrCode className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
+              <span>QR</span>
             </button>
           </div>
         )}
       </header>
       )}
 
-      {/* EDITORIAL HERO VALUE PROP + 1-CLICK CTAs IN SOLAR SYSTEM OVERVIEW */}
-      {!activePlanet && (
-        <div className="pointer-events-none fixed right-0 bottom-20 left-0 z-20 flex flex-col items-center gap-2.5 px-4 text-center">
-          <div className="max-w-xl space-y-1">
-            <div
-              className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase text-[#D9FF00]"
-              style={{ textShadow: "0 2px 14px rgba(0,0,0,0.95)" }}
-            >
-              {activeUniverseId === DEFAULT_UNIVERSE_ID
-                ? timetable.event_series.name
-                : `${activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()} · ${activeUniverseEntry?.role.toUpperCase() ?? "SECTOR"}`}
-            </div>
-            <p
-              className="text-xs font-medium text-[#F7F7F2]/88 sm:text-sm"
-              style={{ textShadow: "0 2px 16px rgba(0,0,0,0.95)" }}
-            >
-              {activeUniverseId === DEFAULT_UNIVERSE_ID
-                ? "Turn noisy concert phone clips into studio-synced 9:16 reels — zero app install."
-                : activeUniverseEntry?.subtitle ??
-                  "Explore procedural planetary worlds & jump across connected universes."}
-            </p>
-          </div>
-          <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5">
-            {activeUniverseId === DEFAULT_UNIVERSE_ID ? (
-              <button
-                type="button"
-                onClick={() => handleSelectMoon("capture", "sample-clips")}
-                className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
-              >
-                <span>Start Studio</span>
-                <ArrowRight className="h-3.5 w-3.5" />
-              </button>
-            ) : (
-              <button
-                type="button"
-                onClick={() => handleWarpToUniverse(DEFAULT_UNIVERSE_ID, null)}
-                data-return-core="true"
-                className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
-              >
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span>Return to Encore Core</span>
-              </button>
-            )}
-          </div>
-          <span
-            className="font-mono-tech text-[9px] tracking-[0.2em] uppercase text-[#9CA3AF]/75 sm:tracking-[0.24em]"
-            style={{ textShadow: "0 2px 12px rgba(0,0,0,0.9)" }}
-          >
-            <span className="sm:hidden">TAP A PLANET TO LAUNCH</span>
-            <span className="hidden sm:inline">
-              CLICK A PLANET · DRAG TO ORBIT · M FOR MAP
-            </span>
-          </span>
-        </div>
-      )}
-
-      {!isFeedOpen && activePlanetCfg && !activeMoon && (
-        <div className="pointer-events-none fixed right-0 bottom-20 left-0 z-20 flex flex-col items-center gap-1 px-4 text-center">
-          <div
-            className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase"
-            style={{
-              color: activePlanetCfg.accent,
-              textShadow: "0 2px 14px rgba(0,0,0,0.95)",
-            }}
-          >
-            {activePlanetCfg.code} · {activePlanetCfg.label}
-          </div>
-          <div
-            className="font-mono-tech text-[10px] tracking-[0.2em] uppercase text-[#9CA3AF]/80"
-            style={{ textShadow: "0 2px 12px rgba(0,0,0,0.95)" }}
-          >
-            <span className="sm:hidden">TAP A MOON · TAP SPACE TO RETURN</span>
-            <span className="hidden sm:inline">
-              SELECT AN ORBITING MOON · CLICK SPACE OR PRESS ESC TO RETURN
-            </span>
-          </div>
-        </div>
-      )}
-
-      {/* ALWAYS-ACCESSIBLE 1-CLICK PIPELINE / UNIVERSE STEPPER */}
+      {/* UNIFIED COLLISION-PROOF BOTTOM HUD SHELL */}
       {!isFeedOpen && (
-      <nav
-        aria-label="Quick Pipeline Stepper"
-        className={`pointer-events-auto fixed bottom-4 z-25 transition-all ${
-          hasRightDrawerOpen
-            ? "hidden md:flex md:left-5"
-            : "right-0 left-0 flex justify-center px-3"
-        }`}
-      >
-        <div className="liquid-nav inline-flex max-w-full items-center gap-1 overflow-x-auto rounded-full p-1">
-          {(activeUniverseId === DEFAULT_UNIVERSE_ID
-            ? [
-                ...SOLAR_PLANETS.map((p) => ({
-                  id: p.id as string,
-                  code: p.code,
-                  label: p.label,
-                  shortMobile:
-                    p.id === "capture"
-                      ? "Studio"
-                      : p.id === "cinema"
-                        ? "Cinema"
-                        : p.id === "feed"
-                          ? "Pulse"
-                          : "War",
-                  desktopLabel:
-                    p.id === "capture"
-                      ? "Capture & Sound"
-                      : p.id === "cinema"
-                        ? "Cinema"
-                        : p.id === "feed"
-                          ? "Pulse Feed"
-                          : "War Room",
-                  accent: p.accent,
-                  spriteUrl: getPlanetSpriteUrl(p.id, DEFAULT_UNIVERSE_ID),
-                  defaultMoon: p.moons[0]?.id as string | undefined,
-                })),
-                {
-                  id: "audio-lab",
-                  code: "05",
-                  label: "AUDIO LAB",
-                  shortMobile: "Audio",
-                  desktopLabel: "Audio Lab",
-                  accent: "#00E5FF",
-                  spriteUrl: getPlanetSpriteUrl("audio-lab", DEFAULT_UNIVERSE_ID),
-                  defaultMoon: undefined,
-                },
-              ]
-            : activeUniversePlanets.map((p) => ({
-                id: p.id,
-                code: p.code,
-                label: p.label,
-                shortMobile: p.label.split(" ")[0],
-                desktopLabel: p.label,
-                accent: p.accent,
-                spriteUrl: p.spriteUrl,
-                defaultMoon: undefined,
-              }))
-          ).map((planet) => {
-            const isCurrent = activePlanet === planet.id;
-            return (
-              <button
-                key={planet.id}
-                type="button"
-                onClick={() => {
-                  if (planet.defaultMoon) {
-                    handleSelectMoon(planet.id, planet.defaultMoon);
-                  } else {
-                    handleSelectPlanet(planet.id);
-                  }
-                }}
-                aria-label={`${planet.code} ${planet.label}`}
-                title={`${planet.code} ${planet.label}`}
-                data-stepper-planet={planet.id}
-                style={
-                  isCurrent
-                    ? { backgroundColor: planet.accent, color: "#07070A" }
-                    : undefined
-                }
-                className={`inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-1.5 font-mono-tech text-[9px] font-bold tracking-[0.08em] uppercase transition-all cursor-pointer sm:gap-1.5 sm:px-3 sm:text-[10px] sm:tracking-[0.12em] ${
-                  isCurrent
-                    ? ""
-                    : "text-[#9CA3AF] hover:bg-white/[0.06] hover:text-[#F7F7F2]"
-                }`}
-              >
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img
-                  src={planet.spriteUrl}
-                  alt=""
-                  width={18}
-                  height={18}
-                  className="h-4 w-4 shrink-0 object-contain sm:h-[18px] sm:w-[18px]"
-                />
+        <div
+          ref={bottomHudRef}
+          data-bottom-hud="true"
+          data-bottom-hud-layout={forceStackedHud ? "stacked" : "responsive"}
+          className={`pointer-events-none fixed inset-x-0 bottom-0 z-25 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-5 ${
+            hasRightDrawerOpen ? "hidden md:block" : ""
+          }`}
+        >
+          <div
+            className={
+              hasRightDrawerOpen
+                ? "flex items-end justify-start"
+                : forceStackedHud
+                  ? "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] items-center gap-x-2 gap-y-2"
+                  : "grid w-full grid-cols-[auto_minmax(0,1fr)_auto] grid-rows-[auto_auto] items-center gap-x-2 gap-y-2 xl:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] xl:items-end xl:gap-x-3"
+            }
+          >
+            {/* LEFT SLOT: LIVE CONCERTS pill (portaled by LiveConcertsDock LEGO module) */}
+            <div
+              id="encorecut-hud-live-slot"
+              ref={liveSlotRef}
+              data-hud-slot="live"
+              className={
+                hasRightDrawerOpen
+                  ? "hidden"
+                  : forceStackedHud
+                    ? "col-start-1 row-start-1 flex items-center justify-self-start"
+                    : "col-start-1 row-start-1 flex items-center justify-self-start xl:col-start-1 xl:row-start-2"
+              }
+            />
+
+            {/* CENTER HINT SLOT: Micro-hint / Non-core Return CTA / Planet Moon Hint */}
+            <div
+              data-hud-slot="hint"
+              className={
+                hasRightDrawerOpen
+                  ? "hidden"
+                  : forceStackedHud
+                    ? "col-start-2 row-start-1 flex min-w-0 max-w-full flex-col items-center gap-1.5 justify-self-center text-center"
+                    : "col-start-2 row-start-1 flex min-w-0 max-w-full flex-col items-center gap-1.5 justify-self-center text-center xl:col-start-2 xl:row-start-1"
+              }
+            >
+              {!activePlanet && activeUniverseId !== DEFAULT_UNIVERSE_ID && (
+                <div className="flex flex-col items-center gap-2 pb-0.5">
+                  <div className="max-w-xl space-y-1">
+                    <div
+                      className="font-mono-tech text-[10px] font-bold tracking-[0.26em] uppercase text-[#D9FF00]"
+                      style={{ textShadow: "0 2px 14px rgba(0,0,0,0.95)" }}
+                    >
+                      {`${activeUniverseEntry?.name ?? activeUniverseId.toUpperCase()} · ${activeUniverseEntry?.role.toUpperCase() ?? "SECTOR"}`}
+                    </div>
+                    <p
+                      className="text-xs font-medium text-[#F7F7F2]/88 sm:text-sm"
+                      style={{ textShadow: "0 2px 16px rgba(0,0,0,0.95)" }}
+                    >
+                      {activeUniverseEntry?.subtitle ??
+                        "Explore procedural planetary worlds & jump across connected universes."}
+                    </p>
+                  </div>
+                  <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleWarpToUniverse(DEFAULT_UNIVERSE_ID, null)
+                      }
+                      data-return-core="true"
+                      className="liquid-cta inline-flex items-center gap-2 rounded-full px-5 py-2 text-[11px] font-bold tracking-[0.16em] uppercase cursor-pointer"
+                    >
+                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <span>Return to Encore Core</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {!activePlanet && (
                 <span
-                  className="hidden sm:inline"
-                  style={{ color: isCurrent ? "#07070A" : planet.accent }}
+                  data-hud-micro-hint="true"
+                  className="hidden max-w-full truncate font-mono-tech text-[10px] font-medium tracking-[0.18em] uppercase text-[#9CA3AF]/80 md:inline [@media(max-height:519px)]:!hidden"
+                  style={{ textShadow: "0 2px 12px rgba(0,0,0,0.9)" }}
                 >
-                  {planet.code}
+                  CLICK A PLANET · DRAG TO ORBIT · M FOR MAP
                 </span>
-                <span className="sm:hidden">{planet.shortMobile}</span>
-                <span className="hidden sm:inline">{planet.desktopLabel}</span>
-              </button>
-            );
-          })}
+              )}
+
+              {activePlanetCfg && !activeMoon && (
+                <div className="hidden flex-col items-center gap-0.5 md:flex [@media(max-height:519px)]:!hidden">
+                  <div
+                    className="font-mono-tech text-[10px] font-bold tracking-[0.24em] uppercase"
+                    style={{
+                      color: activePlanetCfg.accent,
+                      textShadow: "0 2px 14px rgba(0,0,0,0.95)",
+                    }}
+                  >
+                    {activePlanetCfg.code} · {activePlanetCfg.label}
+                  </div>
+                  <div
+                    className="font-mono-tech text-[10px] tracking-[0.18em] uppercase text-[#9CA3AF]/80"
+                    style={{ textShadow: "0 2px 12px rgba(0,0,0,0.95)" }}
+                  >
+                    SELECT AN ORBITING MOON · CLICK SPACE OR PRESS ESC TO RETURN
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* RIGHT SLOT: '?' Onboarding Help button (portaled by OnboardingTour) */}
+            <div
+              id="encorecut-hud-help-slot"
+              ref={helpSlotRef}
+              data-hud-slot="help"
+              className={
+                hasRightDrawerOpen
+                  ? "hidden"
+                  : forceStackedHud
+                    ? "col-start-3 row-start-1 flex items-center justify-self-end"
+                    : "col-start-3 row-start-1 flex items-center justify-self-end xl:col-start-3 xl:row-start-2"
+              }
+            />
+
+            {/* BOTTOM DOCK SLOT: 01–05 Planet Quick-Jump Dock */}
+            <nav
+              aria-label="Quick Pipeline Stepper"
+              data-hud-dock="true"
+              className={
+                hasRightDrawerOpen
+                  ? "flex max-w-full justify-start"
+                  : forceStackedHud
+                    ? "col-span-3 row-start-2 flex w-full min-w-0 justify-center"
+                    : "col-span-3 row-start-2 flex w-full min-w-0 justify-center xl:col-span-1 xl:col-start-2 xl:row-start-2 xl:w-auto"
+              }
+            >
+              <div
+                ref={dockInnerRef}
+                data-hud-dock-pill="true"
+                className="hud-scrollbar-none pointer-events-auto inline-flex h-8 max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-white/12 bg-[#07070A]/75 p-[3px] backdrop-blur-md sm:h-9 sm:gap-1"
+              >
+                {(activeUniverseId === DEFAULT_UNIVERSE_ID
+                  ? [
+                      ...SOLAR_PLANETS.map((p) => ({
+                        id: p.id as string,
+                        code: p.code,
+                        label: p.label,
+                        shortMobile:
+                          p.id === "capture"
+                            ? "Studio"
+                            : p.id === "cinema"
+                              ? "Cinema"
+                              : p.id === "feed"
+                                ? "Pulse"
+                                : "War",
+                        desktopLabel:
+                          p.id === "capture"
+                            ? "Capture & Sound"
+                            : p.id === "cinema"
+                              ? "Cinema"
+                              : p.id === "feed"
+                                ? "Pulse Feed"
+                                : "War Room",
+                        accent: p.accent,
+                        spriteUrl: getPlanetSpriteUrl(
+                          p.id,
+                          DEFAULT_UNIVERSE_ID
+                        ),
+                        defaultMoon: p.moons[0]?.id as string | undefined,
+                      })),
+                      {
+                        id: "audio-lab",
+                        code: "05",
+                        label: "AUDIO LAB",
+                        shortMobile: "Audio",
+                        desktopLabel: "Audio Lab",
+                        accent: "#00E5FF",
+                        spriteUrl: getPlanetSpriteUrl(
+                          "audio-lab",
+                          DEFAULT_UNIVERSE_ID
+                        ),
+                        defaultMoon: undefined,
+                      },
+                    ]
+                  : activeUniversePlanets.map((p) => ({
+                      id: p.id,
+                      code: p.code,
+                      label: p.label,
+                      shortMobile: p.label.split(" ")[0],
+                      desktopLabel: p.label,
+                      accent: p.accent,
+                      spriteUrl: p.spriteUrl,
+                      defaultMoon: undefined,
+                    }))
+                ).map((planet) => {
+                  const isCurrent = activePlanet === planet.id;
+                  return (
+                    <button
+                      key={planet.id}
+                      type="button"
+                      onClick={() => {
+                        if (planet.defaultMoon) {
+                          handleSelectMoon(planet.id, planet.defaultMoon);
+                        } else {
+                          handleSelectPlanet(planet.id);
+                        }
+                      }}
+                      aria-label={`${planet.code} ${planet.label}`}
+                      title={`${planet.code} ${planet.label}`}
+                      data-stepper-planet={planet.id}
+                      style={
+                        isCurrent
+                          ? { backgroundColor: planet.accent, color: "#07070A" }
+                          : undefined
+                      }
+                      className={`inline-flex h-6 shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2 font-mono-tech text-[10px] font-medium tracking-wider uppercase leading-none transition-colors cursor-pointer sm:h-7 sm:gap-1.5 sm:px-3 sm:text-[11px] ${
+                        isCurrent
+                          ? "font-semibold"
+                          : "text-[#9CA3AF] hover:bg-white/[0.08] hover:text-[#F7F7F2]"
+                      }`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={planet.spriteUrl}
+                        alt=""
+                        width={16}
+                        height={16}
+                        className="h-3.5 w-3.5 shrink-0 object-contain sm:h-4 sm:w-4"
+                      />
+                      <span
+                        className="hidden sm:inline"
+                        style={{ color: isCurrent ? "#07070A" : planet.accent }}
+                      >
+                        {planet.code}
+                      </span>
+                      <span className="sm:hidden">{planet.shortMobile}</span>
+                      <span className="hidden sm:inline">
+                        {planet.desktopLabel}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </nav>
+          </div>
         </div>
-      </nav>
       )}
 
       {/* FULL-SCREEN 2D CROSS-PLATFORM VERTICAL PULSE FEED */}

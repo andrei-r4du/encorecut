@@ -529,3 +529,12 @@ video::backdrop,
     animation: none;
   }
 }
+
+.hud-scrollbar-none {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.hud-scrollbar-none::-webkit-scrollbar {
+  display: none;
+}
