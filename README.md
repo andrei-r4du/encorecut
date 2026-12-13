@@ -4,7 +4,7 @@
 
 **Concert clips. Studio mastered. Straight from the browser.**
 
-🚀 **Live Prototype:** [https://veilix.club/hackstage-encorecut](https://veilix.club/hackstage-encorecut)
+ **Live Prototype:** [https://veilix.club/hackstage-encorecut](https://veilix.club/hackstage-encorecut)
 
 ![EncoreCut — 3D Solar System navigation](docs/screenshots/01-solar-system.png)
 
