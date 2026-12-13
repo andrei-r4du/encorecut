@@ -11,9 +11,19 @@ import "./globals.css";
 import { LegoGlobalUi } from "@/modules/lego/LegoGlobalUi"; // @lego
 
 export const metadata: Metadata = {
-  title: "EncoreCut — Live Concert Reel Studio",
+  title: "EncoreCut — Studio-Mastered Concert Reels",
   description:
-    "Turn live concert smartphone clips into studio-synced vertical reels with zero app downloads.",
+    "Transform noisy live concert smartphone clips into studio-mastered 9:16 vertical reels right in the browser — zero app downloads.",
+  icons: {
+    icon: [{ url: "/favicon.svg", type: "image/svg+xml" }],
+    shortcut: "/favicon.svg",
+  },
+  openGraph: {
+    title: "EncoreCut — Studio-Mastered Concert Reels",
+    description:
+      "Transform noisy live concert smartphone clips into studio-mastered 9:16 vertical reels right in the browser — zero app downloads.",
+    type: "website",
+  },
 };
 
 export const viewport: Viewport = {

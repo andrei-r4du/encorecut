@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#07080A" stroke="#222732" stroke-width="2.5" />
+  <rect x="7" y="7" width="50" height="50" rx="10" fill="#111318" />
+  <!-- Top studio timecode LED bar -->
+  <circle cx="15" cy="14" r="2.2" fill="#FF5500" />
+  <rect x="20" y="12.5" width="12" height="3" rx="1.5" fill="#00E5FF" opacity="0.9" />
+  <rect x="44" y="12.5" width="8" height="3" rx="1.5" fill="#D4FF00" />
+  <!-- Soundboard EQ bars + reel aperture -->
+  <rect x="14" y="34" width="5.5" height="16" rx="2.75" fill="#00E5FF" />
+  <rect x="23" y="24" width="5.5" height="26" rx="2.75" fill="#FF5500" />
+  <rect x="32" y="20" width="5.5" height="30" rx="2.75" fill="#FF5500" />
+  <rect x="41" y="28" width="5.5" height="22" rx="2.75" fill="#D4FF00" />
+  <!-- Cut slash / play accent -->
+  <path d="M51 35L45.5 31.5V38.5L51 35Z" fill="#F5F7FB" />
+</svg>
