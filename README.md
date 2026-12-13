@@ -6,9 +6,13 @@
 
  **Live Prototype:** [https://veilix.club/hackstage-encorecut](https://veilix.club/hackstage-encorecut)
 
-![EncoreCut — 3D Solar System navigation](docs/screenshots/01-solar-system.png)
+<p align="center">
+  <img src="docs/media/encorecut-reveal-preview.gif" alt="EncoreCut — 20-second Launch Reveal Motion Graphic" width="100%" />
+</p>
 
 EncoreCut is a zero-app-download concert reel engine and a real-time B2B Festival War Room. A fan scans a stage QR code, films or uploads a noisy phone clip, and gets back a studio-mastered **1080×1920 (9:16)** reel in seconds. Festival teams watch every clip arrive live.
+
+![EncoreCut — 3D Solar System navigation](docs/screenshots/01-solar-system.png)
 
 | Capture & Audio Lab | Reel Cinema (`A/B LISTEN`) | Pulse Feed & War Room |
 | --- | --- | --- |
