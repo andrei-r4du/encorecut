@@ -1,7 +1,10 @@
 # ENCORECUT
 
-**Concert clips. Studio mastered. Straight from the browser.** 
+[![Live Demo](https://img.shields.io/badge/LIVE_DEMO-veilix.club%2Fhackstage--encorecut-D9FF00?style=for-the-badge&labelColor=07070A)](https://veilix.club/hackstage-encorecut)
 
+**Concert clips. Studio mastered. Straight from the browser.**
+
+🚀 **Live Prototype:** [https://veilix.club/hackstage-encorecut](https://veilix.club/hackstage-encorecut)
 
 ![EncoreCut — 3D Solar System navigation](docs/screenshots/01-solar-system.png)
 
@@ -60,9 +63,17 @@ EncoreCut is a zero-app-download concert reel engine and a real-time B2B Festiva
 
 ## Quick Start
 
-**Requirements:** Node.js 20+. FFmpeg is bundled through `ffmpeg-static`.
+### Option 1: Try the Live Hosted App
+
+Open **[https://veilix.club/hackstage-encorecut](https://veilix.club/hackstage-encorecut)**. There is nothing to install: the full working prototype runs in the browser.
+
+### Option 2: Run Locally
+
+**Requirements:** Node.js 20+. FFmpeg is bundled through `ffmpeg-static`. No external API keys are required.
 
 ```bash
+git clone https://github.com/andrei-r4du/encorecut.git
+cd encorecut
 npm install
 npm run dev
 ```
