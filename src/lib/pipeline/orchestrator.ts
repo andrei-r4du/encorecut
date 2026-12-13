@@ -43,6 +43,15 @@ function saveUploadedMedia(file: UploadedMedia, dest: string): void {
   else fs.writeFileSync(dest, file.buffer);
 }
 
+export class ClipInputError extends Error {
+  readonly status: number;
+  constructor(message: string, status = 400) {
+    super(message);
+    this.name = "ClipInputError";
+    this.status = status;
+  }
+}
+
 export interface ProcessClipRequest {
   uploadedFiles?: UploadedMedia[];
   studioAudioFile?: UploadedMedia;
@@ -81,7 +90,7 @@ async function prepareRawInputVideo(params: {
 
   if (uploadedFiles && uploadedFiles.length > 0) {
     if (uploadedFiles.length > 3) {
-      throw new Error("Maximum 3 raw clips per submission.");
+      throw new ClipInputError("Maximum 3 raw clips per submission.", 400);
     }
 
     const tempPaths: string[] = [];
@@ -93,12 +102,27 @@ async function prepareRawInputVideo(params: {
         const filePath = path.join(rawDir, `${jobId}_part${i}${ext}`);
         saveUploadedMedia(uploadedFiles[i], filePath);
         tempPaths.push(filePath);
-        const probe = await probeVideoFile(filePath);
+        let probe: Awaited<ReturnType<typeof probeVideoFile>>;
+        try {
+          probe = await probeVideoFile(filePath);
+        } catch {
+          throw new ClipInputError(
+            `Uploaded file "${uploadedFiles[i].originalName}" is not a valid readable video clip.`,
+            400
+          );
+        }
+        if (!probe.hasVideo) {
+          throw new ClipInputError(
+            `Uploaded file "${uploadedFiles[i].originalName}" does not contain a video stream.`,
+            400
+          );
+        }
         if (probe.durationSec > 32) {
           // 32s = 30s limit + 2s ffprobe container-tolerance; say so in the
           // message instead of promising 30s while accepting 30-32s clips.
-          throw new Error(
-            `Clip "${uploadedFiles[i].originalName}" is ${probe.durationSec.toFixed(1)}s — maximum allowed length is 30 seconds (up to 32s accepted as ffprobe container tolerance).`
+          throw new ClipInputError(
+            `Clip "${uploadedFiles[i].originalName}" is ${probe.durationSec.toFixed(1)}s — maximum allowed length is 30 seconds (up to 32s accepted as ffprobe container tolerance).`,
+            400
           );
         }
         tempProbes.push({ durationSec: probe.durationSec, hasAudio: probe.hasAudio });
@@ -248,7 +272,10 @@ export async function processClipSubmission(
   req: ProcessClipRequest
 ): Promise<ClipJob> {
   if (!req.ugcConsent) {
-    throw new Error("UGC clearance consent is required to render and unlock your reel.");
+    throw new ClipInputError(
+      "UGC clearance consent is required to render and unlock your reel.",
+      400
+    );
   }
 
   const jobId = `clip_${crypto.randomBytes(4).toString("hex")}`;

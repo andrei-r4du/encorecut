@@ -65,6 +65,8 @@ import {
   TrackSearchPicker,
   type SelectedCatalogTrack,
 } from "@/components/TrackSearchPicker";
+import { OnboardingTour } from "@/components/OnboardingTour";
+import type { TourPlanetId } from "@/lib/tour/tour-steps";
 
 // Lazy-load heavy Moon workspaces & modals to shrink the initial JS bundle
 const AudioStudioVisualizer = dynamic(
@@ -198,6 +200,7 @@ interface EncoreCutSolarAppProps {
   initialMoon?: string | null;
   initialFeedTab?: FeedTab;
   initialFocusPostId?: string | null;
+  enableOnboarding?: boolean;
 }
 
 const PROCESSING_STEPS = [
@@ -233,6 +236,7 @@ export function EncoreCutSolarApp({
   initialMoon = null,
   initialFeedTab,
   initialFocusPostId = null,
+  enableOnboarding = false,
 }: EncoreCutSolarAppProps) {
   // === SOLAR SYSTEM & MULTIVERSE NAVIGATION STATE ===
   const [manifest, setManifest] = useState<MultiverseManifest | null>(null);
@@ -742,6 +746,9 @@ export function EncoreCutSolarApp({
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.querySelector('[data-tour-overlay="true"]')) {
+        return;
+      }
       const target = e.target as HTMLElement | null;
       const isTyping =
         Boolean(target) &&
@@ -794,6 +801,15 @@ export function EncoreCutSolarApp({
       }
 
       if (e.key === "Escape") {
+        if (
+          document.fullscreenElement ||
+          (document as Document & { webkitFullscreenElement?: Element | null })
+            .webkitFullscreenElement ||
+          document.querySelector(".encorecut-video-stage-fs") ||
+          document.querySelector('[data-live-concerts-popover="true"]')
+        ) {
+          return;
+        }
         if (qualityOpen) {
           e.preventDefault();
           e.stopImmediatePropagation();
@@ -974,6 +990,48 @@ export function EncoreCutSolarApp({
     setFeedOpenComposer(false);
     clearFeedUrlParams();
   }, [clearFeedUrlParams]);
+
+  // Direct station navigation callback for the interactive spotlight guide
+  const handleTourNavigate = useCallback(
+    (planetId: TourPlanetId, moonId?: string | null) => {
+      setMapOpen(false);
+      setQrOpen(false);
+      setQualityOpen(false);
+      setInspectedJob(null);
+      setActiveSupercut(null);
+      if (activeUniverseId !== DEFAULT_UNIVERSE_ID) {
+        setActiveUniverseId(DEFAULT_UNIVERSE_ID);
+      }
+      if (!planetId) {
+        setActivePlanet(null);
+        setActiveMoon(null);
+        setFeedFocusPostId(null);
+        setFeedOpenComposer(false);
+        clearFeedUrlParams();
+        syncUniverseUrl(DEFAULT_UNIVERSE_ID, null, null);
+        return;
+      }
+      if (planetId === "feed") {
+        const nextMoon = moonId ?? "for-you";
+        const nextTab: FeedTab =
+          nextMoon === "following" ? "following" : "foryou";
+        setFeedInitialTab(nextTab);
+        setFeedFocusPostId(null);
+        setFeedOpenComposer(false);
+        setActivePlanet("feed");
+        setActiveMoon(nextMoon);
+        syncFeedUrl({ tab: nextTab, moon: nextMoon as MoonId });
+        return;
+      }
+      clearFeedUrlParams();
+      const defaultMoon =
+        moonId ?? getPlanetConfig(planetId as PlanetId)?.moons[0]?.id ?? null;
+      setActivePlanet(planetId);
+      setActiveMoon(defaultMoon);
+      syncUniverseUrl(DEFAULT_UNIVERSE_ID, planetId, defaultMoon);
+    },
+    [activeUniverseId, clearFeedUrlParams, syncFeedUrl, syncUniverseUrl]
+  );
 
   const handleQuickPublishToFeed = async (job: ClipJob) => {
     setQuickPublishing(true);
@@ -1769,6 +1827,7 @@ export function EncoreCutSolarApp({
             <button
               type="button"
               data-map-trigger="true"
+              data-tour="hud-map"
               onClick={() => {
                 setQualityOpen(false);
                 setMapInitialTab("system");
@@ -1784,10 +1843,16 @@ export function EncoreCutSolarApp({
               </kbd>
             </button>
 
+            {/* Grouped Quality + QR anchor for interactive spotlight guide (zero layout change) */}
+            <div
+              data-tour="hud-quality-qr"
+              className="flex shrink-0 items-center gap-2"
+            >
             {/* Self-Collapsing Graphics Quality Selector (AUTO | HIGH | MEDIUM | LOW | 2D) */}
             <div
               ref={qualityMenuRef}
               data-quality-toggle="true"
+              data-tour="hud-quality"
               data-quality-expanded={qualityOpen ? "true" : "false"}
               className="relative flex shrink-0 items-center"
             >
@@ -1908,6 +1973,7 @@ export function EncoreCutSolarApp({
             <button
               type="button"
               data-qr-trigger="true"
+              data-tour="hud-qr"
               onClick={() => {
                 setQualityOpen(false);
                 setQrOpen(true);
@@ -1919,6 +1985,7 @@ export function EncoreCutSolarApp({
               <QrCode className="h-3.5 w-3.5 shrink-0 text-[#9CA3AF]" />
               <span>QR</span>
             </button>
+            </div>
           </div>
         )}
       </header>
@@ -2061,6 +2128,7 @@ export function EncoreCutSolarApp({
               <div
                 ref={dockInnerRef}
                 data-hud-dock-pill="true"
+                data-tour="planet-dock"
                 className="hud-scrollbar-none pointer-events-auto inline-flex h-8 max-w-full items-center gap-0.5 overflow-x-auto rounded-full border border-white/12 bg-[#07070A]/75 p-[3px] backdrop-blur-md sm:h-9 sm:gap-1"
               >
                 {(activeUniverseId === DEFAULT_UNIVERSE_ID
@@ -2347,6 +2415,7 @@ export function EncoreCutSolarApp({
 
                 {/* Drag-and-Drop / Tap-to-Upload + Mobile Camera Film Live */}
                 <div
+                  data-tour="capture-studio"
                   className="grid grid-cols-1 gap-2 sm:grid-cols-12"
                   onDragOver={(e) => {
                     e.preventDefault();
@@ -3018,7 +3087,10 @@ export function EncoreCutSolarApp({
                ============================================================ */}
             {activeMoon === "live-clips" && (
               <div className="space-y-4">
-                <div className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3">
+                <div
+                  data-tour="war-room"
+                  className="flex flex-wrap items-center gap-2 border-b border-white/10 pb-3"
+                >
                   <select
                     value={artistFilter}
                     onChange={(e) => setArtistFilter(e.target.value)}
@@ -3493,6 +3565,13 @@ export function EncoreCutSolarApp({
         supercut={activeSupercut}
         onClose={() => setActiveSupercut(null)}
       />
+
+      {enableOnboarding && (
+        <OnboardingTour
+          autoStart={!initialPlanet}
+          onNavigateStation={handleTourNavigate}
+        />
+      )}
     </div>
   );
 }

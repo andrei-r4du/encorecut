@@ -113,8 +113,12 @@ async function renderMultiAngleSupercutNow(
       clipHasAudio.push(probe.hasAudio);
       cutCropX.push(resolveJobCropX(job));
 
+      const safeProbeDur =
+        Number.isFinite(probe.durationSec) && probe.durationSec > 0
+          ? probe.durationSec
+          : 12;
       const actualSegDur = Number(
-        Math.min(segmentDur, Math.max(0.5, probe.durationSec)).toFixed(2)
+        Math.min(segmentDur, Math.max(0.5, safeProbeDur)).toFixed(2)
       );
       clipSegDurs.push(actualSegDur);
 
@@ -130,7 +134,7 @@ async function renderMultiAngleSupercutNow(
       const timelineStudioSec = baseStudioStartSec + i * actualSegDur * primaryTempo;
       const idealStart = (timelineStudioSec - jobStudioAtRaw0) / jobTempo;
 
-      const maxStart = Math.max(0, probe.durationSec - actualSegDur - 0.15);
+      const maxStart = Math.max(0, safeProbeDur - actualSegDur - 0.15);
       const sliceStart = Number(
         Math.max(0, Math.min(maxStart, idealStart)).toFixed(2)
       );

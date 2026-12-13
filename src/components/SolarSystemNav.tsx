@@ -878,8 +878,10 @@ export function SolarSystemNav({
     let composer: EffectComposer | null = null;
     let bloomPass: UnrealBloomPass | null = null;
     let outputPass: OutputPass | null = null;
+    let lastBloomPr = 0;
 
     const disposeBloomPipeline = () => {
+      lastBloomPr = 0;
       if (bloomPass) {
         try {
           bloomPass.dispose();
@@ -935,9 +937,14 @@ export function SolarSystemNav({
             samples: 0,
           }
         );
+        // Set size before pixelRatio (and rely on renderer's active pixelRatio) so EffectComposer
+        // never multiplies bloomTarget's already-scaled dimensions by pr twice.
         composer = new EffectComposer(renderer, bloomTarget);
-        composer.setPixelRatio(pr);
         composer.setSize(cw, ch);
+        if (Math.abs(renderer.getPixelRatio() - pr) > 1e-3) {
+          composer.setPixelRatio(pr);
+        }
+        lastBloomPr = pr;
         const renderPass = new RenderPass(scene, camera);
         bloomPass = new UnrealBloomPass(
           new THREE.Vector2(
@@ -959,8 +966,11 @@ export function SolarSystemNav({
           Math.max(1, Math.floor(ch * 0.5))
         );
       } else {
-        composer.setPixelRatio(pr);
         composer.setSize(cw, ch);
+        if (Math.abs(lastBloomPr - pr) > 1e-3) {
+          composer.setPixelRatio(pr);
+          lastBloomPr = pr;
+        }
         bloomPass.setSize(
           Math.max(1, Math.floor(cw * 0.5)),
           Math.max(1, Math.floor(ch * 0.5))

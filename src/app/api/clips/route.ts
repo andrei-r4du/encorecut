@@ -1,7 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { FanChannelSchema } from "@/lib/schema";
 import { listClipJobs, updateClipJob } from "@/lib/store";
-import { processClipSubmission, type UploadedMedia } from "@/lib/pipeline/orchestrator";
+import {
+  ClipInputError,
+  processClipSubmission,
+  type UploadedMedia,
+} from "@/lib/pipeline/orchestrator";
 import {
   parseMultipartToDisk,
   UploadError,
@@ -42,34 +46,40 @@ function readOptionalTrimmedString(
 }
 
 export async function GET(req: NextRequest) {
-  const { searchParams } = new URL(req.url);
-  const artistFilter = searchParams.get("artist")?.trim().toLowerCase();
-  const stageFilter = searchParams.get("stage_qr")?.trim();
-  const statusFilter = searchParams.get("status")?.trim();
-  const sponsorFilter = searchParams.get("sponsor")?.trim().toLowerCase();
+  try {
+    const { searchParams } = new URL(req.url);
+    const artistFilter = searchParams.get("artist")?.trim().toLowerCase();
+    const stageFilter = searchParams.get("stage_qr")?.trim();
+    const statusFilter = searchParams.get("status")?.trim();
+    const sponsorFilter = searchParams.get("sponsor")?.trim().toLowerCase();
 
-  let jobs = await listClipJobs();
+    let jobs = await listClipJobs();
 
-  if (artistFilter) {
-    jobs = jobs.filter(
-      (j) => j.audio_match.artist.toLowerCase() === artistFilter
-    );
-  }
-  if (stageFilter) {
-    jobs = jobs.filter((j) => j.fan.stage_qr === stageFilter);
-  }
-  if (statusFilter) {
-    jobs = jobs.filter((j) => j.status === statusFilter);
-  }
-  if (sponsorFilter) {
-    jobs = jobs.filter((j) =>
-      j.video_analysis.detected_sponsors.some(
-        (s) => s.brand.toLowerCase() === sponsorFilter
-      )
-    );
-  }
+    if (artistFilter) {
+      jobs = jobs.filter(
+        (j) => j.audio_match.artist.toLowerCase() === artistFilter
+      );
+    }
+    if (stageFilter) {
+      jobs = jobs.filter((j) => j.fan.stage_qr === stageFilter);
+    }
+    if (statusFilter) {
+      jobs = jobs.filter((j) => j.status === statusFilter);
+    }
+    if (sponsorFilter) {
+      jobs = jobs.filter((j) =>
+        j.video_analysis.detected_sponsors.some(
+          (s) => s.brand.toLowerCase() === sponsorFilter
+        )
+      );
+    }
 
-  return NextResponse.json({ jobs });
+    return NextResponse.json({ jobs });
+  } catch (err) {
+    const message =
+      err instanceof Error ? err.message : "Failed to list concert clips.";
+    return NextResponse.json({ error: message }, { status: 500 });
+  }
 }
 
 export async function POST(req: NextRequest) {
@@ -423,6 +433,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ job: finalJob }, { status: 201 });
   } catch (err) {
+    if (err instanceof ClipInputError) {
+      return NextResponse.json({ error: err.message }, { status: err.status });
+    }
     if (err instanceof SocialError) {
       return NextResponse.json({ error: err.message }, { status: err.status });
     }

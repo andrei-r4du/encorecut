@@ -213,6 +213,7 @@ async function renderVerticalReelNow(
       durationSec: 30,
       width: 0,
       height: 0,
+      hasVideo: false,
       hasAudio: false,
       videoCodec: "",
       audioCodec: null,

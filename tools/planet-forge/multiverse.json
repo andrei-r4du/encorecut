@@ -22,14 +22,14 @@
           "importance": "primary",
           "bodyClass": "earth-like",
           "styleMode": "iss-realistic",
-          "seed": 104729,
+          "seed": 358819,
           "palette": {
-            "primary": "#0D3460",
+            "primary": "#6D49D0",
             "secondary": "#2A522C",
             "tertiary": "#B79163",
-            "accent": "#1B6F87",
+            "accent": "#5D1B88",
             "highlight": "#EEF3F8",
-            "deep": "#06172F",
+            "deep": "#37007A",
             "clouds": "#F5F8FC",
             "ringInner": "#D8CCB8",
             "ringOuter": "#9EB3C2"

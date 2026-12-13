@@ -676,7 +676,10 @@ export function ReelResultPlayer({
       {/* Floating Liquid-Glass 9:16 Cinema Frame */}
       <div className="flex w-full max-w-[310px] flex-col items-center">
         {/* Reactive A/B Audio Audition Pill */}
-        <div className="glass-pill mb-2 grid w-full grid-cols-2 gap-1 rounded-full p-1">
+        <div
+          data-tour="cinema-ab"
+          className="glass-pill mb-2 grid w-full grid-cols-2 gap-1 rounded-full p-1"
+        >
           <button
             type="button"
             onClick={() => setAudioMode("raw")}

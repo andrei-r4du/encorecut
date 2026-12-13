@@ -218,11 +218,12 @@ function LiveButton() {
       <button
         type="button"
         data-live-concerts-trigger="true"
+        data-tour="live-concerts"
         aria-haspopup="dialog"
         aria-expanded={popoverOpen}
         onClick={() => setPopoverOpen((prev) => !prev)}
         aria-label={`Live Concerts (${count} live)`}
-        className={`lc-fade-in pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none text-[#F7F7F2] backdrop-blur-md transition-colors duration-200 cursor-pointer sm:h-9 sm:px-3 ${
+        className={`lc-fade-in pointer-events-auto inline-flex h-8 shrink-0 items-center justify-center gap-1.5 rounded-full border font-mono-tech text-[11px] font-medium tracking-wider uppercase leading-none text-[#F7F7F2] backdrop-blur-md transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] cursor-pointer sm:h-9 sm:px-3 ${
           popoverOpen
             ? "border-white/25 bg-white/[0.08] px-2.5"
             : "border-white/12 bg-[#07070A]/75 px-2.5 hover:border-white/25 hover:bg-white/[0.06]"

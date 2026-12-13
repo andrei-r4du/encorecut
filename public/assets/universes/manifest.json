@@ -10,25 +10,25 @@
   "stats": {
     "universeCount": 3,
     "planetCount": 12,
-    "totalBytes": 10962046,
+    "totalBytes": 11982718,
     "tierBytes": {
       "high": {
-        "webpBytes": 7597230,
+        "webpBytes": 8309912,
         "ktx2Bytes": 0,
-        "totalBytes": 7597230
+        "totalBytes": 8309912
       },
       "low": {
-        "webpBytes": 698580,
+        "webpBytes": 768732,
         "ktx2Bytes": 0,
-        "totalBytes": 698580
+        "totalBytes": 768732
       },
       "medium": {
-        "webpBytes": 2383066,
+        "webpBytes": 2618936,
         "ktx2Bytes": 0,
-        "totalBytes": 2383066
+        "totalBytes": 2618936
       }
     },
-    "spritesBytes": 186890,
+    "spritesBytes": 188858,
     "mapsBytes": 96280
   },
   "universes": [
@@ -53,7 +53,7 @@
           "importance": "primary",
           "bodyClass": "earth-like",
           "styleMode": "iss-realistic",
-          "seed": 104729,
+          "seed": 358819,
           "hasRings": false,
           "hasClouds": true,
           "atmosphereColor": "#5EB6FF",
@@ -83,7 +83,7 @@
             }
           ],
           "sprite": "/assets/universes/encore-core/capture/sprite.webp",
-          "spriteBytes": 16120,
+          "spriteBytes": 18088,
           "lods": {
             "high": {
               "width": 2048,
@@ -94,7 +94,7 @@
                 "normal": "/assets/universes/encore-core/capture/high/normal.webp",
                 "orm": "/assets/universes/encore-core/capture/high/orm.webp"
               },
-              "webpBytes": 1006452,
+              "webpBytes": 1165142,
               "ktx2Bytes": 0
             },
             "low": {
@@ -106,7 +106,7 @@
                 "normal": "/assets/universes/encore-core/capture/low/normal.webp",
                 "orm": "/assets/universes/encore-core/capture/low/orm.webp"
               },
-              "webpBytes": 96760,
+              "webpBytes": 109230,
               "ktx2Bytes": 0
             },
             "medium": {
@@ -118,7 +118,7 @@
                 "normal": "/assets/universes/encore-core/capture/medium/normal.webp",
                 "orm": "/assets/universes/encore-core/capture/medium/orm.webp"
               },
-              "webpBytes": 319856,
+              "webpBytes": 368504,
               "ktx2Bytes": 0
             }
           }
@@ -176,11 +176,12 @@
               "height": 1024,
               "webp": {
                 "albedo": "/assets/universes/encore-core/feed/high/albedo.webp",
+                "clouds": "/assets/universes/encore-core/feed/high/clouds.webp",
                 "normal": "/assets/universes/encore-core/feed/high/normal.webp",
                 "orm": "/assets/universes/encore-core/feed/high/orm.webp",
                 "rings": "/assets/universes/encore-core/feed/high/rings.webp"
               },
-              "webpBytes": 372242,
+              "webpBytes": 926234,
               "ktx2Bytes": 0
             },
             "low": {
@@ -188,11 +189,12 @@
               "height": 256,
               "webp": {
                 "albedo": "/assets/universes/encore-core/feed/low/albedo.webp",
+                "clouds": "/assets/universes/encore-core/feed/low/clouds.webp",
                 "normal": "/assets/universes/encore-core/feed/low/normal.webp",
                 "orm": "/assets/universes/encore-core/feed/low/orm.webp",
                 "rings": "/assets/universes/encore-core/feed/low/rings.webp"
               },
-              "webpBytes": 32786,
+              "webpBytes": 90468,
               "ktx2Bytes": 0
             },
             "medium": {
@@ -200,11 +202,12 @@
               "height": 512,
               "webp": {
                 "albedo": "/assets/universes/encore-core/feed/medium/albedo.webp",
+                "clouds": "/assets/universes/encore-core/feed/medium/clouds.webp",
                 "normal": "/assets/universes/encore-core/feed/medium/normal.webp",
                 "orm": "/assets/universes/encore-core/feed/medium/orm.webp",
                 "rings": "/assets/universes/encore-core/feed/medium/rings.webp"
               },
-              "webpBytes": 108506,
+              "webpBytes": 295728,
               "ktx2Bytes": 0
             }
           }

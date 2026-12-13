@@ -297,40 +297,50 @@ export async function PATCH(
     );
   }
 
-  const now = new Date().toISOString();
-  const updated = ClipJobSchema.parse(
-    body.action === "approve"
-      ? {
-          ...existing,
-          status: "completed",
-          outputs: {
-            ...existing.outputs,
-            artist_approval: "auto_approved",
-          },
-          meta: {
-            ...existing.meta,
-            updated_at: now,
-            approved_at: now,
-            rejected: false,
-            review_reason: undefined,
-          },
-        }
-      : {
-          ...existing,
-          status: "failed",
-          outputs: {
-            ...existing.outputs,
-            artist_approval: "pending_review",
-          },
-          meta: {
-            ...existing.meta,
-            updated_at: now,
-            rejected: true,
-            review_reason: "Rejected by Artist / Rights Desk",
-          },
-        }
-  );
+  try {
+    const now = new Date().toISOString();
+    const updated = ClipJobSchema.parse(
+      body.action === "approve"
+        ? {
+            ...existing,
+            status: "completed",
+            outputs: {
+              ...existing.outputs,
+              artist_approval: "auto_approved",
+            },
+            meta: {
+              ...existing.meta,
+              updated_at: now,
+              approved_at: now,
+              rejected: false,
+              review_reason: undefined,
+            },
+          }
+        : {
+            ...existing,
+            status: "failed",
+            outputs: {
+              ...existing.outputs,
+              artist_approval: "pending_review",
+            },
+            meta: {
+              ...existing.meta,
+              updated_at: now,
+              rejected: true,
+              review_reason: "Rejected by Artist / Rights Desk",
+            },
+          }
+    );
 
-  const saved = await updateClipJob(updated);
-  return NextResponse.json({ job: saved });
+    const saved = await updateClipJob(updated);
+    return NextResponse.json({ job: saved });
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Failed to update clip status.",
+      },
+      { status: 500 }
+    );
+  }
 }

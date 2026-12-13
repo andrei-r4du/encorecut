@@ -1,147 +1,129 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
-  ArrowLeft,
-  ArrowRight,
-  Compass,
-  Film,
-  Radio,
-  SlidersHorizontal,
-  Sparkles,
-} from "lucide-react";
+  useCallback,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import { createPortal } from "react-dom";
+import { ArrowLeft, ArrowRight, Check } from "lucide-react";
+import {
+  INTERACTIVE_TOUR_STEPS,
+  getTourStep,
+  hasTourCompleted,
+  markTourCompleted,
+  type TourPlacement,
+  type TourPlanetId,
+} from "@/lib/tour/tour-steps";
+import {
+  attachTourKeyboardListeners,
+  computeSpotlightRect,
+  computeTooltipPosition,
+  createInitialTourState,
+  isRenderableRect,
+  observeTargetRect,
+  resolveTourSelector,
+  tourReducer,
+  waitForTarget,
+  type RectLike,
+  type TooltipSize,
+  type ViewportSize,
+} from "@/lib/tour/tour-engine";
 
-const STORAGE_KEY = "encorecut_onboarding_v1_done";
-
-interface TourStep {
-  id: string;
-  tag: string;
-  title: string;
-  accent: string;
-  icon: "welcome" | "capture" | "cinema" | "war-feed" | "navigate";
-  description: string;
-  highlights?: Array<{ label: string; detail: string }>;
+export interface OnboardingTourProps {
+  /** Whether to auto-start Step 1 on first visit after the 3D scene settles. */
+  autoStart?: boolean;
+  /** Navigates EncoreCut into a planet/moon station or back to orbit (`null`). */
+  onNavigateStation: (planetId: TourPlanetId, moonId?: string | null) => void;
 }
 
-const TOUR_STEPS: readonly TourStep[] = [
-  {
-    id: "welcome",
-    tag: "SYSTEM BRIEF",
-    title: "Welcome to EncoreCut",
-    accent: "#D9FF00",
-    icon: "welcome",
-    description:
-      "Turn noisy concert phone clips into studio-mastered 9:16 reels right in your browser—click any planet or the bottom dock to launch a station.",
-  },
-  {
-    id: "capture-audio",
-    tag: "STATION 01",
-    title: "01 CAPTURE & AUDIO LAB",
-    accent: "#D9FF00",
-    icon: "capture",
-    description:
-      "Drop a concert clip, pick studio EQ mastering or track sync, and upgrade blown-out mic audio in seconds.",
-  },
-  {
-    id: "reel-cinema",
-    tag: "STATION 02",
-    title: "02 REEL CINEMA",
-    accent: "#00E5FF",
-    icon: "cinema",
-    description:
-      "Preview cinema-grade 9:16 reels and toggle A/B LISTEN to hear raw concert mic vs. studio master live.",
-  },
-  {
-    id: "war-room-pulse",
-    tag: "STATIONS 03 & 04",
-    title: "03 WAR ROOM & 04 PULSE FEED",
-    accent: "#FF5500",
-    icon: "war-feed",
-    description:
-      "Publish vertical reels to fans in Pulse Feed or cut multi-clip festival recaps and track stats in War Room.",
-  },
-  {
-    id: "navigate-fast",
-    tag: "FLIGHT CONTROLS",
-    title: "Navigate Fast",
-    accent: "#00E5FF",
-    icon: "navigate",
-    description:
-      "Jump between stations and dial in smooth 3D playback from any screen with three quick controls:",
-    highlights: [
-      { label: "MAP (M)", detail: "Instant System & Multiverse jumps" },
-      { label: "← BACK (Esc)", detail: "Return to Solar System orbit" },
-      { label: "Quality toggle", detail: "Smooth performance on any device" },
-    ],
-  },
-] as const;
+const FIRST_VISIT_SETTLE_MS = 800;
+const TARGET_WAIT_TIMEOUT_MS = 3000;
+const TOOLTIP_DEFAULT_HEIGHT = 188;
 
-function readOnboardingDone(): boolean {
-  if (typeof window === "undefined") return true;
-  try {
-    return Boolean(window.localStorage.getItem(STORAGE_KEY));
-  } catch {
-    return true;
+function readViewport(): ViewportSize {
+  if (typeof window === "undefined") return { width: 1440, height: 900 };
+  return {
+    width: window.innerWidth,
+    height: window.innerHeight,
+  };
+}
+
+function getArrowStyle(
+  arrowSide: TourPlacement,
+  arrowOffset: number
+): React.CSSProperties {
+  const half = 6;
+  switch (arrowSide) {
+    case "bottom":
+      return { left: `${arrowOffset - half}px`, bottom: `-${half}px` };
+    case "top":
+      return { left: `${arrowOffset - half}px`, top: `-${half}px` };
+    case "right":
+      return { top: `${arrowOffset - half}px`, right: `-${half}px` };
+    case "left":
+      return { top: `${arrowOffset - half}px`, left: `-${half}px` };
   }
 }
 
-function markOnboardingDone(): void {
-  if (typeof window === "undefined") return;
-  try {
-    window.localStorage.setItem(STORAGE_KEY, "1");
-  } catch {
-    // Ignore storage quota or private-mode restrictions
+function getArrowBorderClass(arrowSide: TourPlacement): string {
+  switch (arrowSide) {
+    case "bottom":
+      return "border-r border-b";
+    case "top":
+      return "border-l border-t";
+    case "right":
+      return "border-t border-r";
+    case "left":
+      return "border-b border-l";
   }
 }
 
-function StepIcon({
-  kind,
-  accent,
-}: {
-  kind: TourStep["icon"];
-  accent: string;
-}) {
-  const cls = "h-4 w-4 shrink-0";
-  const style = { color: accent };
-  switch (kind) {
-    case "welcome":
-      return <Sparkles className={cls} style={style} />;
-    case "capture":
-      return <SlidersHorizontal className={cls} style={style} />;
-    case "cinema":
-      return <Film className={cls} style={style} />;
-    case "war-feed":
-      return <Radio className={cls} style={style} />;
-    case "navigate":
-      return <Compass className={cls} style={style} />;
-  }
-}
-
-export function OnboardingTour() {
+export function OnboardingTour({
+  autoStart = true,
+  onNavigateStation,
+}: OnboardingTourProps) {
+  const maskId = useId().replace(/:/g, "");
   const [mounted, setMounted] = useState(false);
-  const [open, setOpen] = useState(false);
-  const [stepIndex, setStepIndex] = useState(0);
   const [helpSlot, setHelpSlot] = useState<HTMLElement | null>(null);
-  const openRef = useRef(false);
-  openRef.current = open;
+  const [viewport, setViewport] = useState<ViewportSize>(() => readViewport());
+  const [targetRect, setTargetRect] = useState<RectLike | null>(null);
+  const [targetRetryTick, setTargetRetryTick] = useState(0);
+  const [tooltipSize, setTooltipSize] = useState<TooltipSize>({
+    width: 340,
+    height: TOOLTIP_DEFAULT_HEIGHT,
+  });
 
-  const dismissTour = useCallback(() => {
-    markOnboardingDone();
-    setOpen(false);
-  }, []);
+  const [state, dispatch] = useReducer(
+    tourReducer,
+    INTERACTIVE_TOUR_STEPS.length,
+    createInitialTourState
+  );
 
-  const replayTour = useCallback(() => {
-    setStepIndex(0);
-    setOpen(true);
-  }, []);
+  const tooltipRef = useRef<HTMLDivElement | null>(null);
+  const onNavigateRef = useRef(onNavigateStation);
+  onNavigateRef.current = onNavigateStation;
+  const lastNavRef = useRef<{
+    planetId: TourPlanetId;
+    moonId: string | null;
+    initialized: boolean;
+  }>({ planetId: null, moonId: null, initialized: false });
 
+  const currentStep = state.active ? getTourStep(state.stepIndex) : null;
+  const totalSteps = INTERACTIVE_TOUR_STEPS.length;
+  const isFirst = state.stepIndex === 0;
+  const isLast = state.stepIndex >= totalSteps - 1;
+
+  // Mount portal slot observer + first-visit settle trigger (~800ms)
   useEffect(() => {
     setMounted(true);
-    if (!readOnboardingDone()) {
-      setStepIndex(0);
-      setOpen(true);
-    }
+    setViewport(readViewport());
+
     const syncSlot = () => {
       const el = document.getElementById("encorecut-hud-help-slot");
       setHelpSlot((prev) => (prev === el ? prev : el));
@@ -149,39 +131,223 @@ export function OnboardingTour() {
     syncSlot();
     const mo = new MutationObserver(syncSlot);
     mo.observe(document.body, { childList: true, subtree: true });
-    return () => mo.disconnect();
-  }, []);
 
-  // Registered once on mount in capture phase before EncoreCutSolarApp so Escape
-  // closes only this guide when open and never interferes with app keys when closed.
+    let startTimer: ReturnType<typeof setTimeout> | null = null;
+    if (autoStart && !hasTourCompleted()) {
+      startTimer = setTimeout(() => {
+        lastNavRef.current = { planetId: null, moonId: null, initialized: false };
+        dispatch({ type: "START", stepIndex: 0, totalSteps });
+      }, FIRST_VISIT_SETTLE_MS);
+    }
+
+    return () => {
+      mo.disconnect();
+      if (startTimer) clearTimeout(startTimer);
+    };
+  }, [autoStart, totalSteps]);
+
+  // Keep viewport measurements live while tour is active
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (!openRef.current) return;
-      if (e.key === "Escape") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        dismissTour();
-      } else if (e.key === "ArrowRight") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setStepIndex((prev) =>
-          prev < TOUR_STEPS.length - 1 ? prev + 1 : prev
+    if (!state.active) return;
+    const onResize = () => setViewport(readViewport());
+    onResize();
+    window.addEventListener("resize", onResize);
+    window.addEventListener("orientationchange", onResize);
+    return () => {
+      window.removeEventListener("resize", onResize);
+      window.removeEventListener("orientationchange", onResize);
+    };
+  }, [state.active]);
+
+  // Measure actual tooltip box so auto-flip & clamping stay pixel-accurate
+  useLayoutEffect(() => {
+    if (!state.active) return;
+    const el = tooltipRef.current;
+    if (!el) return;
+
+    const measure = () => {
+      const rect = el.getBoundingClientRect();
+      if (rect.width > 0 && rect.height > 0) {
+        setTooltipSize((prev) =>
+          Math.abs(prev.width - rect.width) < 0.5 &&
+          Math.abs(prev.height - rect.height) < 0.5
+            ? prev
+            : { width: rect.width, height: rect.height }
         );
-      } else if (e.key === "ArrowLeft") {
-        e.preventDefault();
-        e.stopImmediatePropagation();
-        setStepIndex((prev) => (prev > 0 ? prev - 1 : prev));
       }
     };
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [dismissTour]);
+    measure();
 
-  const totalSteps = TOUR_STEPS.length;
-  const current = TOUR_STEPS[stepIndex] ?? TOUR_STEPS[0];
-  const isFirst = stepIndex === 0;
-  const isLast = stepIndex === totalSteps - 1;
-  const progressPct = ((stepIndex + 1) / totalSteps) * 100;
+    if (typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(measure);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [state.active, state.stepIndex, viewport.width]);
+
+  const finishTour = useCallback((mode: "complete" | "skip") => {
+    markTourCompleted();
+    dispatch({ type: mode === "complete" ? "COMPLETE" : "SKIP" });
+    setTargetRect(null);
+    lastNavRef.current = { planetId: null, moonId: null, initialized: false };
+    onNavigateRef.current(null, null);
+  }, []);
+
+  const handleNext = useCallback(() => {
+    if (isLast) {
+      finishTour("complete");
+      return;
+    }
+    dispatch({ type: "NEXT" });
+  }, [finishTour, isLast]);
+
+  const handlePrev = useCallback(() => {
+    if (isFirst) return;
+    dispatch({ type: "PREV" });
+  }, [isFirst]);
+
+  const replayTour = useCallback(() => {
+    lastNavRef.current = { planetId: null, moonId: null, initialized: false };
+    setTargetRect(null);
+    dispatch({ type: "START", stepIndex: 0, totalSteps });
+  }, [totalSteps]);
+
+  // Capture-phase keyboard controls while guide is active
+  useEffect(() => {
+    if (!state.active) return;
+    return attachTourKeyboardListeners({
+      onNext: handleNext,
+      onPrev: handlePrev,
+      onClose: () => finishTour("skip"),
+    });
+  }, [state.active, handleNext, handlePrev, finishTour]);
+
+  // Step navigation + async target wait + live bounding-rect observation
+  useEffect(() => {
+    if (!state.active || !currentStep) return;
+
+    const controller = new AbortController();
+    let stopObserving: (() => void) | null = null;
+    let rafId: number | null = null;
+
+    const desiredPlanet = currentStep.planetId;
+    const desiredMoon = currentStep.moonId ?? null;
+    const needsNav =
+      !lastNavRef.current.initialized ||
+      lastNavRef.current.planetId !== desiredPlanet ||
+      lastNavRef.current.moonId !== desiredMoon;
+
+    if (needsNav) {
+      dispatch({ type: "SET_TRANSITIONING", value: true });
+      lastNavRef.current = {
+        planetId: desiredPlanet,
+        moonId: desiredMoon,
+        initialized: true,
+      };
+      onNavigateRef.current(desiredPlanet, desiredMoon);
+    } else {
+      const immediate = document.querySelector<HTMLElement>(
+        resolveTourSelector(currentStep.target)
+      );
+      if (!immediate || !isRenderableRect(immediate.getBoundingClientRect())) {
+        setTargetRect(null);
+      }
+    }
+
+    void waitForTarget(currentStep.target, {
+      timeoutMs: TARGET_WAIT_TIMEOUT_MS,
+      signal: controller.signal,
+    }).then((el) => {
+      if (controller.signal.aborted) return;
+
+      if (!el) {
+        setTargetRect(null);
+        dispatch({ type: "SET_TRANSITIONING", value: false });
+        return;
+      }
+
+      // Ensure target inside scrollable drawers is visible before locking spotlight
+      try {
+        el.scrollIntoView({
+          block: "nearest",
+          inline: "nearest",
+          behavior: "instant" as ScrollBehavior,
+        });
+      } catch {
+        // Ignore older browsers without "instant"
+      }
+
+      rafId = requestAnimationFrame(() => {
+        if (controller.signal.aborted) return;
+        stopObserving = observeTargetRect(
+          el,
+          (rect) => {
+            setTargetRect(rect);
+          },
+          {
+            onDisconnect: () => {
+              if (!controller.signal.aborted) {
+                setTargetRetryTick((n) => n + 1);
+              }
+            },
+          }
+        );
+        dispatch({ type: "SET_TRANSITIONING", value: false });
+      });
+    });
+
+    return () => {
+      controller.abort();
+      if (rafId !== null) cancelAnimationFrame(rafId);
+      stopObserving?.();
+    };
+  }, [state.active, currentStep, targetRetryTick]);
+
+  const spotlight = useMemo(() => {
+    if (!targetRect || !currentStep) return null;
+    const rect = computeSpotlightRect(
+      targetRect,
+      viewport,
+      currentStep.padding,
+      currentStep.borderRadius ?? 14
+    );
+    return rect.width > 0 && rect.height > 0 ? rect : null;
+  }, [targetRect, viewport, currentStep]);
+
+  const tooltipPosition = useMemo(() => {
+    if (!currentStep) return null;
+    const effectiveTooltip: TooltipSize = {
+      width: Math.min(tooltipSize.width || 340, Math.max(220, viewport.width - 24)),
+      height: tooltipSize.height || TOOLTIP_DEFAULT_HEIGHT,
+    };
+    if (!spotlight) {
+      return {
+        top: Math.max(12, Math.round((viewport.height - effectiveTooltip.height) / 2)),
+        left: Math.max(12, Math.round((viewport.width - effectiveTooltip.width) / 2)),
+        placement: currentStep.preferredPlacement,
+        arrowSide: "bottom" as TourPlacement,
+        arrowOffset: Math.round(effectiveTooltip.width / 2),
+        fits: true,
+        clamped: false,
+        hasSpotlight: false,
+      };
+    }
+    const pos = computeTooltipPosition(
+      spotlight,
+      effectiveTooltip,
+      viewport,
+      currentStep.preferredPlacement,
+      {
+        gap: 14,
+        viewportMargin: 12,
+        arrowInset: 22,
+      }
+    );
+    return { ...pos, hasSpotlight: true };
+  }, [currentStep, spotlight, tooltipSize, viewport]);
+
+  const stepCounterLabel = `${String(state.stepIndex + 1).padStart(2, "0")} / ${String(
+    totalSteps
+  ).padStart(2, "0")}`;
 
   return (
     <>
@@ -192,11 +358,11 @@ export function OnboardingTour() {
           <button
             type="button"
             onClick={replayTour}
-            aria-label="Open onboarding guide"
-            title="Quick Guide"
+            aria-label="Open interactive guide"
+            title="Interactive Guide"
             data-onboarding-trigger="true"
             className={`pointer-events-auto inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-white/12 bg-[#07070A]/75 font-mono-tech text-[11px] font-medium leading-none text-[#9CA3AF] backdrop-blur-md transition-colors duration-200 hover:border-white/25 hover:bg-white/[0.06] hover:text-[#F7F7F2] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00E5FF] cursor-pointer sm:h-9 sm:w-9 ${
-              open ? "pointer-events-none opacity-0" : "opacity-100"
+              state.active ? "pointer-events-none opacity-0" : "opacity-100"
             }`}
           >
             ?
@@ -204,129 +370,215 @@ export function OnboardingTour() {
           helpSlot
         )}
 
+      {/* Live SVG Spotlight Mask + Directional Pointer Popover */}
       {mounted &&
-        open &&
+        state.active &&
+        currentStep &&
+        tooltipPosition &&
         createPortal(
           <div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="onboarding-step-title"
-            data-onboarding-modal="true"
-            data-onboarding-step={stepIndex + 1}
+            data-tour-overlay="true"
+            data-tour-step-id={currentStep.id}
+            data-tour-step={state.stepIndex + 1}
+            data-tour-transitioning={state.transitioning ? "true" : "false"}
             style={{ position: "fixed", inset: 0, zIndex: 9995 }}
-            className="flex items-center justify-center bg-[#07070A]/65 p-4 backdrop-blur-[6px]"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                dismissTour();
-              }
-            }}
+            className="pointer-events-none select-none"
           >
-            <div className="relative w-full max-w-[440px] overflow-hidden rounded-2xl border border-white/15 bg-[#0A0B10]/92 text-[#F7F7F2] shadow-[0_24px_80px_rgba(0,0,0,0.85)] backdrop-blur-2xl">
-              {/* Thin top Timecode Cyan progress bar */}
-              <div className="h-[2px] w-full bg-white/10">
-                <div
-                  className="h-full bg-[#00E5FF] shadow-[0_0_12px_rgba(0,229,255,0.75)] transition-all duration-300 ease-out"
-                  style={{ width: `${progressPct}%` }}
-                />
-              </div>
+            {/* Full-viewport SVG Spotlight Mask */}
+            <svg
+              aria-hidden="true"
+              className="pointer-events-none fixed inset-0 h-full w-full"
+              width={viewport.width}
+              height={viewport.height}
+              viewBox={`0 0 ${Math.max(1, viewport.width)} ${Math.max(1, viewport.height)}`}
+              preserveAspectRatio="none"
+            >
+              <defs>
+                <mask id={maskId}>
+                  <rect width="100%" height="100%" fill="white" />
+                  {spotlight && (
+                    <rect
+                      className="tour-spotlight-rect"
+                      x={spotlight.x}
+                      y={spotlight.y}
+                      width={spotlight.width}
+                      height={spotlight.height}
+                      rx={spotlight.rx}
+                      ry={spotlight.rx}
+                      fill="black"
+                      style={{ opacity: state.transitioning ? 0 : 1 }}
+                    />
+                  )}
+                </mask>
+              </defs>
+              <rect
+                width="100%"
+                height="100%"
+                fill="rgba(7, 7, 10, 0.72)"
+                mask={`url(#${maskId})`}
+              />
+            </svg>
 
-              {/* Header row: Timecode Cyan step counter + Skip */}
-              <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-3.5 sm:px-6">
-                <div className="flex items-center gap-2.5 font-mono-tech text-[11px] font-bold tracking-[0.18em] uppercase">
-                  <span className="h-1.5 w-1.5 rounded-full bg-[#00E5FF] shadow-[0_0_8px_#00E5FF]" />
-                  <span className="text-[#00E5FF]">
-                    {stepIndex + 1}/{totalSteps}
+            {/* Click blocker around cutout (lets live target stay interactive when allowTargetClick is true) */}
+            {currentStep.allowTargetClick && spotlight ? (
+              <>
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-auto fixed inset-x-0 top-0"
+                  style={{ height: `${Math.max(0, spotlight.y)}px` }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-auto fixed inset-x-0 bottom-0"
+                  style={{
+                    top: `${Math.max(0, spotlight.y + spotlight.height)}px`,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-auto fixed left-0"
+                  style={{
+                    top: `${Math.max(0, spotlight.y)}px`,
+                    width: `${Math.max(0, spotlight.x)}px`,
+                    height: `${Math.max(0, spotlight.height)}px`,
+                  }}
+                />
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-auto fixed right-0"
+                  style={{
+                    top: `${Math.max(0, spotlight.y)}px`,
+                    left: `${Math.max(0, spotlight.x + spotlight.width)}px`,
+                    height: `${Math.max(0, spotlight.height)}px`,
+                  }}
+                />
+              </>
+            ) : (
+              <div
+                aria-hidden="true"
+                className="pointer-events-auto fixed inset-0"
+              />
+            )}
+
+            {/* Acid Volt Glowing Focus Ring framing the live element */}
+            {spotlight && (
+              <div
+                aria-hidden="true"
+                data-tour-spotlight-ring="true"
+                className="tour-spotlight-ring pointer-events-none fixed top-0 left-0"
+                style={{
+                  transform: `translate3d(${spotlight.x}px, ${spotlight.y}px, 0)`,
+                  width: `${spotlight.width}px`,
+                  height: `${spotlight.height}px`,
+                  borderRadius: `${spotlight.rx}px`,
+                  border: "1.5px solid rgba(217, 255, 0, 0.88)",
+                  boxShadow:
+                    "0 0 0 1px rgba(217, 255, 0, 0.28), 0 0 24px rgba(217, 255, 0, 0.34), inset 0 0 12px rgba(217, 255, 0, 0.14)",
+                  opacity: state.transitioning ? 0 : 1,
+                }}
+              />
+            )}
+
+            {/* Directional Obsidian Glass Tooltip Card */}
+            <div
+              ref={tooltipRef}
+              role="dialog"
+              aria-modal="false"
+              aria-labelledby="tour-step-title"
+              aria-describedby="tour-step-description"
+              data-tour-popover="true"
+              data-tour-placement={tooltipPosition.placement}
+              className="tour-popover-card pointer-events-auto fixed top-0 left-0 w-[min(340px,calc(100vw-24px))] rounded-2xl border border-white/15 bg-[#0B0B10]/95 text-[#F7F7F2] shadow-[0_24px_64px_rgba(0,0,0,0.9)] backdrop-blur-md"
+              style={{
+                transform: `translate3d(${tooltipPosition.left}px, ${tooltipPosition.top}px, 0)`,
+                opacity: state.transitioning ? 0 : 1,
+              }}
+            >
+              {/* Directional Pointer Arrow aiming straight at target center */}
+              {tooltipPosition.hasSpotlight && (
+                <span
+                  aria-hidden="true"
+                  data-tour-arrow={tooltipPosition.arrowSide}
+                  className={`pointer-events-none absolute h-3 w-3 rotate-45 border-white/15 bg-[#0B0B10] ${getArrowBorderClass(
+                    tooltipPosition.arrowSide
+                  )}`}
+                  style={getArrowStyle(
+                    tooltipPosition.arrowSide,
+                    tooltipPosition.arrowOffset
+                  )}
+                />
+              )}
+
+              {/* Header: Monospace Step Counter + Tag + Skip */}
+              <div className="flex items-center justify-between gap-2 border-b border-white/10 px-4 py-2.5">
+                <div className="flex min-w-0 items-center gap-2 font-mono-tech text-[10px] font-bold tracking-[0.16em] uppercase">
+                  <span
+                    className="h-1.5 w-1.5 shrink-0 rounded-full"
+                    style={{
+                      backgroundColor: currentStep.accent,
+                      boxShadow: `0 0 8px ${currentStep.accent}`,
+                    }}
+                  />
+                  <span className="shrink-0 text-[#D9FF00]">
+                    {stepCounterLabel}
                   </span>
                   <span className="text-white/25">·</span>
-                  <span className="text-[#9CA3AF]">{current.tag}</span>
+                  <span className="truncate text-[#9CA3AF]">
+                    {currentStep.tag}
+                  </span>
                 </div>
 
                 <button
                   type="button"
-                  onClick={dismissTour}
-                  data-onboarding-skip="true"
-                  className="inline-flex items-center gap-1.5 font-mono-tech text-[10px] font-semibold tracking-[0.16em] uppercase text-[#9CA3AF] transition-colors hover:text-[#F7F7F2] cursor-pointer"
+                  onClick={() => finishTour("skip")}
+                  data-tour-skip="true"
+                  className="inline-flex shrink-0 items-center gap-1 font-mono-tech text-[10px] font-medium tracking-[0.14em] uppercase text-[#9CA3AF] transition-colors hover:text-[#F7F7F2] cursor-pointer"
                 >
                   <span>Skip</span>
-                  <kbd className="hidden rounded border border-white/15 bg-white/[0.04] px-1.5 py-0.5 text-[9px] text-[#9CA3AF] sm:inline">
+                  <kbd className="hidden rounded border border-white/15 bg-white/[0.05] px-1 py-0.5 text-[8px] leading-none text-[#9CA3AF] sm:inline">
                     ESC
                   </kbd>
                 </button>
               </div>
 
-              {/* Step body */}
-              <div className="space-y-3.5 px-5 py-5 sm:px-6 sm:py-6">
-                <div className="flex items-center gap-2.5">
-                  <span
-                    className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-white/15 bg-white/[0.04]"
-                    aria-hidden="true"
-                  >
-                    <StepIcon kind={current.icon} accent={current.accent} />
-                  </span>
-                  <h2
-                    id="onboarding-step-title"
-                    className="text-lg font-bold leading-tight tracking-tight text-[#F7F7F2] sm:text-xl"
-                  >
-                    {current.title}
-                  </h2>
-                </div>
-
-                <p className="text-sm leading-relaxed text-[#F7F7F2]/88">
-                  {current.id === "reel-cinema" ? (
-                    <>
-                      Preview cinema-grade 9:16 reels and toggle{" "}
-                      <span className="font-mono-tech text-xs font-bold tracking-[0.08em] text-[#00E5FF]">
-                        A/B LISTEN
-                      </span>{" "}
-                      to hear raw concert mic vs. studio master live.
-                    </>
-                  ) : (
-                    current.description
-                  )}
+              {/* Body: Tight Space Grotesk Headline + Plain-English Description */}
+              <div className="space-y-1.5 px-4 py-3.5">
+                <h2
+                  id="tour-step-title"
+                  className="text-[15px] font-bold leading-snug tracking-tight text-[#F7F7F2]"
+                >
+                  {currentStep.title}
+                </h2>
+                <p
+                  id="tour-step-description"
+                  className="text-[13px] leading-relaxed text-[#D1D5DB]"
+                >
+                  {currentStep.description}
                 </p>
-
-                {current.highlights && (
-                  <ul className="space-y-2 border-t border-white/10 pt-3.5">
-                    {current.highlights.map((item) => (
-                      <li
-                        key={item.label}
-                        className="flex items-baseline justify-between gap-3 text-xs"
-                      >
-                        <span className="shrink-0 rounded border border-white/15 bg-white/[0.05] px-2 py-0.5 font-mono-tech text-[10px] font-bold tracking-[0.08em] text-[#00E5FF]">
-                          {item.label}
-                        </span>
-                        <span className="text-right text-[#D1D5DB]">
-                          {item.detail}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
               </div>
 
-              {/* Footer: step dots + Back / Next (Launch EncoreCut) */}
-              <div className="flex items-center justify-between gap-3 border-t border-white/10 px-5 py-3.5 sm:px-6">
+              {/* Footer: Step Dots + Back / Next */}
+              <div className="flex items-center justify-between gap-2 border-t border-white/10 px-4 py-2.5">
                 <div
-                  className="flex items-center gap-1.5"
-                  role="tablist"
-                  aria-label="Onboarding steps"
+                  className="flex items-center gap-1"
+                  aria-label="Guide progress"
                 >
-                  {TOUR_STEPS.map((s, idx) => {
-                    const isActive = idx === stepIndex;
-                    const isDone = idx < stepIndex;
+                  {INTERACTIVE_TOUR_STEPS.map((step, idx) => {
+                    const active = idx === state.stepIndex;
+                    const done = idx < state.stepIndex;
                     return (
                       <button
-                        key={s.id}
+                        key={step.id}
                         type="button"
-                        role="tab"
-                        aria-selected={isActive}
-                        aria-label={`Go to step ${idx + 1}: ${s.title}`}
-                        onClick={() => setStepIndex(idx)}
+                        aria-label={`Go to step ${idx + 1}: ${step.title}`}
+                        onClick={() =>
+                          dispatch({ type: "GO_TO", stepIndex: idx })
+                        }
                         className={`h-1.5 rounded-full transition-all cursor-pointer ${
-                          isActive
-                            ? "w-5 bg-[#00E5FF] shadow-[0_0_8px_rgba(0,229,255,0.65)]"
-                            : isDone
-                              ? "w-1.5 bg-[#00E5FF]/55 hover:bg-[#00E5FF]/80"
+                          active
+                            ? "w-4 bg-[#D9FF00] shadow-[0_0_8px_rgba(217,255,0,0.6)]"
+                            : done
+                              ? "w-1.5 bg-[#D9FF00]/50 hover:bg-[#D9FF00]/80"
                               : "w-1.5 bg-white/20 hover:bg-white/40"
                         }`}
                       />
@@ -334,35 +586,31 @@ export function OnboardingTour() {
                   })}
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   {!isFirst && (
                     <button
                       type="button"
-                      onClick={() => setStepIndex((prev) => Math.max(0, prev - 1))}
-                      data-onboarding-back="true"
-                      className="inline-flex h-9 items-center gap-1.5 rounded-full border border-white/15 bg-white/[0.03] px-3.5 font-mono-tech text-[11px] font-bold tracking-[0.12em] uppercase text-[#F7F7F2] transition-colors hover:border-white/35 hover:bg-white/[0.07] cursor-pointer"
+                      onClick={handlePrev}
+                      data-tour-prev="true"
+                      className="inline-flex h-8 items-center gap-1 rounded-full border border-white/15 bg-white/[0.04] px-3 font-mono-tech text-[10px] font-semibold tracking-wider uppercase text-[#F7F7F2] transition-colors hover:border-white/30 hover:bg-white/[0.08] cursor-pointer"
                     >
-                      <ArrowLeft className="h-3.5 w-3.5" />
+                      <ArrowLeft className="h-3 w-3" />
                       <span>Back</span>
                     </button>
                   )}
 
                   <button
                     type="button"
-                    onClick={() => {
-                      if (isLast) {
-                        dismissTour();
-                      } else {
-                        setStepIndex((prev) =>
-                          Math.min(totalSteps - 1, prev + 1)
-                        );
-                      }
-                    }}
-                    data-onboarding-next="true"
-                    className="inline-flex h-9 items-center gap-1.5 rounded-full bg-[#D9FF00] px-4 font-mono-tech text-[11px] font-bold tracking-[0.12em] uppercase text-[#07070A] shadow-[0_0_20px_rgba(217,255,0,0.3)] transition-all hover:bg-[#E4FF4D] hover:shadow-[0_0_26px_rgba(217,255,0,0.45)] cursor-pointer"
+                    onClick={handleNext}
+                    data-tour-next="true"
+                    className="inline-flex h-8 items-center gap-1 rounded-full bg-[#D9FF00] px-3.5 font-mono-tech text-[10px] font-bold tracking-wider uppercase text-[#07070A] shadow-[0_0_18px_rgba(217,255,0,0.3)] transition-colors hover:bg-[#E4FF4D] cursor-pointer"
                   >
-                    <span>{isLast ? "Launch EncoreCut" : "Next"}</span>
-                    <ArrowRight className="h-3.5 w-3.5" />
+                    <span>{isLast ? "Done" : "Next"}</span>
+                    {isLast ? (
+                      <Check className="h-3 w-3 stroke-[2.6]" />
+                    ) : (
+                      <ArrowRight className="h-3 w-3" />
+                    )}
                   </button>
                 </div>
               </div>

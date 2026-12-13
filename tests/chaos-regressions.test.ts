@@ -904,4 +904,51 @@ describe("Clips, Supercut, Artists, Preview Guard & Live Concerts Bad-Input Resi
     expect(isTrustedPreviewUrl("https://dzcdn.net.attacker.com/x.mp3")).toBe(false);
     expect(isTrustedPreviewUrl("javascript:alert(1)")).toBe(false);
   });
+
+  it("rejects corrupt non-video uploads and audio-only files on POST /api/clips with HTTP 400 (never 500)", async () => {
+    const corruptForm = new FormData();
+    corruptForm.append("ugc_consent", "true");
+    corruptForm.append("contact", "corrupt@test.local");
+    corruptForm.append("channel", "email");
+    corruptForm.append("stage_qr", "main_stage");
+    corruptForm.append(
+      "files",
+      new Blob(["not a valid mp4 container at all"], { type: "video/mp4" }),
+      "corrupt.mp4"
+    );
+
+    const corruptRes = await postClipsRoute(
+      new NextRequest("http://127.0.0.1:3000/api/clips", {
+        method: "POST",
+        body: corruptForm,
+      })
+    );
+    expect(corruptRes.status).toBe(400);
+    const corruptJson = await corruptRes.json();
+    expect(corruptJson.error).toMatch(/not a valid readable video/i);
+
+    // Audio-only MP3 uploaded into video files field -> 400 (no video stream), never 500
+    const samplePreview = path.join(ROOT, "public", "seed", "previews", "coldplay-clocks.mp3");
+    expect(fs.existsSync(samplePreview)).toBe(true);
+    const audioOnlyForm = new FormData();
+    audioOnlyForm.append("ugc_consent", "true");
+    audioOnlyForm.append("contact", "audioonly@test.local");
+    audioOnlyForm.append("channel", "email");
+    audioOnlyForm.append("stage_qr", "main_stage");
+    audioOnlyForm.append(
+      "files",
+      new Blob([fs.readFileSync(samplePreview)], { type: "audio/mpeg" }),
+      "only-audio.mp3"
+    );
+
+    const audioRes = await postClipsRoute(
+      new NextRequest("http://127.0.0.1:3000/api/clips", {
+        method: "POST",
+        body: audioOnlyForm,
+      })
+    );
+    expect(audioRes.status).toBe(400);
+    const audioJson = await audioRes.json();
+    expect(audioJson.error).toMatch(/does not contain a video stream/i);
+  });
 });

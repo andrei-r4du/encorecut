@@ -1277,6 +1277,7 @@ export function SocialFeedView({
 
         {/* Center: FOR YOU | FOLLOWING | TRENDING 3-Tab Switcher */}
         <nav
+          data-tour="pulse-feed"
           className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-full border border-white/12 bg-[#07070A]/78 px-2.5 py-1.5 backdrop-blur-md sm:gap-5 sm:px-5"
           aria-label="Feed tabs"
         >

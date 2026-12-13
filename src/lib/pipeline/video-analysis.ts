@@ -48,6 +48,7 @@ export interface MediaProbeInfo {
   durationSec: number;
   width: number;
   height: number;
+  hasVideo: boolean;
   hasAudio: boolean;
   videoCodec: string;
   audioCodec: string | null;
@@ -130,6 +131,7 @@ export function probeVideoFile(filePath: string): Promise<MediaProbeInfo> {
           durationSec,
           width: vStream?.width ?? 1080,
           height: vStream?.height ?? 1920,
+          hasVideo: Boolean(vStream),
           hasAudio: Boolean(aStream),
           videoCodec: vStream?.codec_name ?? "h264",
           audioCodec: aStream?.codec_name ?? null,
